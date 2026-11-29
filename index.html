@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="bn">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Inventory</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="login-box">
+        <h2>Inventory Login</h2>
+        <input id="email" type="email" placeholder="Email">
+        <input id="password" type="password" placeholder="Password">
+        <button id="loginBtn">Login</button>
+        <p id="msg" class="error"></p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="common.js"></script>
+    <script>
+        // Age theke login thakle sorasori products page e
+        db.auth.getSession().then(({data}) => {
+            if (data.session) window.location.href = "products.html";
+        });
+
+        $("loginBtn").onclick = async () => {
+            const {error} = await db.auth.signInWithPassword({
+                email: $("email").value,
+                password: $("password").value
+            });
+            if (error) $("msg").textContent = error.message;
+            else window.location.href = "products.html";
+        };
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="bn">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock In/Out</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <nav>
+        <a href="products.html">Products</a>
+        <a href="stock.html">Stock In/Out</a>
+        <button onclick="logout()">Logout</button>
+    </nav>
+
+    <main>
+        <h1>Stock In / Out</h1>
+
+        <form id="stockForm">
+            <select id="product" required></select>
+            <select id="type">
+                <option value="IN">Stock IN</option>
+                <option value="OUT">Stock OUT</option>
+            </select>
+            <input id="qty" type="number" min="1" placeholder="Quantity" required>
+            <input id="note" placeholder="Note (optional)">
+            <button type="submit">Save</button>
+        </form>
+
+        <h3>Recent Movements</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Product</th>
+                    <th>Type</th>
+                    <th>Qty</th>
+                    <th>Note</th>
+                </tr>
+            </thead>
+            <tbody id="moveRows"></tbody>
+        </table>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="common.js"></script>
+    <script>
+        async function loadProductOptions() {
+            const {data, error} = await db.from("products").select("id, name, sku").order("name");
+            if (error) return alert(error.message);
+            $("product").innerHTML = data
+                .map(p => `<option value="${p.id}">${esc(p.sku)} - ${esc(p.name)}</option>`)
+                .join("");
+        }
+
+        async function loadMovements() {
+            const {data, error} = await db
+                .from("stock_movements")
+                .select("created_at, type, quantity, note, products(name)")
+                .order("created_at", {ascending: false})
+                .limit(20);
+            if (error) return alert(error.message);
+
+            $("moveRows").innerHTML = data.map(m => `
+        <tr>
+          <td>${new Date(m.created_at).toLocaleString()}</td>
+          <td>${esc(m.products?.name ?? "-")}</td>
+          <td>${m.type}</td>
+          <td>${m.quantity}</td>
+          <td>${esc(m.note ?? "")}</td>
+        </tr>
+      `).join("");
+        }
+
+        $("stockForm").onsubmit = async (e) => {
+            e.preventDefault();
+            const {error} = await db.from("stock_movements").insert({
+                product_id: Number($("product").value),
+                type: $("type").value,
+                quantity: Number($("qty").value),
+                note: $("note").value.trim() || null
+            });
+            if (error) return alert(error.message);
+            e.target.reset();
+            loadMovements();
+        };
+
+        async function init() {
+            await requireLogin();
+            await loadProductOptions();
+            await loadMovements();
+        }
+        init();
+    </script>
+</body>
+
+</html>
