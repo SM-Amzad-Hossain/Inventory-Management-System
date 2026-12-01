@@ -22,6 +22,11 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `pos.html` | Touch-friendly POS grid with cart and change calculation |
 | `invoice.html?id=…` | Printable invoice with QR code |
 | `sells.html` | Manage invoices, filter by date / status / customer |
+| `accounts.html` | Cash / bank / bKash / Nagad accounts, balances, ledger, transfer |
+| `transactions.html` | Every money movement in one ledger (in / out, auto + manual) |
+| `expenses.html` | Expenses with categories, today / month totals |
+| `loans.html` | Personal loans — given & taken, repayments, overdue badge |
+| `reports.html` | Profit & loss, sales by product, purchases by supplier, expense breakdown |
 | `settings.html` | Company profile, currency, language, QR toggle, DB health check |
 
 ## Setup (one time)
@@ -32,6 +37,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
    sql/01-schema.sql        tables, views, RLS policies, settings row
    sql/02-stock-trigger.sql stock_movements keeps products.quantity in sync
    sql/03-functions.sql     save_sale / delete_sale / save_purchase / delete_purchase
+   sql/04-accounts.sql      accounts, transactions, expenses, loans, money triggers
    ```
 
    The settings page shows a live check of what is missing.
@@ -56,6 +62,31 @@ when a product is created). Everything else goes through `stock_movements`:
 If quantity does not move after saving, the trigger is not installed — run
 `sql/02-stock-trigger.sql`. To rebuild all quantities from the movement history, run
 `select public.recalc_all_stock();`.
+
+## How money works
+
+Every account (cash drawer, bank, bKash, Nagad, card) has one running balance, built
+from `account_transactions`. The app never writes a balance directly — rows are
+posted automatically by triggers:
+
+| Business event | Ledger effect |
+| --- | --- |
+| Invoice saved | money **in** the chosen account (received amount) |
+| Customer payment | money **in** |
+| Purchase bill | money **out** |
+| Supplier payment | money **out** |
+| Expense | money **out** |
+| Transfer | **out** of one account, **in** to the other |
+| Loan given / taken | out / in — repayments reverse it |
+| Account opening balance | one row, category `opening` |
+
+When an invoice / bill / payment is edited or deleted, its ledger rows are re-posted or
+removed with it, so the balance always matches the documents. On `transactions.html`
+the automatic rows carry a 🔒 and cannot be deleted — delete the invoice instead.
+Manual rows (`reference_type = 'manual'`) are yours to add and remove.
+
+`reports.html` computes **cost of goods sold** from each sold line x the product's
+`cost`, so keep product costs up to date for a correct gross profit.
 
 ## Language
 
@@ -85,7 +116,7 @@ regenerated whenever the schema changes, and it is checked statement by statemen
 against both a fresh database and an old one.
 
 **"A database function is missing"** — run `sql/03-functions.sql` (invoice / purchase
-saving lives there).
+saving lives there), or `sql/04-accounts.sql` if the missing one is `post_account_tx`.
 
 **Stock does not change after a sale** — the trigger is missing. Run
 `sql/02-stock-trigger.sql`. If the upgrade had to add `stock_movements.qty` to an old

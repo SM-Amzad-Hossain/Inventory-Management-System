@@ -20,7 +20,10 @@
         const TABLES = [
             "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
             "sales", "sale_items", "customer_payments", "supplier_payments", "stock_movements",
-            "app_settings", "doc_counters", "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
+            "app_settings", "doc_counters", "v_customer_balance", "v_supplier_balance", "v_supplier_stock",
+            "accounts", "account_transactions", "account_transfers",
+            "expense_categories", "expenses", "loans", "loan_payments",
+            "v_account_balance", "v_loan_balance"
         ];
         // Probing a function means calling it with argument names that match its
         // real signature. A wrong name makes PostgREST answer
@@ -34,7 +37,11 @@
             save_purchase: { p_purchase: {}, p_items: [] },
             delete_sale: { p_id: -1 },
             delete_purchase: { p_id: -1 },
-            next_doc_no: { p_kind: null, p_prefix: null }
+            next_doc_no: { p_kind: null, p_prefix: null },
+            post_account_tx: {
+                p_account_id: null, p_date: null, p_direction: "in",
+                p_amount: 0, p_category: "probe", p_reference_type: "probe", p_reference_id: -1, p_note: null
+            }
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -50,7 +57,16 @@
             customer_payments: ["id", "customer_id", "date", "amount", "method", "note"],
             supplier_payments: ["id", "supplier_id", "date", "amount", "method", "note"],
             stock_movements: ["id", "product_id", "type", "qty", "note", "reference_type", "reference_id"],
-            app_settings: ["id", "company_name", "currency", "invoice_prefix", "vat_percent", "show_qr"]
+            app_settings: ["id", "company_name", "currency", "invoice_prefix", "vat_percent", "show_qr"],
+            accounts: ["id", "name", "type", "account_no", "bank_name", "branch", "opening_balance", "is_active"],
+            account_transactions: ["id", "account_id", "date", "direction", "amount", "category", "reference_type", "reference_id", "note"],
+            account_transfers: ["id", "date", "from_account_id", "to_account_id", "amount", "note"],
+            expense_categories: ["id", "name", "note"],
+            expenses: ["id", "date", "category_id", "account_id", "amount", "payee", "note"],
+            loans: ["id", "party_name", "phone", "type", "principal", "interest_percent", "start_date", "due_date", "account_id"],
+            loan_payments: ["id", "loan_id", "date", "amount", "account_id", "note"],
+            sales: ["id", "invoice_no", "customer_id", "customer_name", "date", "subtotal", "discount", "vat", "total", "paid", "due", "payment_method", "note", "account_id"],
+            purchases: ["id", "bill_no", "supplier_id", "date", "subtotal", "discount", "total", "paid", "note", "account_id"]
         };
 
         const isMissing = (msg) => /does not exist|schema cache|Could not find/i.test(msg || "");

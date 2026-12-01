@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Accounts - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], balances: {}, search: "", type: "" };
+
+        const TYPE_KEY = { cash: "common.cash", bank: "common.bank", bkash: "common.bkash", nagad: "common.nagad", card: "common.card" };
+
+        async function load() {
+            const [accounts, balances] = await Promise.all([
+                db.from("accounts").select("id,name,type,account_no,bank_name,branch,opening_balance,note,is_active").order("name"),
+                db.from("v_account_balance").select("id,balance,total_in,total_out")
+            ]);
+            state.rows = must(accounts) || [];
+            state.balances = {};
+            (must(balances) || []).forEach((b) => (state.balances[b.id] = b));
+        }
+
+        function typeOptions(selected) {
+            return ["cash", "bank", "bkash", "nagad", "card"]
+                .map((t) => '<option value="' + t + '"' + (t === selected ? " selected" : "") + ">" + esc(tr(TYPE_KEY[t])) + "</option>")
+                .join("");
+        }
+
+        function balanceOf(a) {
+            const b = state.balances[a.id] || {};
+            return num(b.balance);
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("acc.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("acc.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="transferBtn">' + (SVG.wallet || "") + esc(tr("acc.transfer")) + "</button>" +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("acc.new")) + "</button></div>" +
+
+                '<div class="grid cols-3 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("common.search")) + '"></div>' +
+                '<select id="typeFilter"><option value="">' + esc(tr("common.all")) + "</option>" +
+                ["cash", "bank", "bkash", "nagad", "card"]
+                    .map((t) => '<option value="' + t + '">' + esc(tr(TYPE_KEY[t])) + "</option>").join("") +
+                "</select>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("acc.name")) + "</th>" +
+                "<th>" + esc(tr("acc.type")) + "</th>" +
+                "<th>" + esc(tr("acc.accountNo")) + "</th>" +
+                '<th class="num">' + esc(tr("acc.totalIn")) + "</th>" +
+                '<th class="num">' + esc(tr("acc.totalOut")) + "</th>" +
+                '<th class="num">' + esc(tr("acc.balance")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("transferBtn").onclick = openTransfer;
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("typeFilter").onchange = (e) => {
+                state.type = e.target.value;
+                renderRows();
+            };
+            renderSummary();
+            renderRows();
+        }
+
+        function renderSummary() {
+            const total = state.rows.reduce((a, r) => a + balanceOf(r), 0);
+            const cash = state.rows.filter((r) => r.type === "cash").reduce((a, r) => a + balanceOf(r), 0);
+            const bank = state.rows.filter((r) => r.type === "bank").reduce((a, r) => a + balanceOf(r), 0);
+            const mobile = state.rows.filter((r) => r.type === "bkash" || r.type === "nagad").reduce((a, r) => a + balanceOf(r), 0);
+            const cards = [
+                ["ok", "wallet", tr("acc.totalBalance"), Cur.money(total)],
+                ["", "wallet", tr("common.cash"), Cur.money(cash)],
+                ["info", "chart", tr("common.bank"), Cur.money(bank)],
+                ["warn", "wallet", tr("common.bkash") + " / " + tr("common.nagad"), Cur.money(mobile)]
+            ];
+            const host = $("summary");
+            if (!host) return;
+            host.innerHTML = cards
+                .map(
+                    ([k, i, l, v]) =>
+                        '<div class="stat ' + k + '"><div class="stat-icon">' + (SVG[i] || "") + "</div>" +
+                        '<div><div class="label">' + esc(l) + '</div><div class="value">' + esc(v) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function visible() {
+            return state.rows.filter((a) => {
+                if (state.type && a.type !== state.type) return false;
+                if (!state.search) return true;
+                const hay = ((a.name || "") + " " + (a.bank_name || "") + " " + (a.account_no || "")).toLowerCase();
+                return hay.includes(state.search);
+            });
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("acc.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((a) => {
+                    const b = state.balances[a.id] || {};
+                    const bal = num(b.balance);
+                    return (
+                        '<tr class="' + (a.is_active === false ? "void" : "") + '">' +
+                        "<td><strong>" + esc(a.name) + "</strong>" +
+                        (a.bank_name ? '<div class="note">' + esc(a.bank_name) + (a.branch ? " · " + esc(a.branch) : "") + "</div>" : "") +
+                        (a.is_active === false ? ' <span class="badge">' + esc(tr("acc.inactive")) + "</span>" : "") + "</td>" +
+                        "<td>" + esc(tr(TYPE_KEY[a.type] || a.type)) + "</td>" +
+                        "<td>" + esc(a.account_no || "—") + "</td>" +
+                        '<td class="num text-ok">' + esc(Cur.format(b.total_in)) + "</td>" +
+                        '<td class="num text-bad">' + esc(Cur.format(b.total_out)) + "</td>" +
+                        '<td class="num">' + (bal < 0 ? '<span class="text-bad">' + esc(Cur.format(bal)) + "</span>" : "<strong>" + esc(Cur.format(bal)) + "</strong>") + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-ledger="' + esc(a.id) + '" title="' + esc(tr("acc.ledger")) + '">' + SVG.chart + "</button>" +
+                        '<button class="icon-btn" data-edit="' + esc(a.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(a.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((x) => x.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            tb.querySelectorAll("[data-ledger]").forEach((b) => {
+                b.onclick = () => openLedger(num(b.getAttribute("data-ledger")));
+            });
+        }
+
+        function openForm(a) {
+            const editing = !!a;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="aname">' + esc(tr("acc.name")) + ' <span class="req">*</span></label>' +
+                '<input id="aname" required maxlength="120" value="' + esc(a ? a.name : "") + '"></div>' +
+                '<div class="field"><label for="atype">' + esc(tr("acc.type")) + "</label>" +
+                '<select id="atype">' + typeOptions(a ? a.type : "cash") + "</select></div>" +
+                '<div class="field"><label for="abank">' + esc(tr("acc.bankName")) + "</label>" +
+                '<input id="abank" maxlength="120" value="' + esc(a ? a.bank_name || "" : "") + '"></div>' +
+                '<div class="field"><label for="ano">' + esc(tr("acc.accountNo")) + "</label>" +
+                '<input id="ano" maxlength="60" value="' + esc(a ? a.account_no || "" : "") + '"></div>' +
+                '<div class="field"><label for="abranch">' + esc(tr("acc.branch")) + "</label>" +
+                '<input id="abranch" maxlength="80" value="' + esc(a ? a.branch || "" : "") + '"></div>' +
+                '<div class="field"><label for="aopen">' + esc(tr("acc.opening")) + "</label>" +
+                '<input id="aopen" type="number" step="0.01" value="' + esc(a ? num(a.opening_balance) : 0) + '"' +
+                (editing ? " disabled" : "") + ">" +
+                (editing ? '<small class="note">' + esc(tr("acc.opening")) + " " + esc(tr("common.optional")) + "</small>" : "") +
+                "</div>" +
+                '<div class="field" style="grid-column:1/-1"><label for="anote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="anote" maxlength="200" value="' + esc(a ? a.note || "" : "") + '"></div>' +
+                '<label class="field" style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1">' +
+                '<input id="aactive" type="checkbox" style="width:auto"' + (!a || a.is_active !== false ? " checked" : "") + ">" +
+                "<span>" + esc(tr("common.status")) + "</span></label>" +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("acc.formEdit") : tr("acc.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    name: form.querySelector("#aname").value.trim(),
+                    type: form.querySelector("#atype").value,
+                    bank_name: form.querySelector("#abank").value.trim() || null,
+                    account_no: form.querySelector("#ano").value.trim() || null,
+                    branch: form.querySelector("#abranch").value.trim() || null,
+                    note: form.querySelector("#anote").value.trim() || null,
+                    is_active: form.querySelector("#aactive").checked
+                };
+                if (!payload.name) return;
+                if (!editing) payload.opening_balance = num(form.querySelector("#aopen").value);
+                try {
+                    if (editing) {
+                        must(await db.from("accounts").update(payload).eq("id", a.id).select("id"));
+                        toast(tr("acc.updated"), "ok");
+                    } else {
+                        must(await db.from("accounts").insert(payload).select("id"));
+                        toast(tr("acc.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#aname").focus();
+        }
+
+        function openTransfer() {
+            if (state.rows.length < 2) return toast(tr("acc.noMatch"), "warn");
+            const opts = (sel) =>
+                state.rows.map((a) => '<option value="' + esc(a.id) + '"' + (String(a.id) === String(sel) ? " selected" : "") + ">" +
+                    esc(a.name + " (" + Cur.format(balanceOf(a)) + ")") + "</option>").join("");
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="tfrom">' + esc(tr("acc.from")) + "</label>" +
+                '<select id="tfrom">' + opts(state.rows[0].id) + "</select></div>" +
+                '<div class="field"><label for="tto">' + esc(tr("acc.to")) + "</label>" +
+                '<select id="tto">' + opts(state.rows[1].id) + "</select></div>" +
+                '<div class="field"><label for="tamt">' + esc(tr("common.amount")) + ' <span class="req">*</span></label>' +
+                '<input id="tamt" type="number" step="0.01" min="0.01" required></div>' +
+                '<div class="field"><label for="tdate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="tdate" type="date" value="' + todayISO() + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="tnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="tnote" maxlength="160"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(tr("common.save")) + "</button></div>";
+            const m = openModal({ title: tr("acc.transferTitle"), body: form });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const from = form.querySelector("#tfrom").value;
+                const to = form.querySelector("#tto").value;
+                const amount = num(form.querySelector("#tamt").value);
+                if (from === to) return toast(tr("acc.needDifferent"), "warn");
+                if (amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.from("account_transfers").insert({
+                        from_account_id: from,
+                        to_account_id: to,
+                        amount,
+                        date: form.querySelector("#tdate").value || todayISO(),
+                        note: form.querySelector("#tnote").value.trim() || null
+                    }).select("id"));
+                    toast(tr("acc.transferred"), "ok");
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#tamt").focus();
+        }
+
+        async function openLedger(id) {
+            const a = state.rows.find((x) => x.id === id);
+            const rows = must(
+                await db.from("account_transactions")
+                    .select("id,date,direction,amount,category,reference_type,note,created_at")
+                    .eq("account_id", id)
+                    .order("date", { ascending: false })
+                    .limit(200)
+            ) || [];
+            let run = num(a.opening_balance);
+            const chrono = rows.slice().reverse();
+            const withBalance = chrono.map((r) => {
+                run += r.direction === "in" ? num(r.amount) : -num(r.amount);
+                return Object.assign({}, r, { running: run });
+            }).reverse();
+
+            const body = withBalance.length
+                ? '<div class="table-wrap"><table class="table"><thead><tr>' +
+                  "<th>" + esc(tr("common.date")) + "</th>" +
+                  "<th>" + esc(tr("tx.source")) + "</th>" +
+                  "<th>" + esc(tr("common.note")) + "</th>" +
+                  '<th class="num">' + esc(tr("tx.in")) + "</th>" +
+                  '<th class="num">' + esc(tr("tx.out")) + "</th>" +
+                  '<th class="num">' + esc(tr("common.balance")) + "</th>" +
+                  "</tr></thead><tbody>" +
+                  withBalance
+                      .map(
+                          (r) =>
+                              "<tr><td>" + esc(fmtDate(r.date)) + "</td>" +
+                              "<td>" + esc(sourceLabel(r.reference_type)) + "</td>" +
+                              "<td>" + esc(r.note || r.category || "—") + "</td>" +
+                              '<td class="num text-ok">' + (r.direction === "in" ? esc(Cur.format(r.amount)) : "—") + "</td>" +
+                              '<td class="num text-bad">' + (r.direction === "out" ? esc(Cur.format(r.amount)) : "—") + "</td>" +
+                              '<td class="num">' + esc(Cur.format(r.running)) + "</td></tr>"
+                      )
+                      .join("") +
+                  "</tbody></table></div>"
+                : '<p class="empty">' + esc(tr("acc.ledgerEmpty")) + "</p>";
+
+            openModal({
+                title: tr("acc.ledgerTitle") + " — " + (a ? a.name : ""),
+                size: "lg",
+                body: '<div class="mb-2"><span class="note">' + esc(tr("acc.balance")) + ":</span> <strong>" +
+                    esc(Cur.money(balanceOf(a || {}))) + "</strong></div>" + body
+            });
+        }
+
+        function sourceLabel(type) {
+            const map = {
+                sale: "tx.sourceSale",
+                purchase: "tx.sourcePurchase",
+                expense: "tx.sourceExpense",
+                transfer: "tx.sourceTransfer",
+                loan: "tx.sourceLoan",
+                loan_payment: "tx.sourceLoan",
+                customer_payment: "tx.sourceCustomerPayment",
+                supplier_payment: "tx.sourceSupplierPayment",
+                account: "tx.sourceOpening"
+            };
+            return tr(map[type] || "tx.sourceOther");
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("acc.deleteConfirm")))) return;
+            try {
+                must(await db.from("accounts").delete().eq("id", id));
+                toast(tr("acc.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "accounts", title: "acc.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

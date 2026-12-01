@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expenses - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            rows: [], categories: {}, categoryList: [], accounts: {}, accountList: [],
+            search: "", from: "", to: "", categoryId: ""
+        };
+
+        async function load() {
+            const [exps, cats, accs] = await Promise.all([
+                db.from("expenses")
+                    .select("id,date,category_id,account_id,amount,payee,note,created_at")
+                    .order("date", { ascending: false })
+                    .order("id", { ascending: false })
+                    .limit(400),
+                db.from("expense_categories").select("id,name,note").order("name"),
+                db.from("accounts").select("id,name,type").order("name")
+            ]);
+            state.rows = must(exps) || [];
+            state.categoryList = must(cats) || [];
+            state.accountList = must(accs) || [];
+            state.categories = {};
+            state.categoryList.forEach((c) => (state.categories[c.id] = c));
+            state.accounts = {};
+            state.accountList.forEach((a) => (state.accounts[a.id] = a));
+        }
+
+        function catOptions(selected, withEmpty) {
+            return (withEmpty ? '<option value="">' + esc(tr("common.all")) + "</option>" : "") +
+                state.categoryList
+                    .map((c) => '<option value="' + esc(c.id) + '"' + (String(c.id) === String(selected) ? " selected" : "") + ">" + esc(c.name) + "</option>")
+                    .join("");
+        }
+
+        function accOptions(selected, withEmpty) {
+            return (withEmpty ? '<option value="">—</option>' : "") +
+                state.accountList
+                    .map((a) => '<option value="' + esc(a.id) + '"' + (String(a.id) === String(selected) ? " selected" : "") + ">" + esc(a.name) + "</option>")
+                    .join("");
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("exp.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("exp.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="catBtn">' + (SVG.tag || "") + esc(tr("exp.categories")) + "</button>" +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("exp.new")) + "</button></div>" +
+
+                '<div class="grid cols-3 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("exp.searchPh")) + '" data-i18n-ph="exp.searchPh"></div>' +
+                '<select id="fCat">' + catOptions("", true) + "</select>" +
+                '<input id="from" type="date" style="width:auto">' +
+                '<input id="to" type="date" style="width:auto">' +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.date")) + "</th>" +
+                "<th>" + esc(tr("exp.category")) + "</th>" +
+                "<th>" + esc(tr("exp.payee")) + "</th>" +
+                "<th>" + esc(tr("exp.account")) + "</th>" +
+                "<th>" + esc(tr("common.note")) + "</th>" +
+                '<th class="num">' + esc(tr("exp.amount")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("catBtn").onclick = openCategories;
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("fCat").onchange = (e) => {
+                state.categoryId = e.target.value;
+                renderRows();
+            };
+            $("from").onchange = (e) => {
+                state.from = e.target.value;
+                renderRows();
+            };
+            $("to").onchange = (e) => {
+                state.to = e.target.value;
+                renderRows();
+            };
+            renderSummary();
+            renderRows();
+        }
+
+        function visible() {
+            return state.rows.filter((r) => {
+                if (state.categoryId && String(r.category_id || "") !== String(state.categoryId)) return false;
+                if (state.from && r.date < state.from) return false;
+                if (state.to && r.date > state.to) return false;
+                if (state.search) {
+                    const cat = state.categories[r.category_id] || {};
+                    const hay = ((r.payee || "") + " " + (r.note || "") + " " + (cat.name || "")).toLowerCase();
+                    if (!hay.includes(state.search)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderSummary() {
+            const today = todayISO();
+            const monthStart = firstOfMonthISO();
+            const todayTotal = state.rows.filter((r) => r.date === today).reduce((a, r) => a + num(r.amount), 0);
+            const monthTotal = state.rows.filter((r) => r.date >= monthStart).reduce((a, r) => a + num(r.amount), 0);
+            const allTotal = state.rows.reduce((a, r) => a + num(r.amount), 0);
+            const cards = [
+                ["warn", "cart", tr("exp.today"), Cur.money(todayTotal)],
+                ["bad", "cart", tr("exp.thisMonth"), Cur.money(monthTotal)],
+                ["", "chart", tr("exp.total"), Cur.money(allTotal)]
+            ];
+            const host = $("summary");
+            if (!host) return;
+            host.innerHTML = cards
+                .map(
+                    ([k, i, l, v]) =>
+                        '<div class="stat ' + k + '"><div class="stat-icon">' + (SVG[i] || "") + "</div>" +
+                        '<div><div class="label">' + esc(l) + '</div><div class="value">' + esc(v) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("exp.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((r) => {
+                    const cat = state.categories[r.category_id] || {};
+                    const acc = state.accounts[r.account_id] || {};
+                    return (
+                        "<tr>" +
+                        '<td class="text-muted">' + esc(fmtDate(r.date)) + "</td>" +
+                        "<td>" + esc(cat.name || tr("exp.uncategorised")) + "</td>" +
+                        "<td>" + esc(r.payee || "—") + "</td>" +
+                        "<td>" + esc(acc.name || "—") + "</td>" +
+                        '<td class="wrap">' + esc(r.note || "—") + "</td>" +
+                        '<td class="num text-bad">' + esc(Cur.format(r.amount)) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-edit="' + esc(r.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(r.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((x) => x.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+        }
+
+        function openForm(exp) {
+            const editing = !!exp;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="eamt">' + esc(tr("exp.amount")) + ' <span class="req">*</span></label>' +
+                '<input id="eamt" type="number" step="0.01" min="0.01" required value="' + esc(exp ? num(exp.amount) : "") + '"></div>' +
+                '<div class="field"><label for="edate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="edate" type="date" value="' + esc(exp ? exp.date : todayISO()) + '"></div>' +
+                '<div class="field"><label for="ecat">' + esc(tr("exp.category")) + "</label>" +
+                '<select id="ecat"><option value="">' + esc(tr("exp.uncategorised")) + "</option>" + catOptions(exp ? exp.category_id : "", false) + "</select></div>" +
+                '<div class="field"><label for="eacc">' + esc(tr("exp.account")) + "</label>" +
+                '<select id="eacc"><option value="">—</option>' + accOptions(exp ? exp.account_id : "", false) + "</select></div>" +
+                '<div class="field"><label for="epayee">' + esc(tr("exp.payee")) + "</label>" +
+                '<input id="epayee" maxlength="120" value="' + esc(exp ? exp.payee || "" : "") + '"></div>' +
+                '<div class="field"><label for="enote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="enote" maxlength="200" value="' + esc(exp ? exp.note || "" : "") + '"></div>' +
+                (state.accountList.length ? "" : '<div class="hint" style="grid-column:1/-1">' + esc(tr("acc.noMatch")) + "</div>") +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("exp.formEdit") : tr("exp.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    amount: num(form.querySelector("#eamt").value),
+                    date: form.querySelector("#edate").value || todayISO(),
+                    category_id: form.querySelector("#ecat").value || null,
+                    account_id: form.querySelector("#eacc").value || null,
+                    payee: form.querySelector("#epayee").value.trim() || null,
+                    note: form.querySelector("#enote").value.trim() || null
+                };
+                if (payload.amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    if (editing) {
+                        must(await db.from("expenses").update(payload).eq("id", exp.id).select("id"));
+                        toast(tr("exp.updated"), "ok");
+                    } else {
+                        must(await db.from("expenses").insert(payload).select("id"));
+                        toast(tr("exp.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#eamt").focus();
+        }
+
+        async function openCategories() {
+            const body = document.createElement("div");
+            body.innerHTML =
+                '<form id="catForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<div class="field"><label for="cname">' + esc(tr("exp.categoryName")) + "</label>" +
+                '<input id="cname" required maxlength="80" placeholder="' + esc(tr("exp.newCategory")) + '"></div>' +
+                '<button class="btn btn-primary" type="submit">' + esc(tr("common.add")) + "</button>" +
+                "</form><div id=\"catList\" class=\"mt-2\"></div>";
+
+            const m = openModal({ title: tr("exp.categories"), body, size: "lg" });
+
+            function renderList() {
+                const host = body.querySelector("#catList");
+                if (!state.categoryList.length) {
+                    host.innerHTML = '<p class="note">' + esc(tr("common.noData")) + "</p>";
+                    return;
+                }
+                host.innerHTML =
+                    '<table class="table"><tbody>' +
+                    state.categoryList
+                        .map(
+                            (c) =>
+                                "<tr><td>" + esc(c.name) + "</td>" +
+                                '<td class="actions"><button class="icon-btn danger" data-cdel="' + esc(c.id) + '">' + SVG.trash + "</button></td></tr>"
+                        )
+                        .join("") +
+                    "</tbody></table>";
+                host.querySelectorAll("[data-cdel]").forEach((b) => {
+                    b.onclick = async () => {
+                        if (!(await confirmDialog(tr("exp.categoryDeleteConfirm")))) return;
+                        try {
+                            must(await db.from("expense_categories").delete().eq("id", num(b.getAttribute("data-cdel"))));
+                            toast(tr("exp.categoryDeleted"), "ok");
+                            await load();
+                            renderList();
+                            const sel = $("fCat");
+                            if (sel) sel.innerHTML = catOptions(state.categoryId, true);
+                            renderRows();
+                        } catch (err) {
+                            reportError(err);
+                        }
+                    };
+                });
+            }
+
+            body.querySelector("#catForm").onsubmit = async (e) => {
+                e.preventDefault();
+                const name = body.querySelector("#cname").value.trim();
+                if (!name) return;
+                try {
+                    must(await db.from("expense_categories").insert({ name }).select("id"));
+                    toast(tr("exp.categorySaved"), "ok");
+                    body.querySelector("#cname").value = "";
+                    await load();
+                    renderList();
+                    const sel = $("fCat");
+                    if (sel) sel.innerHTML = catOptions(state.categoryId, true);
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            renderList();
+            body.querySelector("#cname").focus();
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("exp.deleteConfirm")))) return;
+            try {
+                must(await db.from("expenses").delete().eq("id", id));
+                toast(tr("exp.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "expenses", title: "exp.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

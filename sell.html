@@ -20,6 +20,8 @@
         const state = {
             products: [],
             customers: [],
+            accounts: [],
+            accountId: "",
             cart: [],
             customerId: "",
             paymentMethod: "cash",
@@ -33,12 +35,14 @@
         const total = () => r2(Math.max(subtotal() - num(state.discount) + num(state.vat), 0));
 
         async function load() {
-            const [products, customers] = await Promise.all([
+            const [products, customers, accounts] = await Promise.all([
                 db.from("products").select("id,sku,name,unit,price,quantity").eq("is_active", true).order("name"),
-                db.from("customers").select("id,name,phone,type").order("name")
+                db.from("customers").select("id,name,phone,type").order("name"),
+                db.from("accounts").select("id,name,type,is_active").eq("is_active", true).order("name")
             ]);
             state.products = must(products) || [];
             state.customers = must(customers) || [];
+            state.accounts = must(accounts) || [];
         }
 
         function renderShell() {
@@ -80,6 +84,10 @@
                 '<select id="customer"><option value="">' + esc(tr("sell.walkIn")) + "</option>" + custOpts + "</select></div>" +
                 '<div class="field"><label for="customerName">' + esc(tr("sell.customerName")) + "</label>" +
                 '<input id="customerName" maxlength="120" placeholder="' + esc(tr("common.optional")) + '"></div>' +
+                '<div class="field"><label for="account">' + esc(tr("tx.account")) + "</label>" +
+                '<select id="account"><option value="">—</option>' +
+                state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+                "</select></div>" +
                 '<div class="field"><label for="payMethod">' + esc(tr("common.paymentMethod")) + "</label>" +
                 '<select id="payMethod">' +
                 ["cash", "bkash", "bank", "card", "credit"]
@@ -117,6 +125,9 @@
                 state.customerId = e.target.value;
                 const c = state.customers.find((x) => String(x.id) === String(state.customerId));
                 if (c && !$("customerName").value.trim()) $("customerName").value = c.name;
+            };
+            $("account").onchange = (e) => {
+                state.accountId = e.target.value;
             };
             $("payMethod").onchange = (e) => {
                 state.paymentMethod = e.target.value;
@@ -282,6 +293,7 @@
                     total: t,
                     paid: num(state.paid),
                     payment_method: state.paymentMethod,
+                    account_id: state.accountId || null,
                     note: $("note").value.trim() || null,
                     date: todayISO()
                 };

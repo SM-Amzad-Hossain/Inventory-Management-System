@@ -17,18 +17,20 @@
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
     <script>
-        const state = { products: [], suppliers: [], lines: [], discount: 0, paid: 0 };
+        const state = { products: [], suppliers: [], accounts: [], lines: [], discount: 0, paid: 0 };
 
         const subtotal = () => r2(state.lines.reduce((a, l) => a + l.total, 0));
         const total = () => r2(Math.max(subtotal() - num(state.discount), 0));
 
         async function load() {
-            const [products, suppliers] = await Promise.all([
+            const [products, suppliers, accounts] = await Promise.all([
                 db.from("products").select("id,sku,name,unit,cost,price,quantity").eq("is_active", true).order("name"),
-                db.from("suppliers").select("id,name,phone,company").order("name")
+                db.from("suppliers").select("id,name,phone,company").order("name"),
+                db.from("accounts").select("id,name,type,is_active").eq("is_active", true).order("name")
             ]);
             state.products = must(products) || [];
             state.suppliers = must(suppliers) || [];
+            state.accounts = must(accounts) || [];
         }
 
         function renderShell() {
@@ -73,6 +75,10 @@
                 '<input id="discount" type="number" step="0.01" min="0" value="0"></div>' +
                 '<div class="field"><label for="paid">' + esc(tr("pur.paidNow")) + "</label>" +
                 '<input id="paid" type="number" step="0.01" min="0" value="0"></div>' +
+                '<div class="field"><label for="pacc">' + esc(tr("tx.account")) + "</label>" +
+                '<select id="pacc"><option value="">—</option>' +
+                state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+                "</select></div>" +
                 "</div></div></div>" +
                 '<div class="card"><div class="card-body">' +
                 '<div class="total-box" id="totals"></div>' +
@@ -198,6 +204,7 @@
                     discount: num(state.discount),
                     total: total(),
                     paid: num(state.paid),
+                    account_id: $("pacc") ? $("pacc").value || null : null,
                     note: $("note").value.trim() || null
                 };
                 const rows = items.map((l) => ({
