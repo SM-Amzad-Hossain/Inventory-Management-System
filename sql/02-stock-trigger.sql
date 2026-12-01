@@ -80,3 +80,34 @@ begin
 end $$;
 
 grant execute on function public.recalc_all_stock() to authenticated;
+
+-- --------------------------------------------------------------------------
+-- One-off cleanup, only matters if the upgrade added stock_movements.qty to an
+-- old table: the rows that predate the column were filled with the temporary
+-- DEFAULT 1. Switch them to the app's convention (qty always > 0) and, while we
+-- are here, make sure no ancient row violates the CHECK.
+--
+--   select public.fix_legacy_movements();
+-- --------------------------------------------------------------------------
+create or replace function public.fix_legacy_movements()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_fixed integer := 0;
+begin
+  update public.stock_movements
+     set qty = 1
+   where qty is null or qty <= 0;
+  get diagnostics v_fixed = row_count;
+
+  update public.stock_movements
+     set type = 'IN'
+   where type is null or type not in ('IN', 'OUT');
+
+  return v_fixed;
+end $$;
+
+grant execute on function public.fix_legacy_movements() to authenticated;
