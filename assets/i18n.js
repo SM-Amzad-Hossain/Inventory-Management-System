@@ -300,6 +300,9 @@ const I18N = {
     "set.sqlHint": "Run these files once in the Supabase SQL editor: sql/01-schema.sql, then sql/02-stock-trigger.sql and sql/03-functions.sql.",
     "set.dbOk": "Connected",
     "set.dbMissing": "Some tables are missing. Run the SQL files.",
+    "set.dbColumnsMissing": "Some columns are missing. Run sql/01-schema.sql again.",
+    "set.dbFunctionsMissing": "Some functions are missing. Run sql/03-functions.sql.",
+    "set.dbMixedMissing": "Parts of the database are missing. Run sql/01-schema.sql, then 02 and 03.",
 
     "err.title": "Something went wrong",
     "err.generic": "Could not complete the request.",
@@ -616,6 +619,9 @@ const I18N = {
     "set.sqlHint": "Supabase SQL editor এ একবার চালান: sql/01-schema.sql, তারপর sql/02-stock-trigger.sql এবং sql/03-functions.sql।",
     "set.dbOk": "সংযুক্ত",
     "set.dbMissing": "কিছু টেবিল নেই। SQL ফাইলগুলো চালান।",
+    "set.dbColumnsMissing": "কিছু কলাম নেই। sql/01-schema.sql আবার চালান।",
+    "set.dbFunctionsMissing": "কিছু ফাংশন নেই। sql/03-functions.sql চালান।",
+    "set.dbMixedMissing": "ডেটাবেসের কিছু অংশ নেই। sql/01-schema.sql, তারপর 02 এবং 03 চালান।",
 
     "err.title": "কিছু একটা ভুল হয়েছে",
     "err.generic": "অনুরোধটি সম্পন্ন করা যায়নি।",

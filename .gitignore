@@ -1,0 +1,15 @@
+# dependencies (this project has no build step; node_modules is only for tests)
+node_modules/
+package-lock.json
+package.json
+
+# editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# local secrets if anyone keeps one
+.env
+.env.local
