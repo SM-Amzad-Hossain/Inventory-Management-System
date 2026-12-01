@@ -61,7 +61,7 @@
                 '<div class="sub">' + esc(tr("exp.sub")) + "</div></div>" +
                 '<div class="spacer"></div>' +
                 '<button class="btn" id="catBtn">' + (SVG.tag || "") + esc(tr("exp.categories")) + "</button>" +
-                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("exp.new")) + "</button></div>" +
+                '<button class="btn btn-primary" id="newBtn" data-perm="accounts:create">' + (SVG.plus || "") + esc(tr("exp.new")) + "</button></div>" +
 
                 '<div class="grid cols-3 mb-2" id="summary"></div>' +
 
@@ -310,6 +310,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "expenses", title: "exp.title" });
             if (!s) return;
+            if (!(await requirePermission("accounts", "view"))) return;
             try {
                 await load();
                 renderShell();

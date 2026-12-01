@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employees - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            rows: [], departments: [], designations: [], accounts: [],
+            search: "", dept: "", status: ""
+        };
+
+        async function load() {
+            const [emps, depts, desigs, accs] = await Promise.all([
+                db.from("v_employee_status").select("*").order("name"),
+                db.from("departments").select("id,name,note").order("name"),
+                db.from("designations").select("id,name,department_id,grade").order("name"),
+                db.from("accounts").select("id,name").eq("is_active", true).order("name")
+            ]);
+            state.rows = must(emps) || [];
+            state.departments = must(depts) || [];
+            state.designations = must(desigs) || [];
+            state.accounts = must(accs) || [];
+        }
+
+        function deptOptions(selected, withEmpty) {
+            return (withEmpty ? '<option value="">' + esc(tr("common.all")) + "</option>" : '<option value="">—</option>') +
+                state.departments
+                    .map((d) => '<option value="' + esc(d.id) + '"' + (String(d.id) === String(selected) ? " selected" : "") + ">" + esc(d.name) + "</option>")
+                    .join("");
+        }
+
+        function desigOptions(selected) {
+            return '<option value="">—</option>' +
+                state.designations
+                    .map((d) => {
+                        const dep = state.departments.find((x) => String(x.id) === String(d.department_id));
+                        return '<option value="' + esc(d.id) + '"' + (String(d.id) === String(selected) ? " selected" : "") + ">" +
+                            esc(d.name) + (dep ? " · " + esc(dep.name) : "") + "</option>";
+                    })
+                    .join("");
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("emp.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("emp.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="deptBtn">' + (SVG.tag || "") + esc(tr("emp.dept")) + "</button>" +
+                '<button class="btn btn-primary" id="newBtn" data-perm="hrm:create">' + (SVG.plus || "") + esc(tr("emp.new")) + "</button></div>" +
+
+                '<div class="grid cols-4 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("emp.searchPh")) + '" data-i18n-ph="emp.searchPh"></div>' +
+                '<select id="fDept">' + deptOptions("", true) + "</select>" +
+                '<select id="fStatus"><option value="">' + esc(tr("common.all")) + "</option>" +
+                '<option value="1">' + esc(tr("common.active")) + "</option>" +
+                '<option value="0">' + esc(tr("common.inactive")) + "</option></select>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("emp.code")) + "</th>" +
+                "<th>" + esc(tr("common.employee")) + "</th>" +
+                "<th>" + esc(tr("common.department")) + "</th>" +
+                "<th>" + esc(tr("common.designation")) + "</th>" +
+                '<th class="num">' + esc(tr("emp.salary")) + "</th>" +
+                '<th class="num">' + esc(tr("emp.advanceTotal")) + "</th>" +
+                '<th class="num">' + esc(tr("emp.salaryDue")) + "</th>" +
+                '<th class="num">' + esc(tr("emp.presentMonth")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("deptBtn").onclick = openDepartments;
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("fDept").onchange = (e) => {
+                state.dept = e.target.value;
+                renderRows();
+            };
+            $("fStatus").onchange = (e) => {
+                state.status = e.target.value;
+                renderRows();
+            };
+            Perm.apply($("view"));
+            renderSummary();
+            renderRows();
+        }
+
+        function renderSummary() {
+            const active = state.rows.filter((r) => r.is_active);
+            const monthly = active.filter((r) => r.pay_type === "monthly").reduce((a, r) => a + num(r.salary), 0);
+            const due = state.rows.reduce((a, r) => a + num(r.salary_due), 0);
+            const adv = state.rows.reduce((a, r) => a + num(r.advance_total), 0);
+            const cards = [
+                ["ok", "users", tr("common.employee"), String(active.length) + " / " + String(state.rows.length)],
+                ["info", "wallet", tr("emp.monthly"), Cur.money(monthly)],
+                ["warn", "wallet", tr("emp.salaryDue"), Cur.money(due)],
+                ["bad", "wallet", tr("emp.advanceTotal"), Cur.money(adv)]
+            ];
+            const host = $("summary");
+            if (!host) return;
+            host.innerHTML = cards
+                .map(
+                    ([k, i, l, v]) =>
+                        '<div class="stat ' + k + '"><div class="stat-icon">' + (SVG[i] || "") + "</div>" +
+                        '<div><div class="label">' + esc(l) + '</div><div class="value">' + esc(v) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function visible() {
+            return state.rows.filter((r) => {
+                if (state.dept && String(r.department_id || "") !== String(state.dept)) return false;
+                if (state.status === "1" && !r.is_active) return false;
+                if (state.status === "0" && r.is_active) return false;
+                if (!state.search) return true;
+                return ((r.name || "") + " " + (r.code || "") + " " + (r.phone || "")).toLowerCase().includes(state.search);
+            });
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="9">' +
+                    esc(state.rows.length ? tr("emp.noMatch") : tr("emp.noEmployees")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((r) => {
+                    return "<tr>" +
+                        "<td>" + (r.code ? "<code>" + esc(r.code) + "</code>" : "—") + "</td>" +
+                        "<td><strong>" + esc(r.name) + "</strong>" + (r.phone ? '<div class="note">' + esc(r.phone) + "</div>" : "") + "</td>" +
+                        "<td>" + esc(r.department_name || "—") + "</td>" +
+                        "<td>" + esc(r.designation_name || "—") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(r.salary)) +
+                        '<div class="note">' + esc(r.pay_type === "daily" ? tr("emp.daily") : tr("emp.monthly")) + "</div></td>" +
+                        '<td class="num">' + (num(r.advance_total) > 0 ? esc(Cur.format(r.advance_total)) : "—") + "</td>" +
+                        '<td class="num">' + (num(r.salary_due) > 0 ? '<span class="text-bad">' + esc(Cur.format(r.salary_due)) + "</span>" : "—") + "</td>" +
+                        '<td class="num">' + esc(String(r.present_month || 0)) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-view="' + esc(r.id) + '" title="' + esc(tr("emp.profile")) + '">' + SVG.eye + "</button>" +
+                        '<button class="icon-btn ok" data-adv="' + esc(r.id) + '" title="' + esc(tr("emp.addAdvance")) + '">' + SVG.wallet + "</button>" +
+                        '<button class="icon-btn" data-edit="' + esc(r.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(r.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>";
+                })
+                .join("");
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((x) => x.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-view]").forEach((b) => {
+                b.onclick = () => openProfile(state.rows.find((x) => x.id === num(b.getAttribute("data-view"))));
+            });
+            tb.querySelectorAll("[data-adv]").forEach((b) => {
+                b.onclick = () => openAdvance(state.rows.find((x) => x.id === num(b.getAttribute("data-adv"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            Perm.apply(tb);
+        }
+
+        function accOptions(selected) {
+            return '<option value="">—</option>' +
+                state.accounts
+                    .map((a) => '<option value="' + esc(a.id) + '"' + (String(a.id) === String(selected) ? " selected" : "") + ">" + esc(a.name) + "</option>")
+                    .join("");
+        }
+
+        function openForm(e) {
+            const editing = !!e;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="ename">' + esc(tr("common.name")) + ' <span class="req">*</span></label>' +
+                '<input id="ename" required maxlength="120" value="' + esc(e ? e.name : "") + '"></div>' +
+                '<div class="field"><label for="ecode">' + esc(tr("emp.code")) + "</label>" +
+                '<input id="ecode" maxlength="40" value="' + esc(e ? e.code || "" : "") + '"></div>' +
+                '<div class="field"><label for="ephone">' + esc(tr("common.phone")) + "</label>" +
+                '<input id="ephone" maxlength="30" value="' + esc(e ? e.phone || "" : "") + '"></div>' +
+                '<div class="field"><label for="eemail">' + esc(tr("common.email")) + "</label>" +
+                '<input id="eemail" type="email" maxlength="120" value="">' +
+                "</div>" +
+                '<div class="field"><label for="edept">' + esc(tr("common.department")) + "</label>" +
+                '<select id="edept">' + deptOptions(e ? e.department_id : "", false) + "</select></div>" +
+                '<div class="field"><label for="edesig">' + esc(tr("common.designation")) + "</label>" +
+                '<select id="edesig">' + desigOptions(e ? e.designation_id : "") + "</select></div>" +
+                '<div class="field"><label for="esalary">' + esc(tr("emp.salary")) + "</label>" +
+                '<input id="esalary" type="number" step="0.01" min="0" value="' + esc(e ? num(e.salary) : 0) + '"></div>' +
+                '<div class="field"><label for="etype">' + esc(tr("emp.payType")) + "</label>" +
+                '<select id="etype">' +
+                '<option value="monthly"' + (!e || e.pay_type === "monthly" ? " selected" : "") + ">" + esc(tr("emp.monthly")) + "</option>" +
+                '<option value="daily"' + (e && e.pay_type === "daily" ? " selected" : "") + ">" + esc(tr("emp.daily")) + "</option>" +
+                "</select></div>" +
+                '<div class="field"><label for="ejoin">' + esc(tr("emp.joinDate")) + "</label>" +
+                '<input id="ejoin" type="date" value="' + esc(e ? e.join_date : todayISO()) + '"></div>' +
+                '<div class="field"><label for="eresign">' + esc(tr("emp.resignDate")) + "</label>" +
+                '<input id="eresign" type="date" value="' + esc(e && e.resign_date ? e.resign_date : "") + '"></div>' +
+                '<div class="field"><label for="eacc">' + esc(tr("emp.account")) + "</label>" +
+                '<select id="eacc">' + accOptions(e ? e.account_id : "") + "</select></div>" +
+                '<div class="field"><label for="eactive">' + esc(tr("common.status")) + "</label>" +
+                '<select id="eactive"><option value="1"' + (!e || e.is_active ? " selected" : "") + ">" + esc(tr("common.active")) + "</option>" +
+                '<option value="0"' + (e && !e.is_active ? " selected" : "") + ">" + esc(tr("common.inactive")) + "</option></select></div>" +
+                '<div class="field" style="grid-column:1/-1"><label for="eaddress">' + esc(tr("common.address")) + "</label>" +
+                '<input id="eaddress" maxlength="200" value=""></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("emp.formEdit") : tr("emp.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (ev) => {
+                ev.preventDefault();
+                const payload = {
+                    name: form.querySelector("#ename").value.trim(),
+                    code: form.querySelector("#ecode").value.trim() || null,
+                    phone: form.querySelector("#ephone").value.trim() || null,
+                    email: form.querySelector("#eemail").value.trim() || null,
+                    department_id: form.querySelector("#edept").value || null,
+                    designation_id: form.querySelector("#edesig").value || null,
+                    salary: num(form.querySelector("#esalary").value),
+                    pay_type: form.querySelector("#etype").value,
+                    join_date: form.querySelector("#ejoin").value || todayISO(),
+                    resign_date: form.querySelector("#eresign").value || null,
+                    account_id: form.querySelector("#eacc").value || null,
+                    address: form.querySelector("#eaddress").value.trim() || null,
+                    is_active: form.querySelector("#eactive").value === "1"
+                };
+                if (!payload.name) return;
+                try {
+                    if (editing) {
+                        must(await db.from("employees").update(payload).eq("id", e.id).select("id"));
+                        toast(tr("emp.updated"), "ok");
+                    } else {
+                        must(await db.from("employees").insert(payload).select("id"));
+                        toast(tr("emp.saved"), "ok");
+                    }
+                    m.close();
+                    await reload();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#ename").focus();
+        }
+
+        async function reload() {
+            await load();
+            renderSummary();
+            renderRows();
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("emp.deleteConfirm")))) return;
+            try {
+                must(await db.from("employees").delete().eq("id", id));
+                toast(tr("emp.deleted"), "ok");
+                await reload();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        /* --------------------------------------------------------- profile */
+        async function openProfile(e) {
+            const [notes, docs, salaries] = await Promise.all([
+                db.from("performance_notes").select("id,date,rating,note").eq("employee_id", e.id).order("date", { ascending: false }),
+                db.from("employee_documents").select("id,title,url,created_at").eq("employee_id", e.id),
+                db.from("salaries").select("id,month,basic,deduction,net,paid,status").eq("employee_id", e.id).order("month", { ascending: false }).limit(12)
+            ]);
+            const n = must(notes) || [];
+            const d = must(docs) || [];
+            const s = must(salaries) || [];
+
+            const body = document.createElement("div");
+            body.innerHTML =
+                '<div class="grid cols-3 mb-2">' +
+                '<div class="stat"><div class="stat-icon">' + SVG.wallet + '</div><div><div class="label">' + esc(tr("emp.salary")) +
+                '</div><div class="value">' + esc(Cur.money(e.salary)) + "</div></div></div>" +
+                '<div class="stat warn"><div class="stat-icon">' + SVG.wallet + '</div><div><div class="label">' + esc(tr("emp.advanceTotal")) +
+                '</div><div class="value">' + esc(Cur.money(e.advance_total)) + "</div></div></div>" +
+                '<div class="stat bad"><div class="stat-icon">' + SVG.wallet + '</div><div><div class="label">' + esc(tr("emp.salaryDue")) +
+                '</div><div class="value">' + esc(Cur.money(e.salary_due)) + "</div></div></div></div>" +
+
+                '<p class="note">' + esc(tr("emp.joined")) + ": " + esc(fmtDate(e.join_date)) +
+                (e.department_name ? " · " + esc(e.department_name) : "") +
+                (e.designation_name ? " · " + esc(e.designation_name) : "") + "</p>" +
+
+                '<h3 class="mt-2">' + esc(tr("pay.title")) + "</h3>" +
+                (s.length
+                    ? '<div class="table-wrap"><table class="table"><thead><tr><th>' + esc(tr("common.month")) + "</th>" +
+                      "<th>" + esc(tr("pay.basic")) + "</th><th>" + esc(tr("pay.deduction")) + "</th>" +
+                      "<th>" + esc(tr("pay.net")) + "</th><th>" + esc(tr("pay.status")) + "</th></tr></thead><tbody>" +
+                      s.map((r) => "<tr><td>" + esc(r.month.slice(0, 7)) + "</td>" +
+                          '<td class="num">' + esc(Cur.format(r.basic)) + "</td>" +
+                          '<td class="num">' + esc(Cur.format(r.deduction)) + "</td>" +
+                          '<td class="num">' + esc(Cur.format(r.net)) + "</td>" +
+                          "<td>" + statusPill(r.status) + "</td></tr>").join("") +
+                      "</tbody></table></div>"
+                    : '<p class="note">' + esc(tr("pay.noRows")) + "</p>") +
+
+                '<h3 class="mt-2">' + esc(tr("emp.performance")) + "</h3>" +
+                '<div id="noteList">' +
+                (n.length
+                    ? n.map((x) => '<div class="list-row"><span>' + esc(fmtDate(x.date)) + " · " + stars(x.rating) + "</span><span>" + esc(x.note || "") + "</span></div>").join("")
+                    : '<p class="note">' + esc(tr("emp.noNotes")) + "</p>") +
+                "</div>" +
+                '<form id="noteForm" class="form-grid mt-2" style="grid-template-columns:auto 1fr auto;align-items:end">' +
+                '<div class="field"><label for="nrate">' + esc(tr("emp.rating")) + "</label>" +
+                '<input id="nrate" type="number" min="1" max="5" value="3" style="width:80px"></div>' +
+                '<div class="field"><label for="ntext">' + esc(tr("emp.feedback")) + "</label>" +
+                '<input id="ntext" maxlength="200"></div>' +
+                '<button class="btn" type="submit">' + esc(tr("emp.addNote")) + "</button></form>" +
+
+                '<h3 class="mt-2">' + esc(tr("emp.documents")) + "</h3>" +
+                '<div id="docList">' +
+                (d.length
+                    ? d.map((x) => '<div class="list-row"><span>' + esc(x.title) + "</span>" +
+                        (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(tr("common.view")) + "</a>" : "") + "</div>").join("")
+                    : '<p class="note">' + esc(tr("emp.noDocs")) + "</p>") +
+                "</div>" +
+                '<form id="docForm" class="form-grid mt-2" style="grid-template-columns:1fr 1fr auto;align-items:end">' +
+                '<div class="field"><label for="dtitle">' + esc(tr("emp.docTitle")) + "</label>" +
+                '<input id="dtitle" maxlength="120" required></div>' +
+                '<div class="field"><label for="durl">' + esc(tr("emp.docUrl")) + "</label>" +
+                '<input id="durl" maxlength="400" placeholder="https://"></div>' +
+                '<button class="btn" type="submit">' + esc(tr("emp.addDoc")) + "</button></form>";
+
+            const m = openModal({ title: tr("emp.profile") + " — " + e.name, body, size: "lg" });
+
+            body.querySelector("#noteForm").onsubmit = async (ev) => {
+                ev.preventDefault();
+                try {
+                    must(await db.from("performance_notes").insert({
+                        employee_id: e.id,
+                        date: todayISO(),
+                        rating: Math.min(5, Math.max(1, num(body.querySelector("#nrate").value, 3))),
+                        note: body.querySelector("#ntext").value.trim() || null
+                    }).select("id"));
+                    toast(tr("emp.noteSaved"), "ok");
+                    m.close();
+                    openProfile(e);
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+
+            body.querySelector("#docForm").onsubmit = async (ev) => {
+                ev.preventDefault();
+                const title = body.querySelector("#dtitle").value.trim();
+                if (!title) return;
+                try {
+                    must(await db.from("employee_documents").insert({
+                        employee_id: e.id,
+                        title,
+                        url: body.querySelector("#durl").value.trim() || null
+                    }).select("id"));
+                    toast(tr("emp.docSaved"), "ok");
+                    m.close();
+                    openProfile(e);
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+        }
+
+        function stars(n) {
+            const v = Math.min(5, Math.max(0, num(n)));
+            return "★".repeat(v) + "☆".repeat(5 - v);
+        }
+
+        function statusPill(s) {
+            if (s === "paid") return '<span class="badge ok">' + esc(tr("pay.paid")) + "</span>";
+            if (s === "partial") return '<span class="badge warn">' + esc(tr("pay.partial")) + "</span>";
+            return '<span class="badge bad">' + esc(tr("pay.unpaid")) + "</span>";
+        }
+
+        /* -------------------------------------------------------- advance */
+        function openAdvance(e) {
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="aamt">' + esc(tr("pay.advanceAmount")) + ' <span class="req">*</span></label>' +
+                '<input id="aamt" type="number" step="0.01" min="0.01" required></div>' +
+                '<div class="field"><label for="adate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="adate" type="date" value="' + todayISO() + '"></div>' +
+                '<div class="field"><label for="aacc">' + esc(tr("pay.account")) + "</label>" +
+                '<select id="aacc">' + accOptions(e.account_id) + "</select></div>" +
+                '<div class="field"><label for="anote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="anote" maxlength="160"></div>' +
+                '<div class="hint" style="grid-column:1/-1">' + esc(tr("emp.salary")) + ": " + esc(Cur.money(e.salary)) +
+                " · " + esc(tr("emp.advanceTotal")) + ": " + esc(Cur.money(e.advance_total)) + "</div>" +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' + esc(tr("common.save")) + "</button></div>";
+            const m = openModal({ title: tr("pay.advanceTitle") + " — " + e.name, body: form });
+            form.onsubmit = async (ev) => {
+                ev.preventDefault();
+                const amount = num(form.querySelector("#aamt").value);
+                if (amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.rpc("pay_advance", {
+                        p_employee_id: e.id,
+                        p_amount: amount,
+                        p_date: form.querySelector("#adate").value || todayISO(),
+                        p_account_id: form.querySelector("#aacc").value || null,
+                        p_note: form.querySelector("#anote").value.trim() || null
+                    }));
+                    toast(tr("emp.advanceSaved"), "ok");
+                    m.close();
+                    await reload();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#aamt").focus();
+        }
+
+        /* ------------------------------------------------- departments */
+        function openDepartments() {
+            const body = document.createElement("div");
+            body.innerHTML =
+                '<div class="grid cols-2">' +
+                '<div><h3>' + esc(tr("common.department")) + "</h3>" +
+                '<form id="dForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<div class="field"><label for="dname">' + esc(tr("emp.deptName")) + "</label>" +
+                '<input id="dname" required maxlength="80"></div>' +
+                '<button class="btn btn-primary" type="submit">' + esc(tr("common.add")) + "</button></form>" +
+                '<div id="dList" class="mt-2"></div></div>' +
+                '<div><h3>' + esc(tr("common.designation")) + "</h3>" +
+                '<form id="gForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<div class="field"><label for="gname">' + esc(tr("emp.desigName")) + "</label>" +
+                '<input id="gname" required maxlength="80"></div>' +
+                '<div class="field"><label for="gdept">' + esc(tr("common.department")) + "</label>" +
+                '<select id="gdept">' + deptOptions("", false) + "</select></div>" +
+                '<button class="btn btn-primary" type="submit">' + esc(tr("common.add")) + "</button></form>" +
+                '<div id="gList" class="mt-2"></div></div></div>' +
+                '<p class="note mt-2">' + esc(tr("emp.deptSub")) + "</p>";
+
+            const m = openModal({ title: tr("emp.dept"), body, size: "lg" });
+
+            function paint() {
+                body.querySelector("#dList").innerHTML = state.departments.length
+                    ? '<table class="table"><tbody>' + state.departments.map((d) =>
+                        "<tr><td>" + esc(d.name) + '</td><td class="actions">' +
+                        '<button class="icon-btn danger" data-ddel="' + esc(d.id) + '">' + SVG.trash + "</button></td></tr>").join("") +
+                      "</tbody></table>"
+                    : '<p class="note">' + esc(tr("common.noData")) + "</p>";
+                body.querySelector("#gList").innerHTML = state.designations.length
+                    ? '<table class="table"><tbody>' + state.designations.map((d) =>
+                        "<tr><td>" + esc(d.name) + (d.grade ? ' <span class="note">' + esc(d.grade) + "</span>" : "") +
+                        '</td><td class="actions"><button class="icon-btn danger" data-gdel="' + esc(d.id) + '">' + SVG.trash + "</button></td></tr>").join("") +
+                      "</tbody></table>"
+                    : '<p class="note">' + esc(tr("common.noData")) + "</p>";
+
+                body.querySelectorAll("[data-ddel]").forEach((b) => {
+                    b.onclick = async () => {
+                        if (!(await confirmDialog(tr("emp.deptDeleteConfirm")))) return;
+                        must(await db.from("departments").delete().eq("id", num(b.getAttribute("data-ddel"))));
+                        await load();
+                        paint();
+                        renderRows();
+                    };
+                });
+                body.querySelectorAll("[data-gdel]").forEach((b) => {
+                    b.onclick = async () => {
+                        if (!(await confirmDialog(tr("emp.deptDeleteConfirm")))) return;
+                        must(await db.from("designations").delete().eq("id", num(b.getAttribute("data-gdel"))));
+                        await load();
+                        paint();
+                        renderRows();
+                    };
+                });
+            }
+
+            body.querySelector("#dForm").onsubmit = async (ev) => {
+                ev.preventDefault();
+                const name = body.querySelector("#dname").value.trim();
+                if (!name) return;
+                try {
+                    must(await db.from("departments").insert({ name }).select("id"));
+                    toast(tr("emp.deptSaved"), "ok");
+                    body.querySelector("#dname").value = "";
+                    await load();
+                    body.querySelector("#gdept").innerHTML = deptOptions("", false);
+                    paint();
+                    const f = $("fDept");
+                    if (f) f.innerHTML = deptOptions(state.dept, true);
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+
+            body.querySelector("#gForm").onsubmit = async (ev) => {
+                ev.preventDefault();
+                const name = body.querySelector("#gname").value.trim();
+                if (!name) return;
+                try {
+                    must(await db.from("designations").insert({
+                        name,
+                        department_id: body.querySelector("#gdept").value || null
+                    }).select("id"));
+                    toast(tr("emp.desigSaved"), "ok");
+                    body.querySelector("#gname").value = "";
+                    await load();
+                    paint();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            paint();
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "employees", title: "emp.title" });
+            if (!s) return;
+            if (!(await requirePermission("hrm", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

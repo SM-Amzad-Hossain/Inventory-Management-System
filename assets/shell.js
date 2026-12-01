@@ -8,50 +8,63 @@
 const NAV = [
   {
     group: "nav.main",
-    links: [{ href: "dashboard.html", key: "nav.dashboard", icon: "dashboard", active: "dashboard" }]
+    links: [{ href: "dashboard.html", key: "nav.dashboard", icon: "dashboard", active: "dashboard", module: "dashboard" }]
   },
   {
     group: "nav.inventory",
     links: [
-      { href: "products.html", key: "nav.products", icon: "box", active: "products" },
-      { href: "categories.html", key: "nav.categories", icon: "tag", active: "categories" },
-      { href: "stock.html", key: "nav.stock", icon: "stock", active: "stock" }
+      { href: "products.html", key: "nav.products", icon: "box", active: "products", module: "products" },
+      { href: "categories.html", key: "nav.categories", icon: "tag", active: "categories", module: "products" },
+      { href: "stock.html", key: "nav.stock", icon: "stock", active: "stock", module: "products" }
     ]
   },
   {
     group: "nav.parties",
     links: [
-      { href: "customers.html", key: "nav.customers", icon: "users", active: "customers" },
-      { href: "suppliers.html", key: "nav.suppliers", icon: "truck", active: "suppliers" }
+      { href: "customers.html", key: "nav.customers", icon: "users", active: "customers", module: "parties" },
+      { href: "suppliers.html", key: "nav.suppliers", icon: "truck", active: "suppliers", module: "parties" }
     ]
   },
   {
     group: "nav.trade",
     links: [
-      { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases" },
-      { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells" },
-      { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos" }
+      { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases", module: "purchases" },
+      { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells", module: "sales" },
+      { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos", module: "sales" }
     ]
   },
   {
     group: "nav.money",
     links: [
-      { href: "accounts.html", key: "nav.accounts", icon: "wallet", active: "accounts" },
-      { href: "transactions.html", key: "nav.transactions", icon: "receipt", active: "transactions" },
-      { href: "expenses.html", key: "nav.expenses", icon: "cart", active: "expenses" },
-      { href: "loans.html", key: "nav.loans", icon: "users", active: "loans" }
+      { href: "accounts.html", key: "nav.accounts", icon: "wallet", active: "accounts", module: "accounts" },
+      { href: "transactions.html", key: "nav.transactions", icon: "receipt", active: "transactions", module: "accounts" },
+      { href: "expenses.html", key: "nav.expenses", icon: "cart", active: "expenses", module: "accounts" },
+      { href: "loans.html", key: "nav.loans", icon: "users", active: "loans", module: "accounts" }
     ]
   },
   {
     group: "nav.reports",
     links: [
-      { href: "reports.html", key: "nav.profit", icon: "chart", active: "reports" },
-      { href: "stock-report.html", key: "nav.stockReport", icon: "stock", active: "stock-report" }
+      { href: "reports.html", key: "nav.profit", icon: "chart", active: "reports", module: "reports" },
+      { href: "stock-report.html", key: "nav.stockReport", icon: "stock", active: "stock-report", module: "reports" }
+    ]
+  },
+  {
+    group: "nav.hrm",
+    links: [
+      { href: "employees.html", key: "nav.employees", icon: "users", active: "employees", module: "hrm" },
+      { href: "attendance.html", key: "nav.attendance", icon: "check", active: "attendance", module: "hrm" },
+      { href: "leaves.html", key: "nav.leaves", icon: "calendar", active: "leaves", module: "hrm" },
+      { href: "payroll.html", key: "nav.payroll", icon: "wallet", active: "payroll", module: "payroll" }
     ]
   },
   {
     group: "nav.system",
-    links: [{ href: "settings.html", key: "nav.settings", icon: "settings", active: "settings" }]
+    links: [
+      { href: "users.html", key: "nav.users", icon: "shield", active: "users", module: "users" },
+      { href: "backup.html", key: "nav.backup", icon: "download", active: "backup", module: "backup" },
+      { href: "settings.html", key: "nav.settings", icon: "settings", active: "settings", module: "settings" }
+    ]
   }
 ];
 
@@ -66,6 +79,11 @@ const Shell = {
       await Settings.load();
     } catch (e) {
       console.warn("settings", e);
+    }
+    try {
+      await Perm.load();
+    } catch (e) {
+      console.warn("permissions", e);
     }
     this.render(options);
     await this.loadProfile();
@@ -82,6 +100,7 @@ const Shell = {
 
     const navHtml = NAV.map((g) => {
       const links = g.links
+        .filter((l) => !l.module || Perm.can(l.module, "view"))
         .map(
           (l) =>
             '<a href="' + l.href + '"' + (l.active === active ? ' class="active"' : "") + ">" +
@@ -111,7 +130,8 @@ const Shell = {
       '<div class="page-title" id="topTitle">' + esc(title ? tr(title) : "") + "</div>" +
       '<div class="spacer"></div>' +
       '<select id="langSelect" data-lang-select aria-label="' + esc(tr("common.language")) + '">' + langs + "</select>" +
-      '<div class="user-chip"><div class="avatar" id="avatar">?</div><span id="userEmail"></span></div>' +
+      '<div class="user-chip"><div class="avatar" id="avatar">?</div><span id="userEmail"></span>' +
+      '<span class="badge" id="roleBadge"></span></div>' +
       '<button class="icon-btn" id="logoutBtn" type="button" title="' + esc(tr("nav.logout")) + '">' + SVG.logout + "</button>" +
       "</header>" +
       '<main class="content" id="view"></main>' +
@@ -132,6 +152,12 @@ const Shell = {
     }
     if (emailEl) emailEl.textContent = display;
     if (avatarEl) avatarEl.textContent = initials(display);
+    const roleBadge = $("roleBadge");
+    if (roleBadge && Perm.role) {
+      roleBadge.textContent = Perm.label(Perm.role);
+      roleBadge.className = "badge " + (Perm.role === "admin" ? "ok" : "info");
+      roleBadge.title = tr("usr.yourRole");
+    }
   },
 
   wireChrome() {

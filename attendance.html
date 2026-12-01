@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Attendance - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const STATUSES = ["present", "late", "half_day", "absent", "leave", "holiday"];
+        const STATUS_KEY = {
+            present: "att.present", late: "att.late", half_day: "att.halfDay",
+            absent: "att.absent", leave: "att.leave", holiday: "att.holiday"
+        };
+        const STATUS_KIND = { present: "ok", late: "warn", half_day: "info", absent: "bad", leave: "info", holiday: "" };
+
+        const state = {
+            date: todayISO(),
+            employees: [],      // { employee_id, name, code, status, attendance_id, check_in, check_out }
+            drafts: {},         // employee_id -> status (unsaved change)
+            search: "",
+            month: []           // month summary rows
+        };
+
+        async function load() {
+            const [today, monthRows] = await Promise.all([
+                db.from("employees").select("id,code,name,is_active").eq("is_active", true).order("name"),
+                db.from("attendance")
+                    .select("employee_id,status,date")
+                    .gte("date", firstOfMonthISO())
+                    .lte("date", todayISO())
+            ]);
+            const emps = must(today) || [];
+            const month = must(monthRows) || [];
+
+            // attendance of the picked date, if it is today; otherwise fetch it
+            let day = [];
+            if (state.date === todayISO()) {
+                const r = await db.from("v_attendance_today").select("*");
+                day = must(r) || [];
+            } else {
+                const r = await db.from("attendance").select("id,employee_id,status,check_in,check_out,date").eq("date", state.date);
+                day = must(r) || [];
+            }
+
+            const byEmp = {};
+            day.forEach((d) => (byEmp[d.employee_id] = d));
+
+            state.employees = emps.map((e) => {
+                const d = byEmp[e.id] || {};
+                return {
+                    employee_id: e.id,
+                    name: e.name,
+                    code: e.code,
+                    is_active: e.is_active,
+                    attendance_id: d.id || d.attendance_id || null,
+                    status: d.status || "",
+                    check_in: d.check_in || null,
+                    check_out: d.check_out || null
+                };
+            });
+            state.drafts = {};
+
+            const sum = {};
+            month.forEach((r) => {
+                if (!sum[r.employee_id]) sum[r.employee_id] = { present: 0, absent: 0 };
+                if (["present", "late", "half_day"].includes(r.status)) sum[r.employee_id].present++;
+                if (r.status === "absent") sum[r.employee_id].absent++;
+            });
+            state.month = state.employees.map((e) => ({
+                name: e.name,
+                code: e.code,
+                present: (sum[e.employee_id] || {}).present || 0,
+                absent: (sum[e.employee_id] || {}).absent || 0
+            }));
+        }
+
+        function statusOf(e) {
+            return state.drafts[e.employee_id] !== undefined ? state.drafts[e.employee_id] : e.status;
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("att.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("att.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="allBtn">' + (SVG.check || "") + esc(tr("att.markAll")) + "</button>" +
+                '<button class="btn btn-primary" id="saveBtn">' + esc(tr("att.save")) + "</button></div>" +
+
+                '<div class="grid cols-3 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<input id="date" type="date" value="' + esc(state.date) + '" style="width:auto">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("att.searchPh")) + '" data-i18n-ph="att.searchPh"></div>' +
+                '<span class="count" id="count"></span></div>' +
+                '<p class="note" style="padding:0 14px 10px">' + esc(tr("att.bulkHint")) + "</p>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("emp.code")) + "</th>" +
+                "<th>" + esc(tr("common.employee")) + "</th>" +
+                "<th>" + esc(tr("common.status")) + "</th>" +
+                "<th>" + esc(tr("att.checkIn")) + "</th>" +
+                "<th>" + esc(tr("att.checkOut")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("date").onchange = async (e) => {
+                state.date = e.target.value || todayISO();
+                await refresh();
+            };
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("allBtn").onclick = () => {
+                state.employees.forEach((e) => (state.drafts[e.employee_id] = "present"));
+                renderRows();
+                renderSummary();
+            };
+            $("saveBtn").onclick = save;
+            Perm.apply($("view"));
+            renderSummary();
+            renderRows();
+        }
+
+        async function refresh() {
+            try {
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        function counts() {
+            const c = { present: 0, late: 0, half_day: 0, absent: 0, leave: 0, holiday: 0, none: 0 };
+            state.employees.forEach((e) => {
+                const s = statusOf(e);
+                if (s) c[s] = (c[s] || 0) + 1;
+                else c.none++;
+            });
+            return c;
+        }
+
+        function renderSummary() {
+            const c = counts();
+            const host = $("summary");
+            if (!host) return;
+            const worked = c.present + c.late + c.half_day;
+            host.innerHTML =
+                '<div class="stat ok"><div class="stat-icon">' + SVG.check + "</div><div><div class=\"label\">" +
+                esc(tr("att.present")) + '</div><div class="value">' + worked + " / " + state.employees.length + "</div></div></div>" +
+                '<div class="stat bad"><div class="stat-icon">' + SVG.bad + "</div><div><div class=\"label\">" +
+                esc(tr("att.absent")) + '</div><div class="value">' + c.absent + "</div></div></div>" +
+                '<div class="stat info"><div class="stat-icon">' + SVG.calendar + "</div><div><div class=\"label\">" +
+                esc(tr("att.leave")) + '</div><div class="value">' + c.leave + (c.none ? ' <span class="note">(' + c.none + " " + esc(tr("att.notMarked")) + ")</span>" : "") + "</div></div></div>";
+        }
+
+        function visible() {
+            if (!state.search) return state.employees;
+            return state.employees.filter((e) => ((e.name || "") + " " + (e.code || "")).toLowerCase().includes(state.search));
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.employees.length });
+            if (!state.employees.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("att.noEmployees")) + "</td></tr>";
+                return;
+            }
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("att.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((e) => {
+                    const s = statusOf(e);
+                    const pills = STATUSES.map((k) =>
+                        '<button type="button" class="btn btn-sm' + (s === k ? " btn-primary" : "") +
+                        '" data-k="' + esc(e.employee_id) + '" data-s="' + k + '">' + esc(tr(STATUS_KEY[k])) + "</button>"
+                    ).join(" ");
+                    const dirty = state.drafts[e.employee_id] !== undefined;
+                    return "<tr" + (dirty ? ' class="low"' : "") + ">" +
+                        "<td>" + (e.code ? "<code>" + esc(e.code) + "</code>" : "—") + "</td>" +
+                        "<td>" + esc(e.name) + "</td>" +
+                        '<td class="nowrap">' + pills + "</td>" +
+                        '<td><input type="time" data-in="' + esc(e.employee_id) + '" value="' + esc(timeVal(e.check_in)) + '" style="width:110px"></td>' +
+                        '<td><input type="time" data-out="' + esc(e.employee_id) + '" value="' + esc(timeVal(e.check_out)) + '" style="width:110px"></td>' +
+                        "</tr>";
+                })
+                .join("");
+
+            tb.querySelectorAll("[data-k]").forEach((b) => {
+                b.onclick = () => {
+                    state.drafts[num(b.getAttribute("data-k"))] = b.getAttribute("data-s");
+                    renderRows();
+                    renderSummary();
+                };
+            });
+            tb.querySelectorAll("[data-in]").forEach((input) => {
+                input.onchange = () => (state.drafts["in:" + input.getAttribute("data-in")] = input.value);
+            });
+            tb.querySelectorAll("[data-out]").forEach((input) => {
+                input.onchange = () => (state.drafts["out:" + input.getAttribute("data-out")] = input.value);
+            });
+        }
+
+        function timeVal(t) {
+            if (!t) return "";
+            return String(t).slice(0, 5);
+        }
+
+        async function save() {
+            const rows = [];
+            state.employees.forEach((e) => {
+                const s = statusOf(e);
+                if (!s) return;
+                rows.push({
+                    employee_id: e.employee_id,
+                    status: s,
+                    check_in: state.drafts["in:" + e.employee_id] || timeVal(e.check_in) || null,
+                    check_out: state.drafts["out:" + e.employee_id] || timeVal(e.check_out) || null
+                });
+            });
+            if (!rows.length) return toast(tr("err.required"), "warn");
+            const btn = $("saveBtn");
+            if (btn) btn.disabled = true;
+            try {
+                must(await db.rpc("set_attendance_bulk", { p_date: state.date, p_rows: rows }));
+                toast(tr("att.saved"), "ok");
+                await refresh();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "attendance", title: "att.title" });
+            if (!s) return;
+            if (!(await requirePermission("hrm", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

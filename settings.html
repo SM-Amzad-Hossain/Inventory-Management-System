@@ -23,7 +23,11 @@
             "app_settings", "doc_counters", "v_customer_balance", "v_supplier_balance", "v_supplier_stock",
             "accounts", "account_transactions", "account_transfers",
             "expense_categories", "expenses", "loans", "loan_payments",
-            "v_account_balance", "v_loan_balance"
+            "v_account_balance", "v_loan_balance",
+            "departments", "designations", "employees", "attendance", "leave_requests",
+            "salaries", "payroll_runs", "salary_advances", "performance_notes",
+            "employee_documents", "role_permissions", "activity_log",
+            "v_employee_status", "v_attendance_today", "v_payroll_month"
         ];
         // Probing a function means calling it with argument names that match its
         // real signature. A wrong name makes PostgREST answer
@@ -41,7 +45,17 @@
             post_account_tx: {
                 p_account_id: null, p_date: null, p_direction: "in",
                 p_amount: 0, p_category: "probe", p_reference_type: "probe", p_reference_id: -1, p_note: null
-            }
+            },
+            my_role: {},
+            can: { p_module: "probe", p_action: "view" },
+            backup_json: {},
+            set_attendance: { p_employee_id: -1, p_date: null, p_status: "present" },
+            set_attendance_bulk: { p_date: null, p_rows: [] },
+            run_payroll: { p_month: null },
+            pay_salary: { p_month: null },
+            pay_advance: { p_employee_id: -1, p_amount: 0 },
+            decide_leave: { p_id: -1, p_status: "approved" },
+            log_activity: { p_action: "probe" }
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -63,6 +77,19 @@
             account_transfers: ["id", "date", "from_account_id", "to_account_id", "amount", "note"],
             expense_categories: ["id", "name", "note"],
             expenses: ["id", "date", "category_id", "account_id", "amount", "payee", "note"],
+            departments: ["id", "name", "note"],
+            designations: ["id", "name", "department_id", "grade"],
+            employees: ["id", "code", "name", "phone", "department_id", "designation_id", "join_date", "resign_date", "salary", "pay_type", "account_id", "is_active"],
+            attendance: ["id", "employee_id", "date", "status", "check_in", "check_out", "note"],
+            leave_requests: ["id", "employee_id", "type", "start_date", "end_date", "days", "reason", "status"],
+            salaries: ["id", "employee_id", "month", "basic", "allowance", "deduction", "net", "paid", "status"],
+            payroll_runs: ["id", "month", "account_id", "amount", "count"],
+            salary_advances: ["id", "employee_id", "date", "amount", "account_id", "note"],
+            performance_notes: ["id", "employee_id", "date", "rating", "note"],
+            employee_documents: ["id", "employee_id", "title", "url", "note"],
+            role_permissions: ["role", "perms", "updated_at"],
+            activity_log: ["id", "at", "user_id", "email", "action", "entity", "entity_id", "detail"],
+            profiles: ["id", "email", "full_name", "phone", "role", "employee_id", "is_active"],
             loans: ["id", "party_name", "phone", "type", "principal", "interest_percent", "start_date", "due_date", "account_id"],
             loan_payments: ["id", "loan_id", "date", "amount", "account_id", "note"],
             sales: ["id", "invoice_no", "customer_id", "customer_name", "date", "subtotal", "discount", "vat", "total", "paid", "due", "payment_method", "note", "account_id"],
@@ -169,6 +196,9 @@
                 '<div>' +
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("set.account")) + "</h2></div>" +
                 '<div class="card-body">' +
+                '<div class="field mb-1"><label>' + esc(tr("usr.yourRole")) + "</label>" +
+                '<div><span class="badge ok" id="myRole">—</span> ' +
+                '<a class="note" href="users.html">' + esc(tr("usr.permTitle")) + "</a></div></div>" +
                 '<div class="field mb-1"><label>' + esc(tr("set.sessionEmail")) + "</label>" +
                 '<div class="btn-row"><div class="user-chip"><div class="avatar">' + esc(initials(email)) + "</div><span>" +
                 esc(email) + "</span></div></div></div>" +
@@ -189,6 +219,7 @@
             applyLang();
             $("setForm").onsubmit = saveSettings;
             $("signOutBtn").onclick = () => logout();
+            $("myRole").textContent = Perm.label(Perm.role);
             $("appLang").onchange = (e) => {
                 setLang(e.target.value);
                 location.reload();
@@ -261,6 +292,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "settings", title: "set.title" });
             if (!s) return;
+            if (!(await requirePermission("settings", "view"))) return;
             try {
                 await load();
                 renderShell();

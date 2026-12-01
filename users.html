@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Users & Roles - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const ROLES = ["admin", "manager", "cashier", "storekeeper", "accountant", "hrm", "viewer"];
+        const MODULES = ["dashboard", "products", "sales", "purchases", "parties", "accounts", "reports", "hrm", "payroll", "users", "settings", "backup"];
+
+        /* what a role gets when nothing is saved for it */
+        const DEFAULT_PERMS = {
+            manager: {
+                dashboard: { view: true }, products: { view: true, create: true, edit: true, delete: true },
+                sales: { view: true, create: true, edit: true, delete: true },
+                purchases: { view: true, create: true, edit: true, delete: true },
+                parties: { view: true, create: true, edit: true, delete: true },
+                accounts: { view: true, create: true, edit: true }, reports: { view: true },
+                hrm: { view: true, create: true, edit: true }, payroll: { view: true },
+                backup: { view: true }
+            },
+            cashier: {
+                dashboard: { view: true }, products: { view: true },
+                sales: { view: true, create: true }, parties: { view: true, create: true },
+                accounts: { view: true }
+            },
+            storekeeper: {
+                dashboard: { view: true }, products: { view: true, create: true, edit: true },
+                purchases: { view: true, create: true }, parties: { view: true }, reports: { view: true }
+            },
+            accountant: {
+                dashboard: { view: true }, accounts: { view: true, create: true, edit: true, delete: true },
+                reports: { view: true }, payroll: { view: true, create: true }, parties: { view: true }
+            },
+            hrm: {
+                dashboard: { view: true }, hrm: { view: true, create: true, edit: true, delete: true },
+                payroll: { view: true, create: true, edit: true }
+            },
+            viewer: {}
+        };
+
+        const state = {
+            users: [], employees: [], perms: {}, role: "cashier", me: null, search: ""
+        };
+
+        async function load() {
+            const [profiles, emps, perms, session] = await Promise.all([
+                db.from("profiles").select("id,email,full_name,phone,role,employee_id,is_active,created_at").order("email"),
+                db.from("employees").select("id,name,code,is_active").order("name"),
+                db.from("role_permissions").select("role,perms"),
+                getSession()
+            ]);
+            state.users = must(profiles) || [];
+            state.employees = must(emps) || [];
+            state.perms = {};
+            (must(perms) || []).forEach((r) => (state.perms[r.role] = r.perms || {}));
+            state.me = session && session.user ? session.user.id : null;
+        }
+
+        function permsOf(role) {
+            const saved = state.perms[role];
+            if (saved && Object.keys(saved).length) return saved;
+            return DEFAULT_PERMS[role] || {};
+        }
+
+        function renderShell() {
+            const me = state.users.find((u) => u.id === state.me);
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("usr.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("usr.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                (me ? '<span class="badge ok">' + esc(tr("usr.yourRole")) + ": " + esc(Perm.label(me.role)) + "</span>" : "") +
+                '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.invite")) + "</button></div>" +
+
+                '<div class="grid side">' +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("usr.title")) + "</h2></div>" +
+                '<div class="toolbar"><div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("usr.email")) + '"></div>' +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("usr.email")) + "</th>" +
+                "<th>" + esc(tr("common.name")) + "</th>" +
+                "<th>" + esc(tr("usr.role")) + "</th>" +
+                "<th>" + esc(tr("common.status")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("usr.permTitle")) + "</h2></div>" +
+                '<div class="card-body">' +
+                '<p class="note">' + esc(tr("usr.permHint")) + "</p>" +
+                '<div class="field mt-1"><label for="roleSel">' + esc(tr("usr.selectRole")) + "</label>" +
+                '<select id="roleSel">' + ROLES.map((r) =>
+                    '<option value="' + r + '"' + (r === state.role ? " selected" : "") + ">" + esc(Perm.label(r)) + "</option>").join("") +
+                "</select></div>" +
+                '<div class="table-wrap mt-2"><table class="table perm-table"><thead><tr>' +
+                "<th>" + esc(tr("usr.module")) + "</th>" +
+                PERM_ACTIONS.map((a) => '<th class="num">' + esc(tr("usr." + a)) + "</th>").join("") +
+                "</tr></thead><tbody id=\"permRows\"></tbody></table></div>" +
+                '<div class="btn-row mt-2"><button class="btn" id="resetBtn">' + esc(tr("usr.permReset")) + "</button>" +
+                '<button class="btn btn-primary" id="savePermBtn">' + esc(tr("common.save")) + "</button></div>" +
+                "</div></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("roleSel").onchange = (e) => {
+                state.role = e.target.value;
+                renderPerms();
+            };
+            $("resetBtn").onclick = () => {
+                state.perms[state.role] = JSON.parse(JSON.stringify(DEFAULT_PERMS[state.role] || {}));
+                renderPerms();
+                toast(tr("usr.permReset"), "info");
+            };
+            $("savePermBtn").onclick = savePerms;
+            Perm.apply($("view"));
+            renderRows();
+            renderPerms();
+        }
+
+        function rowsVisible() {
+            if (!state.search) return state.users;
+            return state.users.filter((u) => ((u.email || "") + " " + (u.full_name || "")).toLowerCase().includes(state.search));
+        }
+
+        function renderRows() {
+            const tb = $("rows");
+            if (!tb) return;
+            const rows = rowsVisible();
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.users.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("usr.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((u) => {
+                    const emp = state.employees.find((e) => String(e.id) === String(u.employee_id));
+                    return "<tr>" +
+                        "<td>" + esc(u.email || "—") + (u.id === state.me ? ' <span class="badge info">' + esc(tr("usr.yourRole")) + "</span>" : "") + "</td>" +
+                        "<td>" + esc(u.full_name || "—") + (emp ? '<div class="note">' + esc(emp.name) + "</div>" : "") + "</td>" +
+                        "<td><span class=\"badge " + (u.role === "admin" ? "ok" : "info") + "\">" + esc(Perm.label(u.role)) + "</span></td>" +
+                        "<td>" + (u.is_active === false
+                            ? '<span class="badge bad">' + esc(tr("common.inactive")) + "</span>"
+                            : '<span class="badge ok">' + esc(tr("common.active")) + "</span>") + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-edit="' + esc(u.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        (u.id === state.me ? "" :
+                            '<button class="icon-btn danger" data-del="' + esc(u.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>") +
+                        "</td></tr>";
+                })
+                .join("");
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.users.find((u) => u.id === b.getAttribute("data-edit")));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(b.getAttribute("data-del"));
+            });
+            Perm.apply(tb);
+        }
+
+        function renderPerms() {
+            const tb = $("permRows");
+            if (!tb) return;
+            const p = permsOf(state.role);
+            const isAdmin = state.role === "admin";
+            const isViewer = state.role === "viewer";
+            tb.innerHTML = MODULES.map((m) => {
+                const cells = PERM_ACTIONS.map((a) => {
+                    const on = isAdmin ? true : isViewer ? a === "view" : !!(p[m] && p[m][a]);
+                    const locked = isAdmin || isViewer;
+                    return '<td class="num">' +
+                        '<input type="checkbox" data-m="' + m + '" data-a="' + a + '" style="width:auto"' +
+                        (on ? " checked" : "") + (locked ? " disabled" : "") + "></td>";
+                }).join("");
+                return "<tr><td>" + esc(tr("perm.m." + m)) + "</td>" + cells + "</tr>";
+            }).join("");
+            const hint = $("permHint");
+            if (hint) hint.textContent = isAdmin ? tr("usr.permHint") : "";
+        }
+
+        async function savePerms() {
+            if (state.role === "admin" || state.role === "viewer") {
+                return toast(tr("usr.permHint"), "info");
+            }
+            const perms = {};
+            $$("#permRows input[data-m]").forEach((box) => {
+                const m = box.getAttribute("data-m");
+                const a = box.getAttribute("data-a");
+                if (!perms[m]) perms[m] = {};
+                perms[m][a] = box.checked;
+            });
+            try {
+                must(await db.from("role_permissions").upsert({ role: state.role, perms, updated_at: new Date().toISOString() }).select("role"));
+                state.perms[state.role] = perms;
+                toast(tr("usr.permSaved"), "ok");
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        function roleOptions(selected) {
+            return ROLES.map((r) => '<option value="' + r + '"' + (r === selected ? " selected" : "") + ">" + esc(Perm.label(r)) + "</option>").join("");
+        }
+
+        function openForm(u) {
+            const editing = !!u;
+            const isSelf = editing && u.id === state.me;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="uemail">' + esc(tr("usr.email")) + ' <span class="req">*</span></label>' +
+                '<input id="uemail" type="email" required maxlength="160" value="' + esc(u ? u.email || "" : "") + '"' + (editing ? " readonly" : "") + "></div>" +
+                '<div class="field"><label for="uname">' + esc(tr("usr.fullName")) + "</label>" +
+                '<input id="uname" maxlength="120" value="' + esc(u ? u.full_name || "" : "") + '"></div>' +
+                '<div class="field"><label for="uphone">' + esc(tr("usr.phone")) + "</label>" +
+                '<input id="uphone" maxlength="30" value="' + esc(u ? u.phone || "" : "") + '"></div>' +
+                '<div class="field"><label for="urole">' + esc(tr("usr.role")) + "</label>" +
+                '<select id="urole"' + (isSelf ? " disabled" : "") + ">" + roleOptions(u ? u.role : "cashier") + "</select></div>" +
+                '<div class="field"><label for="uemp">' + esc(tr("usr.employee")) + "</label>" +
+                '<select id="uemp"><option value="">—</option>' +
+                state.employees
+                    .map((e) => '<option value="' + esc(e.id) + '"' +
+                        (u && String(u.employee_id) === String(e.id) ? " selected" : "") + ">" + esc(e.name) + "</option>")
+                    .join("") +
+                "</select></div>" +
+                '<div class="field"><label for="uactive">' + esc(tr("common.status")) + "</label>" +
+                '<select id="uactive"' + (isSelf ? " disabled" : "") + ">" +
+                '<option value="1"' + (!u || u.is_active !== false ? " selected" : "") + ">" + esc(tr("common.active")) + "</option>" +
+                '<option value="0"' + (u && u.is_active === false ? " selected" : "") + ">" + esc(tr("common.inactive")) + "</option></select></div>" +
+                '<p class="note" style="grid-column:1/-1">' + esc(tr("usr.inviteHint")) + "</p>" +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("common.edit") : tr("usr.invite"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const email = form.querySelector("#uemail").value.trim().toLowerCase();
+                if (!email) return toast(tr("usr.noEmail"), "warn");
+                const role = form.querySelector("#urole").value;
+                const payload = {
+                    email,
+                    full_name: form.querySelector("#uname").value.trim() || null,
+                    phone: form.querySelector("#uphone").value.trim() || null,
+                    role,
+                    employee_id: form.querySelector("#uemp").value || null,
+                    is_active: form.querySelector("#uactive").value === "1"
+                };
+                // never let the last admin demote himself
+                if (editing) {
+                    const admins = state.users.filter((x) => x.role === "admin" && x.is_active !== false);
+                    if (u.role === "admin" && role !== "admin" && admins.length <= 1) {
+                        return toast(tr("usr.lastAdmin"), "warn");
+                    }
+                }
+                try {
+                    if (editing) {
+                        must(await db.from("profiles").update(payload).eq("id", u.id).select("id"));
+                        toast(tr("usr.updated"), "ok");
+                    } else {
+                        const existing = await db.from("profiles").select("id").eq("email", email).maybeSingle();
+                        if (existing.data) {
+                            must(await db.from("profiles").update(payload).eq("id", existing.data.id).select("id"));
+                        } else {
+                            // a profile row must belong to a real auth user; linking by email
+                            const rpc = await db.rpc("profile_for_email", { p_email: email });
+                            if (rpc.error) throw rpc.error;
+                            must(await db.from("profiles").update(payload).eq("id", rpc.data).select("id"));
+                        }
+                        toast(tr("usr.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    Perm.loaded = false;
+                    await Perm.load(true);
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#uname") && form.querySelector("#uname").focus();
+        }
+
+        async function remove(id) {
+            const u = state.users.find((x) => x.id === id);
+            if (!u) return;
+            if (u.role === "admin" && state.users.filter((x) => x.role === "admin").length <= 1) {
+                return toast(tr("usr.lastAdmin"), "warn");
+            }
+            if (!(await confirmDialog(tr("usr.deleteConfirm")))) return;
+            try {
+                must(await db.from("profiles").delete().eq("id", id));
+                toast(tr("usr.deleted"), "ok");
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "users", title: "usr.title" });
+            if (!s) return;
+            if (!(await requirePermission("users", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

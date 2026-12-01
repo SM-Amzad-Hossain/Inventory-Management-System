@@ -227,6 +227,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "purchases", title: "pur.new" });
             if (!s) return;
+            if (!(await requirePermission("purchases", "view"))) return;
             try {
                 await load();
                 renderShell();

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backup & Activity - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        /* tables a CSV export can pull; keep the order readable */
+        const TABLES = [
+            "products", "categories", "customers", "suppliers", "sales", "sale_items",
+            "purchases", "purchase_items", "customer_payments", "supplier_payments",
+            "stock_movements", "accounts", "account_transactions", "expenses",
+            "expense_categories", "loans", "loan_payments",
+            "employees", "attendance", "leave_requests", "salaries", "salary_advances"
+        ];
+
+        const state = { logs: [], search: "", kind: "", page: 1, perPage: 50 };
+
+        async function load() {
+            const r = await db.from("activity_log")
+                .select("id,at,email,action,entity,entity_id,detail")
+                .order("at", { ascending: false })
+                .limit(500);
+            state.logs = must(r) || [];
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("bak.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("bak.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="jsonBtn" data-perm="backup:create">' + (SVG.download || "") + esc(tr("bak.json")) + "</button></div>" +
+
+                '<div class="grid side">' +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("bak.what2")) + "</h2></div>" +
+                '<div class="card-body">' +
+                '<p class="note">' + esc(tr("bak.hint")) + "</p>" +
+                '<div class="field mt-2"><label for="csvTable">' + esc(tr("bak.csv")) + "</label>" +
+                '<select id="csvTable">' + TABLES.map((t) => '<option value="' + t + '">' + t + "</option>").join("") + "</select></div>" +
+                '<div class="btn-row mt-2"><button class="btn" id="csvBtn">' + (SVG.download || "") + esc(tr("bak.export")) + "</button>" +
+                '<button class="btn" id="countBtn">' + esc(tr("bak.rows")) + "</button></div>" +
+                '<div id="countOut" class="note mt-1"></div>' +
+                '<p class="note mt-2">' + esc(tr("bak.restoreHint")) + "</p></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("bak.activity")) + "</h2></div>" +
+                '<div class="toolbar"><div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("bak.user")) + " / " + esc(tr("bak.detail")) + '"></div>' +
+                '<select id="fKind"><option value="">' + esc(tr("common.all")) + "</option>" +
+                ['create', 'update', 'delete', 'login', 'backup'].map((k) =>
+                    '<option value="' + k + '">' + esc(k) + "</option>").join("") +
+                "</select>" +
+                '<button class="btn btn-sm btn-danger" id="clearBtn">' + esc(tr("bak.clear")) + "</button>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("bak.when")) + "</th>" +
+                "<th>" + esc(tr("bak.user")) + "</th>" +
+                "<th>" + esc(tr("bak.action")) + "</th>" +
+                "<th>" + esc(tr("bak.entity")) + "</th>" +
+                "<th>" + esc(tr("bak.detail")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div></div>"
+            );
+            applyLang();
+            $("jsonBtn").onclick = downloadJson;
+            $("csvBtn").onclick = downloadCsv;
+            $("countBtn").onclick = countRows;
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("fKind").onchange = (e) => {
+                state.kind = e.target.value;
+                renderRows();
+            };
+            $("clearBtn").onclick = clearLog;
+            Perm.apply($("view"));
+            renderRows();
+        }
+
+        function rowsVisible() {
+            return state.logs.filter((l) => {
+                if (state.kind && l.action !== state.kind) return false;
+                if (!state.search) return true;
+                return ((l.email || "") + " " + (l.detail || "") + " " + (l.entity || "") + " " + (l.action || ""))
+                    .toLowerCase().includes(state.search);
+            });
+        }
+
+        function renderRows() {
+            const tb = $("rows");
+            if (!tb) return;
+            const rows = rowsVisible();
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.logs.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("bak.empty")) + "</td></tr>";
+                return;
+            }
+            const kind = { create: "ok", update: "info", delete: "bad", login: "", backup: "warn" };
+            tb.innerHTML = rows
+                .map((l) => "<tr>" +
+                    '<td class="text-muted nowrap">' + esc(fmtDate(String(l.at).slice(0, 10), true)) + "</td>" +
+                    "<td>" + esc(l.email || "—") + "</td>" +
+                    '<td><span class="badge ' + (kind[l.action] || "") + '">' + esc(l.action) + "</span></td>" +
+                    "<td>" + (l.entity ? "<code>" + esc(l.entity) + (l.entity_id ? " #" + esc(l.entity_id) : "") + "</code>" : "—") + "</td>" +
+                    '<td class="wrap">' + esc(l.detail || "—") + "</td></tr>")
+                .join("");
+        }
+
+        /* ---------------------------------------------------------- export */
+        function saveBlob(blob, name) {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        }
+
+        async function downloadJson() {
+            const btn = $("jsonBtn");
+            if (btn) btn.disabled = true;
+            try {
+                toast(tr("bak.working"), "info");
+                const data = must(await db.rpc("backup_json"));
+                const text = JSON.stringify(data, null, 1);
+                saveBlob(new Blob([text], { type: "application/json" }), "backup-" + todayISO() + ".json");
+                toast(tr("bak.exported"), "ok");
+                try {
+                    await db.rpc("log_activity", { p_action: "backup", p_entity: "database", p_detail: "JSON backup downloaded" });
+                } catch (e) {
+                    /* logging is optional */
+                }
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function csvCell(v) {
+            if (v === null || v === undefined) return "";
+            if (typeof v === "object") return JSON.stringify(v);
+            return String(v);
+        }
+
+        async function downloadCsv() {
+            const table = $("csvTable").value;
+            const btn = $("csvBtn");
+            if (btn) btn.disabled = true;
+            try {
+                const rows = must(await db.from(table).select("*").limit(20000)) || [];
+                if (!rows.length) {
+                    toast(tr("common.noData"), "warn");
+                    return;
+                }
+                const cols = Object.keys(rows[0]);
+                const csv = [cols.join(",")].concat(
+                    rows.map((r) => cols.map((c) => '"' + csvCell(r[c]).replace(/"/g, '""') + '"').join(","))
+                ).join("\n");
+                saveBlob(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }), table + "-" + todayISO() + ".csv");
+                toast(tr("bak.exported"), "ok");
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function countRows() {
+            const table = $("csvTable").value;
+            const out = $("countOut");
+            try {
+                const { count, error } = await db.from(table).select("*", { count: "exact", head: true });
+                if (error) throw error;
+                out.textContent = table + ": " + tr("bak.rows") + " " + (count ?? "?");
+            } catch (err) {
+                out.textContent = errorMessage(err);
+            }
+        }
+
+        async function clearLog() {
+            if (!(await confirmDialog(tr("bak.clearConfirm")))) return;
+            try {
+                must(await db.from("activity_log").delete().gte("id", 0).select("id"));
+                toast(tr("bak.cleared"), "ok");
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "backup", title: "bak.title" });
+            if (!s) return;
+            if (!(await requirePermission("backup", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

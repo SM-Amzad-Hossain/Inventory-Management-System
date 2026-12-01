@@ -167,6 +167,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "sells", title: "sell.manage" });
             if (!s) return;
+            if (!(await requirePermission("sales", "view"))) return;
             try {
                 await load();
                 renderShell();

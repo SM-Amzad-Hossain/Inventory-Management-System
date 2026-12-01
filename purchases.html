@@ -196,6 +196,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "purchases", title: "pur.manage" });
             if (!s) return;
+            if (!(await requirePermission("purchases", "view"))) return;
             if (location.hash === "#new") {
                 location.replace("purchase.html");
                 return;
