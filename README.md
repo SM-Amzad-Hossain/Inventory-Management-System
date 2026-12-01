@@ -69,6 +69,29 @@ Invoices carry a QR code with the invoice URL, so the customer can open the bill
 a phone. It is drawn client-side by `vendor/qrcode.js` (MIT, Kazuhiko Arase) — no
 network call, no CDN. Toggle it in settings.
 
+## Troubleshooting
+
+**"column products.cost does not exist"** (or any other *column* error) — your
+database was created with an older copy of the schema. Re-run `sql/01-schema.sql`:
+the file now contains an *upgrade* block (`alter table … add column if not exists`)
+that adds every missing column to tables that already exist. It is safe to run again.
+
+**"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`.
+
+**"A database function is missing"** — run `sql/03-functions.sql` (invoice / purchase
+saving lives there).
+
+**Stock does not change after a sale** — the trigger is missing. Run
+`sql/02-stock-trigger.sql`.
+
+**"ERROR: 42703: column \"reference_type\" does not exist"** while running the SQL — the
+statement order was wrong in an older copy of the file (an index was created before the
+column existed). Fixed: every index now sits *after* the upgrade block, and the whole
+file is checked statement by statement against both a fresh and an existing database.
+
+`settings.html` → *Database setup* lists exactly what is missing (table, view, column
+or function), so you can tell which file to run.
+
 ## Files
 
 ```
