@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Report - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { products: [], supplierStock: [], tab: "product", search: "", lowOnly: false, outOnly: false };
+
+        async function load() {
+            const [products, supplierStock] = await Promise.all([
+                db.from("products")
+                    .select("id,sku,name,unit,quantity,cost,price,reorder_level,categories(name)")
+                    .eq("is_active", true)
+                    .order("name"),
+                db.from("v_supplier_stock").select("*").order("supplier_name")
+            ]);
+            state.products = must(products) || [];
+            state.supplierStock = must(supplierStock) || [];
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("strep.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("nav.inventory")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="printBtn">' + (SVG.print || "") + esc(tr("common.print")) + "</button></div>" +
+
+                '<div class="grid cols-4 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("products.searchPh")) + '" data-i18n-ph="products.searchPh"></div>' +
+                '<label><input id="lowOnly" type="checkbox">' + esc(tr("strep.lowOnly")) + "</label>" +
+                '<label><input id="outOnly" type="checkbox">' + esc(tr("strep.outOfStock")) + "</label>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap" id="tableHost"></div></div>'
+            );
+            applyLang();
+            $("printBtn").onclick = () => window.print();
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderTable();
+            }, 150);
+            $("lowOnly").onchange = (e) => {
+                state.lowOnly = e.target.checked;
+                if (state.lowOnly) {
+                    state.outOnly = false;
+                    if ($("outOnly")) $("outOnly").checked = false;
+                }
+                renderTable();
+            };
+            $("outOnly").onchange = (e) => {
+                state.outOnly = e.target.checked;
+                if (state.outOnly) {
+                    state.lowOnly = false;
+                    if ($("lowOnly")) $("lowOnly").checked = false;
+                }
+                renderTable();
+            };
+            renderSummary();
+            renderTable();
+        }
+
+        function renderSummary() {
+            const units = state.products.reduce((a, p) => a + num(p.quantity), 0);
+            const cost = state.products.reduce((a, p) => a + num(p.quantity) * num(p.cost), 0);
+            const sale = state.products.reduce((a, p) => a + num(p.quantity) * num(p.price), 0);
+            const low = state.products.filter((p) => num(p.quantity) <= num(p.reorder_level)).length;
+            const cards = [
+                ["", "box", tr("strep.totalUnits"), Cur.format(units)],
+                ["info", "wallet", tr("strep.totalValueCost"), Cur.money(cost)],
+                ["ok", "chart", tr("strep.totalValueSale"), Cur.money(sale)],
+                ["warn", "box", tr("dash.lowStock"), String(low)]
+            ];
+            $("summary").innerHTML = cards
+                .map(
+                    ([kind, icon, label, value]) =>
+                        '<div class="stat ' + kind + '"><div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                        '<div><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function renderTable() {
+            const host = $("tableHost");
+            const q = state.search;
+
+            if (state.tab === "supplier") {
+                const rows = state.supplierStock.filter((r) => !q || ((r.product_name || "") + " " + (r.supplier_name || "")).toLowerCase().includes(q));
+                $("count").textContent = tr("common.showing", { n: rows.length, total: state.supplierStock.length });
+                host.innerHTML =
+                    '<table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.supplier")) + "</th>" +
+                    "<th>" + esc(tr("common.product")) + "</th>" +
+                    '<th class="num">' + esc(tr("sup.purchased")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                    "</tr></thead><tbody>" +
+                    (rows.length
+                        ? rows
+                            .map(
+                                (r) =>
+                                    "<tr><td>" + esc(r.supplier_name) + "</td>" +
+                                    "<td>" + esc(r.product_name) + (r.sku ? ' <span class="note">' + esc(r.sku) + "</span>" : "") + "</td>" +
+                                    '<td class="num">' + esc(Cur.format(r.purchased_qty)) + "</td>" +
+                                    '<td class="num">' + esc(Cur.format(r.purchased_value)) + "</td>" +
+                                    '<td class="num">' + esc(Cur.format(r.stock_now)) + "</td></tr>"
+                            )
+                            .join("")
+                        : '<tr><td class="empty" colspan="5">' + esc(tr("strep.noMatch")) + "</td></tr>") +
+                    "</tbody></table>";
+                return;
+            }
+
+            const rows = state.products.filter((p) => {
+                if (state.lowOnly && !(num(p.quantity) <= num(p.reorder_level))) return false;
+                if (state.outOnly && num(p.quantity) !== 0) return false;
+                if (q && !((p.sku || "") + " " + (p.name || "")).toLowerCase().includes(q)) return false;
+                return true;
+            });
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.products.length });
+
+            const cost = rows.reduce((a, p) => a + num(p.quantity) * num(p.cost), 0);
+            const sale = rows.reduce((a, p) => a + num(p.quantity) * num(p.price), 0);
+
+            host.innerHTML =
+                '<table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.sku")) + "</th>" +
+                "<th>" + esc(tr("common.product")) + "</th>" +
+                "<th>" + esc(tr("common.category")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                '<th class="num">' + esc(tr("common.cost")) + "</th>" +
+                '<th class="num">' + esc(tr("strep.totalValueCost")) + "</th>" +
+                '<th class="num">' + esc(tr("common.price")) + "</th>" +
+                '<th class="num">' + esc(tr("strep.totalValueSale")) + "</th>" +
+                "</tr></thead><tbody>" +
+                (rows.length
+                    ? rows
+                        .map((p) => {
+                            const low = num(p.quantity) <= num(p.reorder_level);
+                            return (
+                                '<tr class="' + (low ? "low" : "") + '">' +
+                                "<td>" + (p.sku ? "<code>" + esc(p.sku) + "</code>" : "—") + "</td>" +
+                                "<td>" + esc(p.name) + "</td>" +
+                                "<td>" + esc((p.categories && p.categories.name) || "—") + "</td>" +
+                                '<td class="num">' + esc(Cur.format(p.quantity)) + " " + esc(p.unit || "") + "</td>" +
+                                '<td class="num">' + esc(Cur.format(p.cost)) + "</td>" +
+                                '<td class="num">' + esc(Cur.format(num(p.quantity) * num(p.cost))) + "</td>" +
+                                '<td class="num">' + esc(Cur.format(p.price)) + "</td>" +
+                                '<td class="num">' + esc(Cur.format(num(p.quantity) * num(p.price))) + "</td>" +
+                                "</tr>"
+                            );
+                        })
+                        .join("")
+                    : '<tr><td class="empty" colspan="8">' + esc(tr("strep.noMatch")) + "</td></tr>") +
+                "</tbody><tfoot><tr>" +
+                '<th colspan="5">' + esc(tr("common.total")) + "</th>" +
+                '<th class="num">' + esc(Cur.format(cost)) + "</th>" +
+                "<th></th>" +
+                '<th class="num">' + esc(Cur.format(sale)) + "</th>" +
+                "</tr></tfoot></table>";
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "stock-report", title: "strep.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

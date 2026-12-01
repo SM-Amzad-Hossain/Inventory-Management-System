@@ -1,99 +1,178 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Stock In/Out</title>
-    <link rel="stylesheet" href="style.css">
+    <title>Stock In/Out - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
 </head>
 
 <body>
-    <nav>
-        <a href="products.html">Products</a>
-        <a href="stock.html">Stock In/Out</a>
-        <button onclick="logout()">Logout</button>
-    </nav>
-
-    <main>
-        <h1>Stock In / Out</h1>
-
-        <form id="stockForm">
-            <select id="product" required></select>
-            <select id="type">
-                <option value="IN">Stock IN</option>
-                <option value="OUT">Stock OUT</option>
-            </select>
-            <input id="qty" type="number" min="1" placeholder="Quantity" required>
-            <input id="note" placeholder="Note (optional)">
-            <button type="submit">Save</button>
-        </form>
-
-        <h3>Recent Movements</h3>
-        <table>
-            <thead>
-                <tr>
-                    <th>Date</th>
-                    <th>Product</th>
-                    <th>Type</th>
-                    <th>Qty</th>
-                    <th>Note</th>
-                </tr>
-            </thead>
-            <tbody id="moveRows"></tbody>
-        </table>
-    </main>
+    <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
-    <script src="common.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
     <script>
-        async function loadProductOptions() {
-            const {data, error} = await db.from("products").select("id, name, sku").order("name");
-            if (error) return alert(error.message);
-            $("product").innerHTML = data
-                .map(p => `<option value="${p.id}">${esc(p.sku)} - ${esc(p.name)}</option>`)
-                .join("");
+        const state = { products: [], movements: [], search: "" };
+
+        async function loadProducts() {
+            state.products = must(
+                await db.from("products").select("id,sku,name,unit,quantity").eq("is_active", true).order("name")
+            ) || [];
         }
 
         async function loadMovements() {
-            const {data, error} = await db
-                .from("stock_movements")
-                .select("created_at, type, quantity, note, products(name)")
-                .order("created_at", {ascending: false})
-                .limit(20);
-            if (error) return alert(error.message);
-
-            $("moveRows").innerHTML = data.map(m => `
-        <tr>
-          <td>${new Date(m.created_at).toLocaleString()}</td>
-          <td>${esc(m.products?.name ?? "-")}</td>
-          <td>${m.type}</td>
-          <td>${m.quantity}</td>
-          <td>${esc(m.note ?? "")}</td>
-        </tr>
-      `).join("");
+            state.movements = must(
+                await db
+                    .from("stock_movements")
+                    .select("id,type,qty,note,created_at,products(name,sku,unit)")
+                    .order("created_at", { ascending: false })
+                    .limit(60)
+            ) || [];
         }
 
-        $("stockForm").onsubmit = async (e) => {
+        function productOptions(selected) {
+            return (
+                '<option value="">' + esc(tr("pur.selectProduct")) + "</option>" +
+                state.products
+                    .map(
+                        (p) =>
+                            '<option value="' + esc(p.id) + '"' + (String(p.id) === String(selected) ? " selected" : "") + ">" +
+                            esc((p.sku ? p.sku + " · " : "") + p.name) + " (" + Cur.format(p.quantity) + ")</option>"
+                    )
+                    .join("")
+            );
+        }
+
+        function renderShell() {
+            const preselect = new URLSearchParams(location.search).get("product") || "";
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("stock.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("stock.sub")) + "</div></div>" +
+                '<div class="spacer"></div><a class="btn" href="products.html">' + (SVG.box || "") + esc(tr("nav.products")) + "</a></div>" +
+
+                '<div class="grid cols-2">' +
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("stock.save")) + "</h2></div><div class=\"card-body\">" +
+                '<form id="moveForm" class="form-grid" style="grid-template-columns:1fr 1fr">' +
+                '<div class="field" style="grid-column:1/-1"><label for="product">' + esc(tr("common.product")) + ' <span class="req">*</span></label>' +
+                '<select id="product" required>' + productOptions(preselect) + "</select></div>" +
+                '<div class="field"><label for="type">' + esc(tr("common.type")) + "</label>" +
+                '<select id="type"><option value="IN">' + esc(tr("stock.in")) + '</option><option value="OUT">' + esc(tr("stock.out")) + "</option></select></div>" +
+                '<div class="field"><label for="qty">' + esc(tr("common.qty")) + ' <span class="req">*</span></label>' +
+                '<input id="qty" type="number" min="0.01" step="0.01" required></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="note">' + esc(tr("common.note")) + " (" + esc(tr("common.optional")) + ")</label>" +
+                '<input id="note" maxlength="160"></div>' +
+                '<div class="field" style="grid-column:1/-1"><div class="note" id="stockNow"></div></div>' +
+                '<div class="btn-row" style="grid-column:1/-1">' +
+                '<button class="btn btn-primary" type="submit" id="moveBtn">' + esc(tr("stock.save")) + "</button></div>" +
+                "</form></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("stock.recent")) + "</h2></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.date")) + "</th>" +
+                "<th>" + esc(tr("common.product")) + "</th>" +
+                "<th>" + esc(tr("common.type")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                "<th>" + esc(tr("common.note")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>" +
+                "</div>" +
+
+                '<div class="card"><div class="card-body"><div class="hint">' + esc(tr("stock.triggerHint")) + "</div></div></div>"
+            );
+            applyLang();
+
+            $("product").onchange = updateNow;
+            updateNow();
+            $("moveForm").onsubmit = saveMovement;
+            renderRows();
+        }
+
+        function updateNow() {
+            const p = state.products.find((x) => String(x.id) === $("product").value);
+            $("stockNow").textContent = p
+                ? tr("stock.qtyNow") + ": " + Cur.format(p.quantity) + " " + (p.unit || tr("common.pcs"))
+                : "";
+        }
+
+        function renderRows() {
+            const tb = $("rows");
+            if (!state.movements.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("stock.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = state.movements
+                .map((m) => {
+                    const p = m.products || {};
+                    return (
+                        "<tr>" +
+                        '<td class="text-muted">' + esc(fmtDate(m.created_at, true)) + "</td>" +
+                        "<td>" + esc(p.name || "—") + (p.sku ? ' <span class="note">' + esc(p.sku) + "</span>" : "") + "</td>" +
+                        "<td>" + (m.type === "IN"
+                            ? '<span class="badge ok">' + esc(tr("stock.in")) + "</span>"
+                            : '<span class="badge bad">' + esc(tr("stock.out")) + "</span>") + "</td>" +
+                        '<td class="num">' + (m.type === "IN" ? "+" : "−") + esc(Cur.format(m.qty)) + "</td>" +
+                        "<td>" + esc(m.note || "—") + "</td>" +
+                        "</tr>"
+                    );
+                })
+                .join("");
+        }
+
+        async function saveMovement(e) {
             e.preventDefault();
-            const {error} = await db.from("stock_movements").insert({
-                product_id: Number($("product").value),
-                type: $("type").value,
-                quantity: Number($("qty").value),
-                note: $("note").value.trim() || null
-            });
-            if (error) return alert(error.message);
-            e.target.reset();
-            loadMovements();
-        };
+            const btn = $("moveBtn");
+            const productId = $("product").value;
+            const qty = num($("qty").value);
+            const type = $("type").value;
+            if (!productId) return toast(tr("err.required"), "warn");
+            if (qty <= 0) return toast(tr("err.qty"), "warn");
 
-        async function init() {
-            await requireLogin();
-            await loadProductOptions();
-            await loadMovements();
+            const p = state.products.find((x) => String(x.id) === productId);
+            if (type === "OUT" && p && qty > num(p.quantity)) {
+                return toast(tr("sell.stockShort", { n: Cur.format(p.quantity), p: p.name }), "warn", 5000);
+            }
+
+            btn.disabled = true;
+            try {
+                must(
+                    await db.from("stock_movements").insert({
+                        product_id: productId,
+                        type,
+                        qty,
+                        note: $("note").value.trim() || null
+                    }).select("id")
+                );
+                toast(tr("stock.saved"), "ok");
+                $("qty").value = "";
+                $("note").value = "";
+                await Promise.all([loadProducts(), loadMovements()]);
+                $("product").innerHTML = productOptions(productId);
+                $("product").onchange = updateNow;
+                updateNow();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                btn.disabled = false;
+            }
         }
-        init();
+
+        (async function main() {
+            const s = await Shell.boot({ active: "stock", title: "stock.title" });
+            if (!s) return;
+            try {
+                await Promise.all([loadProducts(), loadMovements()]);
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
     </script>
 </body>
 

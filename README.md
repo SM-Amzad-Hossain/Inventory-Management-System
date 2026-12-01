@@ -1,0 +1,88 @@
+# Inventory Management System
+
+A complete shop / inventory management app: products, categories, stock, customers,
+suppliers, purchase bills, sales invoices with QR code, POS, stock reports and
+settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
+
+## Pages
+
+| Page | What it does |
+| --- | --- |
+| `index.html` | Login (Supabase auth) |
+| `dashboard.html` | Today's sales, dues, low stock, recent invoices |
+| `products.html` | Add / edit products, search + category + low-stock filter |
+| `categories.html` | Category management |
+| `stock.html` | Stock IN / OUT, movement history |
+| `stock-report.html` | Product-wise and supplier-wise stock value |
+| `customers.html` | Customers, credit / paid ledger, receive payment |
+| `suppliers.html` | Suppliers, balance, ledger, pay supplier |
+| `purchase.html` | New purchase bill (stock comes in automatically) |
+| `purchases.html` | Manage purchases, view bill, delete with stock rollback |
+| `sell.html` | New invoice: customer, discount, payment, stock check |
+| `pos.html` | Touch-friendly POS grid with cart and change calculation |
+| `invoice.html?id=…` | Printable invoice with QR code |
+| `sells.html` | Manage invoices, filter by date / status / customer |
+| `settings.html` | Company profile, currency, language, QR toggle, DB health check |
+
+## Setup (one time)
+
+1. **Create the tables.** Open Supabase → SQL Editor and run these files in order:
+
+   ```
+   sql/01-schema.sql        tables, views, RLS policies, settings row
+   sql/02-stock-trigger.sql stock_movements keeps products.quantity in sync
+   sql/03-functions.sql     save_sale / delete_sale / save_purchase / delete_purchase
+   ```
+
+   The settings page shows a live check of what is missing.
+
+2. **Login.** Sign up / log in with your Supabase user. Every table is readable and
+   writable only by a logged-in user (`authenticated_all` RLS policy).
+
+3. **Company info.** Open `settings.html`, fill the company name, address, currency
+   and invoice prefix, then save.
+
+## How stock works
+
+`products.quantity` is never edited directly by the app (except the opening stock
+when a product is created). Everything else goes through `stock_movements`:
+
+* Stock In/Out inserts a movement row.
+* Purchase / invoice saving inserts movements inside the same database transaction
+  as the bill (via the `save_purchase` / `save_sale` functions).
+* Deleting a bill deletes its movements, which rolls the stock back.
+* The trigger in `sql/02-stock-trigger.sql` is what actually changes the quantity.
+
+If quantity does not move after saving, the trigger is not installed — run
+`sql/02-stock-trigger.sql`. To rebuild all quantities from the movement history, run
+`select public.recalc_all_stock();`.
+
+## Language
+
+The whole interface is available in **English** and **বাংলা**. The language switch is
+in the top bar (and on the login page). The choice is stored in `localStorage`
+(`ims.lang`) and the company default is in settings.
+
+## QR invoice
+
+Invoices carry a QR code with the invoice URL, so the customer can open the bill on
+a phone. It is drawn client-side by `vendor/qrcode.js` (MIT, Kazuhiko Arase) — no
+network call, no CDN. Toggle it in settings.
+
+## Files
+
+```
+assets/app.css     design system (layout, cards, tables, forms, POS, print)
+assets/i18n.js     every English + বাংলা string
+assets/core.js     Supabase client, helpers, toasts, modals, settings, QR drawing
+assets/shell.js    sidebar + topbar shared by all pages
+vendor/qrcode.js   QR code generator (MIT)
+sql/               database schema, triggers and functions
+```
+
+## Deploying
+
+It is a static site: serving the folder is enough (GitHub Pages, Netlify, Cloudflare
+Pages, or the Cloudflare Worker already connected to this repo). Only
+`https://cdn.jsdelivr.net` is fetched externally, for the Supabase JS client and the
+two web fonts.

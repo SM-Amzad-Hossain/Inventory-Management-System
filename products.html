@@ -1,207 +1,324 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Products</title>
-    <link rel="stylesheet" href="style.css">
+    <title>Products - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
 </head>
 
 <body>
-    <nav>
-        <a href="products.html">Products</a>
-        <a href="stock.html">Stock In/Out</a>
-        <button onclick="logout()">Logout</button>
-    </nav>
-
-    <main>
-        <h1>Products</h1>
-
-        <form id="productForm">
-            <input id="sku" placeholder="SKU (jemon P001)" required>
-            <input id="name" placeholder="Product name" required>
-            <select id="category">
-                <option value="">-- Category --</option>
-            </select>
-            <input id="price" type="number" step="0.01" placeholder="Price" required>
-            <input id="quantity" type="number" min="0" value="0" placeholder="Opening stock">
-            <input id="reorder" type="number" min="0" value="5" placeholder="Reorder level">
-            <button id="saveBtn" type="submit">Save Product</button>
-            <button id="cancelBtn" type="button" hidden>Cancel</button>
-            <p id="editHint" class="hint" hidden>
-                Edit mode: stock (quantity) ekhane change kora jabe na. Stock komate/barate "Stock In/Out" page use korun.
-            </p>
-        </form>
-
-        <div class="toolbar">
-            <input id="search" type="search" placeholder="SKU ba name diye khujun...">
-            <select id="filterCategory">
-                <option value="">Shob category</option>
-            </select>
-            <label><input id="lowOnly" type="checkbox"> Shudhu low stock</label>
-            <span id="count"></span>
-        </div>
-
-        <table>
-            <thead>
-                <tr>
-                    <th>SKU</th>
-                    <th>Name</th>
-                    <th>Category</th>
-                    <th>Price</th>
-                    <th>Stock</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
-            <tbody id="productRows"></tbody>
-        </table>
-    </main>
+    <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
-    <script src="common.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
     <script>
-        let products = [];      // DB theke ana shob product (search/filter er jonno)
-        let editingId = null;   // kon product edit hocche (null = notun product add)
+        const state = {
+            products: [],
+            categories: [],
+            editingId: null,
+            search: "",
+            catFilter: "",
+            lowOnly: false
+        };
 
+        /* ------------------------------------------------------------- data */
         async function loadCategories() {
-            const {data, error} = await db.from("categories").select("*").order("name");
-            if (error) return alert(error.message);
-            const options = data.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-            $("category").innerHTML = '<option value="">-- Category --</option>' + options;
-            $("filterCategory").innerHTML = '<option value="">Shob category</option>' + options;
+            state.categories = must(
+                await db.from("categories").select("id,name").order("name")
+            ) || [];
         }
 
         async function loadProducts() {
-            const {data, error} = await db
-                .from("products")
-                .select("id, sku, name, price, quantity, reorder_level, category_id, categories(name)")
-                .order("name");
-            if (error) return alert(error.message);
-            products = data;
-            renderProducts();
+            state.products = must(
+                await db
+                    .from("products")
+                    .select("id,sku,name,unit,price,cost,quantity,reorder_level,category_id,is_active,categories(name)")
+                    .order("name")
+            ) || [];
         }
 
-        // Search + filter apply kore table banay (DB te abar query kore na)
-        function renderProducts() {
-            const term = $("search").value.trim().toLowerCase();
-            const category = $("filterCategory").value;
-            const lowOnly = $("lowOnly").checked;
+        /* ------------------------------------------------------------ shell */
+        function renderShell() {
+            const catOpts = state.categories
+                .map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + "</option>")
+                .join("");
 
-            const list = products.filter(p =>
-                (!term || `${p.sku ?? ""} ${p.name ?? ""}`.toLowerCase().includes(term)) &&
-                (!category || String(p.category_id) === category) &&
-                (!lowOnly || p.quantity <= p.reorder_level)
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("products.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("products.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<a class="btn" href="categories.html">' + (SVG.tag || "") + esc(tr("nav.categories")) + "</a>" +
+                '<a class="btn" href="stock.html">' + (SVG.stock || "") + esc(tr("nav.stock")) + "</a>" +
+                "</div>" +
+
+                '<div class="grid side-r">' +
+
+                /* -- form -- */
+                '<div class="card" id="formCard"><div class="card-head"><h2 id="formTitle">' +
+                esc(tr("products.formAdd")) + '</h2></div><div class="card-body">' +
+                '<form id="productForm" class="form-grid" style="grid-template-columns:1fr 1fr">' +
+                '<div class="field"><label for="sku">' + esc(tr("common.sku")) + "</label>" +
+                '<input id="sku" maxlength="40" placeholder="SKU-001"></div>' +
+
+                '<div class="field"><label for="name">' + esc(tr("common.name")) + ' <span class="req">*</span></label>' +
+                '<input id="name" required maxlength="120"></div>' +
+
+                '<div class="field"><label for="category">' + esc(tr("common.category")) + "</label>" +
+                '<select id="category"><option value="">—</option>' + catOpts + "</select></div>" +
+
+                '<div class="field"><label for="unit">' + esc(tr("common.unit")) + "</label>" +
+                '<input id="unit" value="pcs" maxlength="20"></div>' +
+
+                '<div class="field"><label for="cost">' + esc(tr("products.costPrice")) + "</label>" +
+                '<input id="cost" type="number" step="0.01" min="0" value="0"></div>' +
+
+                '<div class="field"><label for="price">' + esc(tr("common.price")) + ' <span class="req">*</span></label>' +
+                '<input id="price" type="number" step="0.01" min="0" required value="0"></div>' +
+
+                '<div class="field"><label for="quantity" id="qtyLabel">' + esc(tr("products.openingStock")) + "</label>" +
+                '<input id="quantity" type="number" step="0.01" min="0" value="0"></div>' +
+
+                '<div class="field"><label for="reorder">' + esc(tr("products.reorder")) + "</label>" +
+                '<input id="reorder" type="number" step="0.01" min="0" value="0"></div>' +
+
+                '<div class="field" style="grid-column:1/-1"><div class="hint hidden" id="editHint">' +
+                esc(tr("products.qtyLocked")) + "</div></div>" +
+
+                '<div class="btn-row" style="grid-column:1/-1">' +
+                '<button class="btn btn-primary" id="saveBtn" type="submit">' + (SVG.plus || "") +
+                esc(tr("products.saveProduct")) + "</button>" +
+                '<button class="btn hidden" id="cancelBtn" type="button">' + esc(tr("common.cancel")) + "</button>" +
+                "</div>" +
+                "</form></div></div>" +
+
+                /* -- table -- */
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("products.searchPh")) + '" data-i18n-ph="products.searchPh">' +
+                "</div>" +
+                '<select id="filterCategory"><option value="">' + esc(tr("products.allCategories")) + "</option>" + catOpts + "</select>" +
+                '<label><input id="lowOnly" type="checkbox">' + esc(tr("products.lowOnly")) + "</label>" +
+                '<span class="count" id="count"></span>' +
+                "</div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.sku")) + "</th>" +
+                "<th>" + esc(tr("common.name")) + "</th>" +
+                "<th>" + esc(tr("common.category")) + "</th>" +
+                '<th class="num">' + esc(tr("common.cost")) + "</th>" +
+                '<th class="num">' + esc(tr("common.price")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                "<th></th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div>" +
+                '<div class="table-note" id="tableNote"></div>' +
+                "</div></div>"
             );
 
-            $("count").textContent = `${list.length} / ${products.length} ta product`;
+            applyLang();
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("filterCategory").onchange = (e) => {
+                state.catFilter = e.target.value;
+                renderRows();
+            };
+            $("lowOnly").onchange = (e) => {
+                state.lowOnly = e.target.checked;
+                renderRows();
+            };
+            $("productForm").onsubmit = saveProduct;
+            $("cancelBtn").onclick = resetForm;
+        }
 
-            if (list.length === 0) {
-                const msg = products.length ? "Kono product pawa jay nai" : "Ekhono kono product add kora hoy nai";
-                $("productRows").innerHTML = `<tr><td colspan="6" class="empty">${msg}</td></tr>`;
+        /* ------------------------------------------------------------ rows */
+        function visibleProducts() {
+            const q = state.search;
+            return state.products.filter((p) => {
+                if (q) {
+                    const hay = ((p.sku || "") + " " + (p.name || "")).toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                if (state.catFilter && String(p.category_id) !== String(state.catFilter)) return false;
+                if (state.lowOnly && !(num(p.quantity) <= num(p.reorder_level))) return false;
+                return true;
+            });
+        }
+
+        function renderRows() {
+            const rows = visibleProducts();
+            const tbody = $("rows");
+            const count = $("count");
+            if (count) count.textContent = tr("common.showing", { n: rows.length, total: state.products.length });
+
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td class="empty" colspan="7">' +
+                    esc(state.products.length ? tr("products.noMatch") : tr("products.noProducts")) + "</td></tr>";
                 return;
             }
 
-            $("productRows").innerHTML = list.map(p => {
-                const rowClass = [
-                    p.quantity <= p.reorder_level ? "low" : "",
-                    p.id === editingId ? "editing" : ""
-                ].join(" ").trim();
-                return `
-        <tr class="${rowClass}">
-          <td>${esc(p.sku)}</td>
-          <td>${esc(p.name)}</td>
-          <td>${esc(p.categories?.name ?? "-")}</td>
-          <td>${p.price}</td>
-          <td>${p.quantity}</td>
-          <td>
-            <button onclick="editProduct(${p.id})">Edit</button>
-            <button onclick="deleteProduct(${p.id})">Delete</button>
-          </td>
-        </tr>
-      `;
-            }).join("");
+            tbody.innerHTML = rows
+                .map((p) => {
+                    const isLow = num(p.quantity) <= num(p.reorder_level);
+                    const cls = (isLow ? "low " : "") + (p.id === state.editingId ? "editing" : "");
+                    return (
+                        '<tr class="' + cls + '" data-id="' + esc(p.id) + '">' +
+                        "<td>" + (p.sku ? "<code>" + esc(p.sku) + "</code>" : '<span class="text-muted">—</span>') + "</td>" +
+                        "<td>" + esc(p.name) +
+                        (isLow ? ' <span class="badge warn">' + esc(tr("products.needLowStock")) + "</span>" : "") + "</td>" +
+                        "<td>" + esc((p.categories && p.categories.name) || "—") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(p.cost)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(p.price)) + "</td>" +
+                        '<td class="num">' + (num(p.quantity) === 0
+                            ? '<span class="badge bad">' + esc(tr("products.outOfStock")) + "</span>"
+                            : esc(Cur.format(p.quantity)) + " " + esc(p.unit || "")) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-edit="' + esc(p.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(p.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+
+            tbody.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => editProduct(num(b.getAttribute("data-edit")));
+            });
+            tbody.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => deleteProduct(num(b.getAttribute("data-del")));
+            });
         }
 
-        // Product er data form e boshiye form ke "edit mode" e ney
-        function editProduct(id) {
-            const p = products.find(x => x.id === id);
-            if (!p) return;
-            editingId = id;
-            $("sku").value = p.sku;
-            $("name").value = p.name;
-            $("category").value = p.category_id ?? "";
-            $("price").value = p.price;
-            $("quantity").value = p.quantity;
-            $("quantity").disabled = true;  // stock shudhu Stock In/Out page theke change hobe
-            $("reorder").value = p.reorder_level;
-            $("saveBtn").textContent = "Update Product";
-            $("cancelBtn").hidden = false;
-            $("editHint").hidden = false;
-            renderProducts();
-            window.scrollTo({top: 0, behavior: "smooth"});
-            $("name").focus({preventScroll: true});
-        }
-
-        // Form ke abar "notun product" mode e ferot ney
-        function resetForm() {
-            editingId = null;
-            $("productForm").reset();
-            $("quantity").disabled = false;
-            $("saveBtn").textContent = "Save Product";
-            $("cancelBtn").hidden = true;
-            $("editHint").hidden = true;
-            renderProducts();
-        }
-
-        $("productForm").onsubmit = async (e) => {
-            e.preventDefault();
-            const product = {
-                sku: $("sku").value.trim(),
+        /* ------------------------------------------------------------ form */
+        function currentForm() {
+            return {
+                sku: $("sku").value.trim() || null,
                 name: $("name").value.trim(),
                 category_id: $("category").value || null,
-                price: Number($("price").value),
-                reorder_level: Number($("reorder").value)
+                unit: $("unit").value.trim() || "pcs",
+                cost: num($("cost").value),
+                price: num($("price").value),
+                quantity: num($("quantity").value),
+                reorder_level: num($("reorder").value)
             };
+        }
 
-            if (editingId !== null) {
-                // Edit e quantity pathano hoy na, jate stock er hisab (stock_movements) thik thake
-                const {data, error} = await db.from("products").update(product).eq("id", editingId).select("id");
-                if (error) return alert(error.message);
-                if (data.length === 0) {
-                    return alert("Update hoy nai. Product ta hoyto delete hoye geche, " +
-                        "ba Supabase e products table er UPDATE permission (RLS policy) nai.");
-                }
-            } else {
-                product.quantity = Number($("quantity").value);
-                const {error} = await db.from("products").insert(product);
-                if (error) return alert(error.message);
+        function fillForm(p) {
+            $("sku").value = p.sku || "";
+            $("name").value = p.name || "";
+            $("category").value = p.category_id || "";
+            $("unit").value = p.unit || "pcs";
+            $("cost").value = num(p.cost);
+            $("price").value = num(p.price);
+            $("quantity").value = num(p.quantity);
+            $("reorder").value = num(p.reorder_level);
+        }
+
+        function editProduct(id) {
+            const p = state.products.find((x) => x.id === id);
+            if (!p) return;
+            state.editingId = id;
+            fillForm(p);
+            $("quantity").disabled = true;
+            $("qtyLabel").textContent = tr("common.quantity") + " (" + tr("products.inStock") + ")";
+            $("formTitle").textContent = tr("products.formEdit");
+            $("saveBtn").innerHTML = SVG.edit + esc(tr("products.updateProduct"));
+            $("cancelBtn").classList.remove("hidden");
+            $("editHint").classList.remove("hidden");
+            $("name").focus();
+            renderRows();
+            if (window.innerWidth < 900) $("formCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        function resetForm() {
+            state.editingId = null;
+            $("productForm").reset();
+            $("sku").value = "";
+            $("unit").value = "pcs";
+            $("cost").value = "0";
+            $("price").value = "0";
+            $("quantity").value = "0";
+            $("reorder").value = "0";
+            $("quantity").disabled = false;
+            $("qtyLabel").textContent = tr("products.openingStock");
+            $("formTitle").textContent = tr("products.formAdd");
+            $("saveBtn").innerHTML = SVG.plus + esc(tr("products.saveProduct"));
+            $("cancelBtn").classList.add("hidden");
+            $("editHint").classList.add("hidden");
+            renderRows();
+        }
+
+        async function saveProduct(e) {
+            e.preventDefault();
+            const btn = $("saveBtn");
+            const data = currentForm();
+            if (!data.name) {
+                toast(tr("err.required"), "warn");
+                $("name").focus();
+                return;
             }
-
-            resetForm();
-            loadProducts();
-        };
+            btn.disabled = true;
+            try {
+                if (state.editingId) {
+                    // quantity never changes here: every change must go through Stock In/Out
+                    const patch = Object.assign({}, data);
+                    delete patch.quantity;
+                    const rows = must(
+                        await db.from("products").update(patch).eq("id", state.editingId).select("id")
+                    );
+                    if (!rows || !rows.length) {
+                        toast(tr("products.rlsBlocked"), "bad", 7000);
+                        return;
+                    }
+                    toast(tr("products.updated"), "ok");
+                } else {
+                    must(await db.from("products").insert(data).select("id"));
+                    toast(tr("products.saved"), "ok");
+                }
+                await loadProducts();
+                resetForm();
+                renderRows();
+            } catch (err) {
+                if (String(err.code) === "23505") toast(tr("products.skuExists"), "bad");
+                else reportError(err);
+            } finally {
+                btn.disabled = false;
+            }
+        }
 
         async function deleteProduct(id) {
-            if (!confirm("Ei product delete korte chao?")) return;
-            const {error} = await db.from("products").delete().eq("id", id);
-            if (error) return alert(error.message);
-            if (id === editingId) resetForm();
-            loadProducts();
+            const p = state.products.find((x) => x.id === id);
+            const ok = await confirmDialog((p ? p.name + " — " : "") + tr("products.deleteConfirm"));
+            if (!ok) return;
+            try {
+                must(await db.from("products").delete().eq("id", id));
+                if (state.editingId === id) resetForm();
+                toast(tr("products.deleted"), "ok");
+                await loadProducts();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
         }
 
-        $("cancelBtn").onclick = resetForm;
-        $("search").oninput = renderProducts;
-        $("filterCategory").onchange = renderProducts;
-        $("lowOnly").onchange = renderProducts;
-
-        async function init() {
-            await requireLogin();
-            await loadCategories();
-            await loadProducts();
-        }
-        init();
+        /* ------------------------------------------------------------ init */
+        (async function main() {
+            const s = await Shell.boot({ active: "products", title: "products.title" });
+            if (!s) return;
+            try {
+                await Promise.all([loadCategories(), loadProducts()]);
+                renderShell();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
     </script>
 </body>
 

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POS - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            products: [],
+            customers: [],
+            cart: [],
+            search: "",
+            customerId: "",
+            paymentMethod: "cash",
+            discount: 0,
+            cashIn: 0
+        };
+
+        const subtotal = () => r2(state.cart.reduce((a, l) => a + l.total, 0));
+        const total = () => r2(Math.max(subtotal() - num(state.discount), 0));
+
+        async function load() {
+            const [products, customers] = await Promise.all([
+                db.from("products").select("id,sku,name,unit,price,quantity").eq("is_active", true).order("name"),
+                db.from("customers").select("id,name,phone").order("name")
+            ]);
+            state.products = must(products) || [];
+            state.customers = must(customers) || [];
+        }
+
+        function renderShell() {
+            const custOpts = state.customers
+                .map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name + (c.phone ? " · " + c.phone : "")) + "</option>")
+                .join("");
+
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("pos.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("pos.searchPh")) + "</div></div>" +
+                '<div class="spacer"></div><a class="btn" href="sell.html">' + (SVG.receipt || "") + esc(tr("sell.new")) + "</a></div>" +
+
+                '<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);align-items:start">' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search" style="flex:1 1 auto;max-width:none">' + (SVG.search || "") +
+                '<input id="search" type="search" autofocus placeholder="' + esc(tr("pos.searchPh")) + '" data-i18n-ph="pos.searchPh">' +
+                "</div></div>" +
+                '<div class="pos-grid" id="tiles"></div></div>' +
+
+                '<div class="card cart"><div class="card-head"><h2>' + esc(tr("pos.cart")) + "</h2>" +
+                '<div class="spacer"></div><span class="note" id="cartCount"></span></div>' +
+                '<div class="cart-items" id="cartItems"></div>' +
+                '<div class="card-body" style="border-top:1px solid var(--line)">' +
+                '<div class="form-grid" style="grid-template-columns:1fr 1fr">' +
+                '<div class="field" style="grid-column:1/-1"><label for="customer">' + esc(tr("sell.customer")) + "</label>" +
+                '<select id="customer"><option value="">' + esc(tr("sell.walkIn")) + "</option>" + custOpts + "</select></div>" +
+                '<div class="field"><label for="discount">' + esc(tr("common.discount")) + "</label>" +
+                '<input id="discount" type="number" step="0.01" min="0" value="0"></div>' +
+                '<div class="field"><label for="cashIn">' + esc(tr("pos.cashIn")) + "</label>" +
+                '<input id="cashIn" type="number" step="0.01" min="0" value="0"></div>' +
+                "</div>" +
+                '<div class="total-box mt-2" id="totals"></div>' +
+                '<div class="btn-row mt-2">' +
+                '<button class="btn btn-primary btn-block" id="chargeBtn">' + (SVG.receipt || "") + esc(tr("pos.charge")) + "</button>" +
+                '<button class="btn btn-block" id="clearBtn">' + esc(tr("pos.clear")) + "</button>" +
+                "</div></div></div></div>"
+            );
+            applyLang();
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderTiles();
+            }, 120);
+            $("search").addEventListener("keydown", (e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const list = visibleProducts();
+                if (list.length) {
+                    addToCart(list[0]);
+                    $("search").value = "";
+                    state.search = "";
+                    renderTiles();
+                }
+            });
+            $("customer").onchange = (e) => (state.customerId = e.target.value);
+            $("discount").oninput = (e) => {
+                state.discount = num(e.target.value);
+                renderTotals();
+            };
+            $("cashIn").oninput = (e) => {
+                state.cashIn = num(e.target.value);
+                renderTotals();
+            };
+            $("chargeBtn").onclick = saveSale;
+            $("clearBtn").onclick = clearCart;
+            renderTiles();
+            renderCart();
+            renderTotals();
+        }
+
+        function visibleProducts() {
+            const q = state.search;
+            if (!q) return state.products;
+            return state.products.filter((p) => ((p.sku || "") + " " + p.name).toLowerCase().includes(q));
+        }
+
+        function renderTiles() {
+            const host = $("tiles");
+            if (!host) return;
+            const list = visibleProducts();
+            if (!list.length) {
+                host.innerHTML = '<div class="empty">' + esc(tr("common.noData")) + "</div>";
+                return;
+            }
+            host.innerHTML = list
+                .map(
+                    (p) =>
+                        '<button class="pos-tile' + (num(p.quantity) <= 0 ? " out" : "") + '" data-id="' + esc(p.id) + '"' +
+                        (num(p.quantity) <= 0 ? " disabled" : "") + ">" +
+                        '<span class="nm">' + esc(p.name) + "</span>" +
+                        '<span class="st">' + esc(p.sku || "") + "</span>" +
+                        '<span class="pr">' + esc(Cur.money(p.price)) + "</span>" +
+                        '<span class="st">' + esc(tr("stock.qtyNow")) + ": " + esc(Cur.format(p.quantity)) + "</span>" +
+                        "</button>"
+                )
+                .join("");
+            host.querySelectorAll("[data-id]").forEach((b) => {
+                b.onclick = () => {
+                    const p = state.products.find((x) => String(x.id) === b.getAttribute("data-id"));
+                    if (p) addToCart(p);
+                };
+            });
+        }
+
+        function addToCart(p, qty = 1) {
+            const line = state.cart.find((l) => l.product_id === p.id);
+            const already = line ? line.qty : 0;
+            if (already + qty > num(p.quantity)) {
+                return toast(tr("sell.stockShort", { n: Cur.format(p.quantity), p: p.name }), "warn", 3000);
+            }
+            if (line) {
+                line.qty = r2(line.qty + qty);
+                line.total = r2(line.qty * line.price);
+            } else {
+                state.cart.push({
+                    product_id: p.id,
+                    sku: p.sku,
+                    name: p.name,
+                    stock: num(p.quantity),
+                    price: num(p.price),
+                    qty,
+                    total: r2(num(p.price) * qty)
+                });
+            }
+            renderCart();
+            renderTotals();
+        }
+
+        function setQty(id, qty) {
+            const line = state.cart.find((l) => l.product_id === id);
+            if (!line) return;
+            const q = num(qty);
+            if (q <= 0) state.cart = state.cart.filter((l) => l.product_id !== id);
+            else {
+                line.qty = Math.min(q, line.stock);
+                line.total = r2(line.qty * line.price);
+            }
+            renderCart();
+            renderTotals();
+        }
+
+        function clearCart() {
+            state.cart = [];
+            state.discount = 0;
+            state.cashIn = 0;
+            if ($("discount")) $("discount").value = "0";
+            if ($("cashIn")) $("cashIn").value = "0";
+            renderCart();
+            renderTotals();
+        }
+
+        function renderCart() {
+            const host = $("cartItems");
+            if (!host) return;
+            $("cartCount").textContent = tr("common.itemsN", { n: state.cart.length });
+            if (!state.cart.length) {
+                host.innerHTML = '<div style="padding:26px 16px;text-align:center;color:var(--muted)">' +
+                    esc(tr("sell.emptyCart")) + "</div>";
+                return;
+            }
+            host.innerHTML = state.cart
+                .map(
+                    (l) =>
+                        '<div class="cart-item" data-id="' + esc(l.product_id) + '">' +
+                        '<div><div class="ci-name">' + esc(l.name) + '</div><div class="ci-sub">' + esc(Cur.money(l.price)) + " × " + esc(l.qty) + "</div></div>" +
+                        '<div class="ci-controls">' +
+                        '<button class="qty-btn" data-dec>−</button>' +
+                        '<input type="number" min="1" step="1" value="' + esc(l.qty) + '" data-qty>' +
+                        '<button class="qty-btn" data-inc>+</button>' +
+                        '<strong class="money" style="min-width:74px;text-align:end">' + esc(Cur.format(l.total)) + "</strong>" +
+                        '<button class="icon-btn danger" data-del title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</div></div>"
+                )
+                .join("");
+            host.querySelectorAll(".cart-item").forEach((row) => {
+                const id = num(row.getAttribute("data-id"));
+                const line = state.cart.find((l) => l.product_id === id);
+                row.querySelector("[data-dec]").onclick = () => setQty(id, line.qty - 1);
+                row.querySelector("[data-inc]").onclick = () => setQty(id, line.qty + 1);
+                row.querySelector("[data-qty]").onchange = (e) => setQty(id, e.target.value);
+                row.querySelector("[data-del]").onclick = () => setQty(id, 0);
+            });
+        }
+
+        function renderTotals() {
+            const host = $("totals");
+            if (!host) return;
+            const sub = subtotal();
+            const t = total();
+            const change = r2(num(state.cashIn) - t);
+            host.innerHTML =
+                '<div class="row"><span>' + esc(tr("common.subtotal")) + "</span><span class=\"money\">" + esc(Cur.format(sub)) + "</span></div>" +
+                '<div class="row"><span>' + esc(tr("common.discount")) + "</span><span class=\"money\">− " + esc(Cur.format(state.discount)) + "</span></div>" +
+                '<div class="row grand"><span>' + esc(tr("common.total")) + "</span><span class=\"money\">" + esc(Cur.money(t)) + "</span></div>" +
+                (num(state.cashIn) > 0
+                    ? '<div class="row"><span>' + esc(tr("sell.change")) + "</span><span class=\"money " + (change >= 0 ? "text-ok" : "text-bad") + '">' + esc(Cur.format(change)) + "</span></div>"
+                    : "");
+        }
+
+        async function saveSale() {
+            if (!state.cart.length) return toast(tr("sell.emptyCart"), "warn");
+            const t = total();
+            const method = num(state.cashIn) > 0 ? "cash" : "credit";
+            const btn = $("chargeBtn");
+            btn.disabled = true;
+            try {
+                const cust = state.customers.find((c) => String(c.id) === String(state.customerId));
+                const payload = {
+                    customer_id: state.customerId || null,
+                    customer_name: cust ? cust.name : null,
+                    discount: num(state.discount),
+                    vat: 0,
+                    total: t,
+                    paid: num(state.cashIn) > 0 ? Math.min(num(state.cashIn), t) : (method === "cash" ? t : 0),
+                    payment_method: method,
+                    note: null,
+                    date: todayISO()
+                };
+                const items = state.cart.map((l) => ({
+                    product_id: l.product_id,
+                    sku: l.sku,
+                    name: l.name,
+                    qty: l.qty,
+                    price: l.price,
+                    total: l.total
+                }));
+                const res = must(await db.rpc("save_sale", { p_sale: payload, p_items: items }));
+                toast(tr("sell.saved") + " · " + (res && res.invoice_no ? res.invoice_no : ""), "ok");
+                clearCart();
+                await load();
+                renderTiles();
+                if (res && res.id) location.href = "invoice.html?id=" + res.id;
+            } catch (err) {
+                reportError(err);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "pos", title: "pos.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>
