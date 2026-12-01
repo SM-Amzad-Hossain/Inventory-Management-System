@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="vendor/qrcode.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { sale: null, items: [], settings: null, id: null };
+
+        async function load(id) {
+            const sale = must(
+                await db.from("sales")
+                    .select("id,invoice_no,customer_id,customer_name,date,subtotal,discount,vat,total,paid,due,payment_method,note,created_at,customers(name,phone,address)")
+                    .eq("id", id)
+                    .maybeSingle()
+            );
+            if (!sale) throw new Error("Invoice not found");
+            state.sale = sale;
+            state.items = must(
+                await db.from("sale_items").select("id,sku,name,qty,price,total").eq("sale_id", id).order("id")
+            ) || [];
+            state.settings = await Settings.load();
+        }
+
+        function invoiceUrl() {
+            return location.origin + location.pathname + "?id=" + encodeURIComponent(state.id);
+        }
+
+        function render() {
+            const s = state.sale;
+            const st = state.settings || Settings.defaults;
+            const cust = s.customers || {};
+            const custName = s.customer_name || cust.name || tr("sell.walkIn");
+            const addr = [cust.phone, cust.address].filter(Boolean).join(" · ");
+
+            Shell.set(
+                '<div class="page-head no-print"><div><h1>' + esc(tr("sell.view")) + " " + esc(s.invoice_no) + "</h1>" +
+                '<div class="sub">' + esc(fmtDate(s.date)) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<div class="btn-row">' +
+                '<a class="btn" href="sells.html">' + esc(tr("sell.manage")) + "</a>" +
+                '<button class="btn" id="qrBtn">' + esc(tr("sell.qrTitle")) + "</button>" +
+                '<button class="btn btn-primary" id="printBtn">' + (SVG.print || "") + esc(tr("common.print")) + "</button>" +
+                "</div></div>" +
+
+                '<div class="invoice-sheet" id="sheet">' +
+                '<div class="inv-head">' +
+                "<div>" +
+                '<div class="co-name">' + esc(st.trade_name || st.company_name) + "</div>" +
+                (st.address ? '<div class="muted">' + esc(st.address) + "</div>" : "") +
+                (st.mobile ? '<div class="muted">' + esc(st.mobile) + "</div>" : "") +
+                (st.website ? '<div class="muted">' + esc(st.website) + "</div>" : "") +
+                "</div>" +
+                '<div class="inv-meta">' +
+                "<div><strong>" + esc(tr("sell.view")) + "</strong></div>" +
+                "<div>" + esc(tr("common.invoiceNo")) + ": <strong>" + esc(s.invoice_no) + "</strong></div>" +
+                "<div>" + esc(tr("common.date")) + ": " + esc(fmtDate(createdOrDate())) + "</div>" +
+                "<div>" + esc(tr("common.paymentMethod")) + ": " + esc(tr("common." + (s.payment_method || "cash"))) + "</div>" +
+                "</div></div>" +
+
+                '<div class="grid cols-2 mb-2" style="margin-bottom:14px">' +
+                '<div><div class="muted">' + esc(tr("common.customer")) + "</div><strong>" + esc(custName) + "</strong>" +
+                (addr ? '<div class="muted">' + esc(addr) + "</div>" : "") + "</div>" +
+                '<div class="right"><div class="muted">' + esc(tr("common.status")) + "</div>" + statusBadge(s.total, s.paid) + "</div>" +
+                "</div>" +
+
+                "<table><thead><tr>" +
+                "<th style=\"width:40px\">#</th>" +
+                "<th>" + esc(tr("common.product")) + "</th>" +
+                "<th>" + esc(tr("common.sku")) + "</th>" +
+                '<th class="num">' + esc(tr("common.price")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                "</tr></thead><tbody>" +
+                state.items
+                    .map(
+                        (it, i) =>
+                            "<tr><td>" + (i + 1) + "</td><td>" + esc(it.name) + "</td><td>" + esc(it.sku || "—") + "</td>" +
+                            '<td class="num">' + esc(Cur.format(it.price)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(it.qty)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(it.total)) + "</td></tr>"
+                    )
+                    .join("") +
+                "</tbody></table>" +
+
+                '<div class="inv-foot">' +
+                '<div class="qr-box">' +
+                (st.show_qr ? '<canvas id="qr"></canvas><div class="muted mt-1">' + esc(tr("sell.qrTitle")) + "</div>" : "") +
+                "</div>" +
+                '<div style="min-width:250px">' +
+                '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("common.subtotal")) + "</span><span>" + esc(Cur.format(s.subtotal)) + "</span></div>" +
+                '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("common.discount")) + "</span><span>− " + esc(Cur.format(s.discount)) + "</span></div>" +
+                (num(s.vat) ? '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("set.vat")) + "</span><span>" + esc(Cur.format(s.vat)) + "</span></div>" : "") +
+                '<div class="row" style="display:flex;justify-content:space-between;border-top:1px solid var(--line-strong);margin-top:6px;padding-top:6px;font-weight:700;font-size:15px"><span>' + esc(tr("common.total")) + "</span><span>" + esc(Cur.money(s.total)) + "</span></div>" +
+                '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("common.paid")) + "</span><span>" + esc(Cur.format(s.paid)) + "</span></div>" +
+                '<div class="row" style="display:flex;justify-content:space-between;font-weight:700"><span>' + esc(tr("common.due")) + "</span><span>" + esc(Cur.format(s.due)) + "</span></div>" +
+                "</div></div>" +
+
+                '<div class="inv-foot" style="margin-top:26px">' +
+                '<div class="muted" style="max-width:380px">' + esc(st.footer || "") +
+                (s.note ? "<div>" + esc(s.note) + "</div>" : "") +
+                '<div class="mt-1">' + esc(tr("sell.thankYou")) + "</div></div>" +
+                '<div class="sign">' + esc(tr("common.actions")) + "</div>" +
+                "</div></div>"
+            );
+
+            applyLang();
+            const printBtn = $("printBtn");
+            if (printBtn) printBtn.onclick = () => window.print();
+            const qrBtn = $("qrBtn");
+            if (qrBtn) qrBtn.onclick = showQR;
+            try {
+                if (st.show_qr && $("qr")) drawQR($("qr"), invoiceUrl(), 108);
+            } catch (e) {
+                console.warn("QR unavailable", e);
+            }
+        }
+
+        function createdOrDate() {
+            const s = state.sale;
+            return s.created_at || s.date;
+        }
+
+        function showQR() {
+            const wrap = document.createElement("div");
+            wrap.style.textAlign = "center";
+            wrap.innerHTML = '<canvas id="qrBig"></canvas><div class="note mt-1">' + esc(invoiceUrl()) + "</div>";
+            openModal({ title: tr("sell.qrTitle"), body: wrap });
+            drawQR(wrap.querySelector("#qrBig"), invoiceUrl(), 220);
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "sells", title: "sell.view" });
+            if (!s) return;
+            state.id = num(new URLSearchParams(location.search).get("id"));
+            if (!state.id) {
+                Shell.set('<div class="card"><div class="card-body">' + esc(tr("common.noData")) + "</div></div>");
+                return;
+            }
+            try {
+                await load(state.id);
+                render();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

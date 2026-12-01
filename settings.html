@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const TABLES = [
+            "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
+            "sales", "sale_items", "customer_payments", "supplier_payments", "stock_movements",
+            "app_settings", "doc_counters"
+        ];
+        const RPCs = ["save_sale", "delete_sale", "save_purchase", "delete_purchase", "next_doc_no"];
+
+        async function checkDatabase() {
+            const missing = [];
+            for (const t of TABLES) {
+                const { error } = await db.from(t).select("*", { head: true, count: "exact" }).limit(1);
+                if (error && /does not exist|schema cache|Could not find/i.test(error.message)) missing.push(t);
+            }
+            const missingFns = [];
+            for (const fn of RPCs) {
+                const { error } = await db.rpc(fn, fn === "save_sale" || fn === "save_purchase"
+                    ? { p_sale: {}, p_items: [] }
+                    : fn === "delete_sale" || fn === "delete_purchase"
+                        ? { p_id: -1 }
+                        : { p_kind: "__probe__" });
+                const msg = (error && error.message) || "";
+                if (/does not exist|Could not find the function|schema cache/i.test(msg)) missingFns.push(fn);
+            }
+            return { missing, missingFns };
+        }
+
+        async function load() {
+            return Object.assign({}, Settings.defaults, await Settings.load(true));
+        }
+
+        function renderShell() {
+            const s = Settings.cache || Settings.defaults;
+            const email = (Shell.session && Shell.session.user && Shell.session.user.email) || "—";
+
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("set.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("set.sub")) + "</div></div></div>" +
+
+                '<div class="grid side">' +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("set.company")) + "</h2></div>" +
+                '<div class="card-body"><form id="setForm" class="form-grid">' +
+                '<div class="field"><label for="company_name">' + esc(tr("set.companyName")) + ' <span class="req">*</span></label>' +
+                '<input id="company_name" required maxlength="120" value="' + esc(s.company_name) + '"></div>' +
+                '<div class="field"><label for="trade_name">' + esc(tr("set.tradeName")) + "</label>" +
+                '<input id="trade_name" maxlength="120" value="' + esc(s.trade_name || "") + '"></div>' +
+                '<div class="field"><label for="mobile">' + esc(tr("set.mobile")) + "</label>" +
+                '<input id="mobile" maxlength="40" value="' + esc(s.mobile || "") + '"></div>' +
+                '<div class="field"><label for="website">' + esc(tr("set.website")) + "</label>" +
+                '<input id="website" maxlength="120" value="' + esc(s.website || "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="address">' + esc(tr("set.address")) + "</label>" +
+                '<input id="address" maxlength="200" value="' + esc(s.address || "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="slogan">' + esc(tr("set.slogan")) + "</label>" +
+                '<input id="slogan" maxlength="120" value="' + esc(s.slogan || "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="footer">' + esc(tr("set.footer")) + "</label>" +
+                '<input id="footer" maxlength="200" value="' + esc(s.footer || "") + '"></div>' +
+
+                '<div class="field"><label for="currency">' + esc(tr("set.currency")) + "</label>" +
+                '<input id="currency" maxlength="6" value="' + esc(s.currency) + '"></div>' +
+                '<div class="field"><label for="invoice_prefix">' + esc(tr("set.invoicePrefix")) + "</label>" +
+                '<input id="invoice_prefix" maxlength="10" value="' + esc(s.invoice_prefix) + '"></div>' +
+                '<div class="field"><label for="vat_percent">' + esc(tr("set.vat")) + "</label>" +
+                '<input id="vat_percent" type="number" step="0.01" min="0" max="100" value="' + esc(num(s.vat_percent)) + '"></div>' +
+                '<div class="field"><label for="locale">' + esc(tr("set.locale")) + "</label>" +
+                '<select id="locale">' +
+                '<option value="bn"' + (s.locale === "bn" ? " selected" : "") + ">বাংলা</option>" +
+                '<option value="en"' + (s.locale === "en" ? " selected" : "") + ">English</option>" +
+                "</select></div>" +
+
+                '<label class="field" style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1">' +
+                '<input id="show_qr" type="checkbox" style="width:auto"' + (s.show_qr ? " checked" : "") + ">" +
+                "<span>" + esc(tr("set.qr")) + "</span></label>" +
+
+                '<div class="btn-row" style="grid-column:1/-1">' +
+                '<button class="btn btn-primary" type="submit">' + (SVG.settings || "") + esc(tr("common.save")) + "</button>" +
+                "</div>" +
+                "</form></div></div>" +
+
+                '<div>' +
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("set.account")) + "</h2></div>" +
+                '<div class="card-body">' +
+                '<div class="field mb-1"><label>' + esc(tr("set.sessionEmail")) + "</label>" +
+                '<div class="btn-row"><div class="user-chip"><div class="avatar">' + esc(initials(email)) + "</div><span>" +
+                esc(email) + "</span></div></div></div>" +
+                '<button class="btn btn-danger btn-block" id="signOutBtn">' + (SVG.logout || "") + esc(tr("set.signOut")) + "</button>" +
+                "</div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("common.language")) + "</h2></div>" +
+                '<div class="card-body"><select id="appLang">' +
+                LANGS.map((l) => '<option value="' + l.code + '"' + (l.code === currentLang() ? " selected" : "") + ">" + esc(l.label) + "</option>").join("") +
+                '</select><p class="note mt-1">' + esc(tr("set.locale")) + "</p></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("set.sql")) + "</h2></div>" +
+                '<div class="card-body" id="dbCheck"><div class="note">' + esc(tr("common.loading")) + "</div>" +
+                '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>" +
+                "</div></div>"
+            );
+
+            applyLang();
+            $("setForm").onsubmit = saveSettings;
+            $("signOutBtn").onclick = () => logout();
+            $("appLang").onchange = (e) => {
+                setLang(e.target.value);
+                location.reload();
+            };
+            checkDatabase().then(({ missing, missingFns }) => {
+                const host = $("dbCheck");
+                if (!host) return;
+                const ok = !missing.length && !missingFns.length;
+                host.innerHTML =
+                    '<div class="badge ' + (ok ? "ok" : "bad") + '">' +
+                    esc(ok ? tr("set.dbOk") : tr("set.dbMissing")) + "</div>" +
+                    (!ok
+                        ? '<ul class="note mt-1" style="padding-inline-start:18px">' +
+                        missing.map((t) => "<li>table: <code>" + esc(t) + "</code></li>").join("") +
+                        missingFns.map((f) => "<li>function: <code>" + esc(f) + "(…)</code></li>").join("") +
+                        "</ul>"
+                        : "") +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>";
+            });
+        }
+
+        async function saveSettings(e) {
+            e.preventDefault();
+            const patch = {
+                company_name: $("company_name").value.trim() || "My Company",
+                trade_name: $("trade_name").value.trim() || null,
+                mobile: $("mobile").value.trim() || null,
+                website: $("website").value.trim() || null,
+                address: $("address").value.trim() || null,
+                slogan: $("slogan").value.trim() || null,
+                footer: $("footer").value.trim() || null,
+                currency: $("currency").value.trim() || "৳",
+                invoice_prefix: $("invoice_prefix").value.trim() || "INV",
+                vat_percent: num($("vat_percent").value),
+                locale: $("locale").value,
+                show_qr: $("show_qr").checked
+            };
+            try {
+                await Settings.save(patch);
+                setLang(patch.locale);
+                toast(tr("set.saved"), "ok");
+                setTimeout(() => location.reload(), 500);
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "settings", title: "set.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

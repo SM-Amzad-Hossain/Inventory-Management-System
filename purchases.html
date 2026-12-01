@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Purchase - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], suppliers: {}, search: "", from: "", to: "" };
+
+        async function load() {
+            state.rows = must(
+                await db.from("purchases")
+                    .select("id,bill_no,supplier_id,date,subtotal,discount,total,paid,note,created_at,suppliers(name,company)")
+                    .order("created_at", { ascending: false })
+                    .limit(500)
+            ) || [];
+            const sups = must(await db.from("suppliers").select("id,name")) || [];
+            state.suppliers = {};
+            sups.forEach((s) => (state.suppliers[s.id] = s.name));
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("pur.manage")) + "</h1>" +
+                '<div class="sub">' + esc(tr("pur.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<a class="btn btn-primary" href="purchase.html">' + (SVG.plus || "") + esc(tr("pur.new")) + "</a></div>" +
+
+                '<div class="grid cols-4 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("pur.searchPh")) + '" data-i18n-ph="pur.searchPh"></div>' +
+                '<input id="from" type="date" style="width:auto">' +
+                '<input id="to" type="date" style="width:auto">' +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("pur.billNo")) + "</th>" +
+                "<th>" + esc(tr("pur.supplier")) + "</th>" +
+                "<th>" + esc(tr("common.date")) + "</th>" +
+                '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                '<th class="num">' + esc(tr("common.paid")) + "</th>" +
+                '<th class="num">' + esc(tr("common.due")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("from").onchange = (e) => {
+                state.from = e.target.value;
+                renderRows();
+            };
+            $("to").onchange = (e) => {
+                state.to = e.target.value;
+                renderRows();
+            };
+            renderSummary();
+            renderRows();
+        }
+
+        function due(p) {
+            return r2(num(p.total) - num(p.paid));
+        }
+
+        function visible() {
+            return state.rows.filter((p) => {
+                if (state.from && p.date < state.from) return false;
+                if (state.to && p.date > state.to) return false;
+                if (state.search) {
+                    const sup = (p.suppliers && p.suppliers.name) || state.suppliers[p.supplier_id] || "";
+                    const hay = ((p.bill_no || "") + " " + sup).toLowerCase();
+                    if (!hay.includes(state.search)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderSummary() {
+            const monthStart = firstOfMonthISO();
+            const month = state.rows.filter((p) => p.date >= monthStart);
+            const cards = [
+                ["info", "cart", tr("pur.title") + " (" + tr("common.thisMonth") + ")", Cur.money(month.reduce((a, p) => a + num(p.total), 0))],
+                ["", "receipt", tr("pur.billNo"), String(month.length)],
+                ["warn", "wallet", tr("common.due"), Cur.money(state.rows.reduce((a, p) => a + due(p), 0))],
+                ["ok", "wallet", tr("common.paid"), Cur.money(state.rows.reduce((a, p) => a + num(p.paid), 0))]
+            ];
+            $("summary").innerHTML = cards
+                .map(
+                    ([kind, icon, label, value]) =>
+                        '<div class="stat ' + kind + '"><div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                        '<div><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("pur.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((p) => {
+                    const d = due(p);
+                    return (
+                        "<tr>" +
+                        '<td><button class="btn btn-ghost btn-sm" data-view="' + esc(p.id) + '"><strong>' + esc(p.bill_no || "#" + p.id) + "</strong></button></td>" +
+                        "<td>" + esc((p.suppliers && p.suppliers.name) || state.suppliers[p.supplier_id] || "—") +
+                        (p.suppliers && p.suppliers.company ? '<div class="note">' + esc(p.suppliers.company) + "</div>" : "") + "</td>" +
+                        '<td class="text-muted">' + esc(fmtDate(p.date)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(p.total)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(p.paid)) + "</td>" +
+                        '<td class="num">' + (d > 0.009 ? '<span class="text-bad">' + esc(Cur.format(d)) + "</span>" : esc(Cur.format(0))) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-view="' + esc(p.id) + '" title="' + esc(tr("common.view")) + '">' + SVG.eye + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(p.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+            tb.querySelectorAll("[data-view]").forEach((b) => {
+                b.onclick = () => viewPurchase(num(b.getAttribute("data-view")));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+        }
+
+        async function viewPurchase(id) {
+            const [p, items] = await Promise.all([
+                db.from("purchases").select("*,suppliers(name,phone,company)").eq("id", id).maybeSingle(),
+                db.from("purchase_items").select("id,qty,cost,total,products(name,sku,unit)").eq("purchase_id", id).order("id")
+            ]);
+            const head = must(p);
+            const lines = must(items) || [];
+            const body =
+                '<div class="grid cols-2 mb-2" style="margin-bottom:12px">' +
+                "<div><div class=\"note\">" + esc(tr("pur.supplier")) + "</div><strong>" + esc((head.suppliers && head.suppliers.name) || "—") +
+                "</strong></div>" +
+                '<div class="right"><div class="note">' + esc(tr("common.date")) + "</div>" + esc(fmtDate(head.date)) + "</div>" +
+                "</div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.product")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                '<th class="num">' + esc(tr("common.cost")) + "</th>" +
+                '<th class="num">' + esc(tr("common.total")) + "</th></tr></thead><tbody>" +
+                lines
+                    .map(
+                        (l) =>
+                            "<tr><td>" + esc(l.products ? l.products.name : "—") + "</td>" +
+                            '<td class="num">' + esc(Cur.format(l.qty)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(l.cost)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(l.total)) + "</td></tr>"
+                    )
+                    .join("") +
+                "</tbody></table></div>" +
+                '<div class="total-box mt-2">' +
+                '<div class="row"><span>' + esc(tr("common.subtotal")) + "</span><span>" + esc(Cur.format(head.subtotal)) + "</span></div>" +
+                '<div class="row"><span>' + esc(tr("common.discount")) + "</span><span>− " + esc(Cur.format(head.discount)) + "</span></div>" +
+                '<div class="row grand"><span>' + esc(tr("common.total")) + "</span><span>" + esc(Cur.money(head.total)) + "</span></div>" +
+                '<div class="row"><span>' + esc(tr("common.paid")) + "</span><span>" + esc(Cur.format(head.paid)) + "</span></div>" +
+                "</div>";
+            openModal({ title: tr("pur.viewTitle") + " · " + (head.bill_no || "#" + head.id), body, size: "lg" });
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("pur.deleteConfirm")))) return;
+            try {
+                must(await db.rpc("delete_purchase", { p_id: id }));
+                toast(tr("pur.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "purchases", title: "pur.manage" });
+            if (!s) return;
+            if (location.hash === "#new") {
+                location.replace("purchase.html");
+                return;
+            }
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

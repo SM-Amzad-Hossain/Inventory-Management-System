@@ -1,0 +1,355 @@
+/* ==========================================================================
+   core.js - Supabase client, helpers, settings, UI utilities
+   Loaded by every page after config.js and i18n.js.
+   ========================================================================== */
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true }
+});
+
+const $ = (id) => document.getElementById(id);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+/** HTML-escape user data before putting it in innerHTML. */
+function esc(text) {
+  const div = document.createElement("div");
+  div.textContent = text ?? "";
+  return div.innerHTML;
+}
+
+/** Number from anything, never NaN. */
+function num(v, fallback = 0) {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/,/g, ""));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Round to 2 decimals without float noise. */
+function r2(n) {
+  return Math.round((num(n) + Number.EPSILON) * 100) / 100;
+}
+
+const Cur = {
+  symbol: "৳",
+  format(n) {
+    return Number(num(n)).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  },
+  /** ৳ 1,250.00 */
+  money(n) {
+    return Cur.symbol + " " + Cur.format(n);
+  },
+  /** Compact: 12.5K / 1.2M */
+  short(n) {
+    const v = num(n);
+    const abs = Math.abs(v);
+    if (abs >= 1e7) return Cur.symbol + " " + (v / 1e7).toFixed(2) + "Cr";
+    if (abs >= 1e5) return Cur.symbol + " " + (v / 1e5).toFixed(2) + "L";
+    if (abs >= 1000) return Cur.symbol + " " + (v / 1000).toFixed(1) + "K";
+    return Cur.money(v);
+  }
+};
+
+function todayISO() {
+  const d = new Date();
+  const off = d.getTimezoneOffset();
+  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
+}
+
+function firstOfMonthISO() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+}
+
+/** Pretty date: 29 Nov 2026 */
+function fmtDate(value, withTime) {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (isNaN(d)) return String(value);
+  const opts = { day: "2-digit", month: "short", year: "numeric" };
+  if (withTime) {
+    opts.hour = "2-digit";
+    opts.minute = "2-digit";
+  }
+  return d.toLocaleDateString("en-GB", opts);
+}
+
+function debounce(fn, wait = 250) {
+  let t;
+  return function (...args) {
+    clearTimeout(t);
+    t = setTimeout(() => fn.apply(this, args), wait);
+  };
+}
+
+/* ---------------------------------------------------------------- toasts */
+const ICON = {
+  ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>'
+};
+
+function toast(message, kind = "info", timeout = 3200) {
+  let host = $("toasts");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "toasts";
+    host.className = "toasts";
+    document.body.appendChild(host);
+  }
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.setAttribute("role", "status");
+  el.innerHTML = (ICON[kind] || ICON.info) + "<div>" + esc(message) + "</div>";
+  host.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = "opacity .2s, transform .2s";
+    el.style.opacity = "0";
+    el.style.transform = "translateY(-4px)";
+    setTimeout(() => el.remove(), 220);
+  }, timeout);
+}
+
+/* ---------------------------------------------------------------- modals */
+function openModal({ title, body, footer, size = "", onMount }) {
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop";
+  backdrop.innerHTML =
+    '<div class="modal ' + size + '" role="dialog" aria-modal="true">' +
+    '<div class="modal-head"><h3>' + esc(title || "") + "</h3>" +
+    '<button class="icon-btn" data-x aria-label="' + esc(tr("common.close")) + '">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
+    "</button></div>" +
+    '<div class="modal-body"></div>' +
+    (footer ? '<div class="modal-foot"></div>' : "") +
+    "</div>";
+  const bodyEl = backdrop.querySelector(".modal-body");
+  if (typeof body === "string") bodyEl.innerHTML = body;
+  else if (body instanceof Node) bodyEl.appendChild(body);
+  if (footer) {
+    const footEl = backdrop.querySelector(".modal-foot");
+    if (typeof footer === "string") footEl.innerHTML = footer;
+    else footEl.appendChild(footer);
+  }
+  const close = () => {
+    backdrop.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") close();
+  };
+  document.addEventListener("keydown", onKey);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelector("[data-x]").onclick = close;
+  document.body.appendChild(backdrop);
+  applyLang();
+  if (onMount) onMount(backdrop, close);
+  return { el: backdrop, close };
+}
+
+function confirmDialog(message, { danger = true, okText } = {}) {
+  return new Promise((resolve) => {
+    const foot = document.createElement("div");
+    foot.className = "btn-row";
+    foot.innerHTML =
+      '<button class="btn" data-no>' + esc(tr("common.cancel")) + "</button>" +
+      '<button class="btn ' + (danger ? "btn-danger" : "btn-primary") + '" data-yes>' +
+      esc(okText || tr("common.yes")) + "</button>";
+    const m = openModal({
+      title: tr("common.confirm"),
+      body: '<p class="mb-0">' + esc(message) + "</p>",
+      footer: foot
+    });
+    foot.querySelector("[data-no]").onclick = () => {
+      m.close();
+      resolve(false);
+    };
+    foot.querySelector("[data-yes]").onclick = () => {
+      m.close();
+      resolve(true);
+    };
+  });
+}
+
+/* ---------------------------------------------------------------- errors */
+function errorMessage(err) {
+  if (!err) return tr("err.generic");
+  const raw = err.message || err.error_description || String(err);
+  const code = err.code || "";
+  if (code === "42P01" || /does not exist|Could not find the table|schema cache/i.test(raw)) {
+    return tr("err.missingTable") + "\n(" + raw + ")";
+  }
+  if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
+    return tr("err.rls") + "\n(" + raw + ")";
+  }
+  if (code === "23505" || /duplicate key/i.test(raw)) return tr("err.duplicate");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return tr("err.network");
+  if (/Failed to fetch|NetworkError/i.test(raw)) return tr("err.network");
+  if (/function .* does not exist|Could not find the function/i.test(raw)) {
+    return tr("err.missingTable") + "\n(" + raw + ")";
+  }
+  return raw;
+}
+
+function reportError(err, prefix) {
+  console.error(err);
+  toast((prefix ? prefix + ": " : "") + errorMessage(err), "bad", 6000);
+}
+
+/** Wrap an async action so failures never go unhandled. */
+async function guarded(fn, prefix) {
+  try {
+    return await fn();
+  } catch (err) {
+    reportError(err, prefix);
+    return undefined;
+  }
+}
+
+/** Throw a readable error when a Supabase call returns { error }. */
+function must({ data, error }) {
+  if (error) throw error;
+  return data;
+}
+
+/* -------------------------------------------------------------- settings */
+const Settings = {
+  cache: null,
+  defaults: {
+    company_name: "My Company",
+    trade_name: "",
+    mobile: "",
+    address: "",
+    website: "",
+    slogan: "",
+    footer: "Thank you for your business!",
+    currency: "৳",
+    locale: "bn",
+    invoice_prefix: "INV",
+    vat_percent: 0,
+    show_qr: true
+  },
+  async load(force = false) {
+    if (this.cache && !force) return this.cache;
+    const { data, error } = await db.from("app_settings").select("*").eq("id", 1).maybeSingle();
+    if (error && !/does not exist|schema cache/i.test(error.message)) throw error;
+    this.cache = Object.assign({}, this.defaults, data || {});
+    if (this.cache.currency) Cur.symbol = this.cache.currency;
+    return this.cache;
+  },
+  get(key) {
+    return (this.cache && this.cache[key]) ?? this.defaults[key];
+  },
+  async save(patch) {
+    const row = Object.assign({ id: 1 }, patch, { updated_at: new Date().toISOString() });
+    const data = must(await db.from("app_settings").upsert(row).select("*").single());
+    this.cache = Object.assign({}, this.defaults, data || {});
+    if (this.cache.currency) Cur.symbol = this.cache.currency;
+    return this.cache;
+  }
+};
+
+/* ---------------------------------------------------------- auth helpers */
+async function getSession() {
+  const { data } = await db.auth.getSession();
+  return data.session || null;
+}
+
+/** Redirect to login when there is no session, otherwise return it. */
+async function requireLogin() {
+  const session = await getSession();
+  if (!session) {
+    const next = encodeURIComponent(location.pathname.split("/").pop() + location.search);
+    location.replace("index.html?next=" + next);
+    return null;
+  }
+  return session;
+}
+
+async function logout() {
+  await db.auth.signOut();
+  location.replace("index.html");
+}
+
+/* --------------------------------------------------------- formatting bits */
+function optionList(items, selected, { emptyLabel } = {}) {
+  let html = emptyLabel ? '<option value="">' + esc(emptyLabel) + "</option>" : "";
+  items.forEach((it) => {
+    html +=
+      '<option value="' + esc(it.value) + '"' +
+      (String(it.value) === String(selected) ? " selected" : "") + ">" +
+      esc(it.label) + "</option>";
+  });
+  return html;
+}
+
+function statusBadge(total, paid) {
+  const due = r2(num(total) - num(paid));
+  if (due <= 0.009) return '<span class="badge ok">' + esc(tr("cust.paid")) + "</span>";
+  if (num(paid) <= 0) return '<span class="badge bad">' + esc(tr("common.due")) + "</span>";
+  return '<span class="badge warn">' + esc(tr("common.due")) + "</span>";
+}
+
+function initials(name) {
+  return String(name || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+}
+
+/** Simple QR <canvas> renderer on top of vendor/qrcode.js. */
+function drawQR(canvas, text, size = 108) {
+  if (!canvas || typeof qrcode !== "function") return;
+  const qr = qrcode(0, "M");
+  qr.addData(String(text));
+  qr.make();
+  const count = qr.getModuleCount();
+  const cell = Math.floor(size / count);
+  const px = cell * count;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = px * dpr;
+  canvas.height = px * dpr;
+  canvas.style.width = px + "px";
+  canvas.style.height = px + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, px, px);
+  ctx.fillStyle = "#0f172a";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) ctx.fillRect(c * cell, r * cell, cell, cell);
+    }
+  }
+}
+
+/* Small inline SVG icon set used by the shell and pages. */
+const SVG = {
+  dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-9-5-9 5v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 12 22l-9-9V4a1 1 0 0 1 1-1h9l8.6 8.6a1.4 1.4 0 0 1 0 1.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
+  stock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/><circle cx="6" cy="7" r="1.2" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="6" cy="17" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><rect x="5" y="11" width="3.5" height="6" rx="1"/><rect x="10.5" y="7" width="3.5" height="10" rx="1"/><rect x="16" y="13" width="3.5" height="4" rx="1"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 5.5a3.2 3.2 0 0 1 0 6M18 20a6.6 6.6 0 0 0-2-4.7"/></svg>',
+  truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h11v9H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.4 11.2A2 2 0 0 0 9.4 16h8.2a2 2 0 0 0 2-1.6L21 7H6"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h14v20l-3.5-2-3.5 2-3.5-2L5 22z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>',
+  pos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a1.7 1.7 0 0 0-1.6-1H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 3 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 3.6V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" transform="translate(1 -1) scale(.92)"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 3 21l.5-4.5Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/><path d="M10 11v6M14 11v6"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4v-6h16v6h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>',
+  logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M16 13h2"/></svg>'
+};

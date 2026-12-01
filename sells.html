@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Sell - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], customers: {}, search: "", from: "", to: "", status: "" };
+
+        async function load() {
+            const q = db.from("sales")
+                .select("id,invoice_no,customer_id,customer_name,date,total,paid,due,payment_method,created_at")
+                .order("created_at", { ascending: false })
+                .limit(500);
+            state.rows = must(await q) || [];
+            const custs = must(await db.from("customers").select("id,name")) || [];
+            state.customers = {};
+            custs.forEach((c) => (state.customers[c.id] = c.name));
+        }
+
+        function renderShell() {
+            const custParam = new URLSearchParams(location.search).get("customer") || "";
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("sell.manage")) + "</h1>" +
+                '<div class="sub">' + esc(tr("sell.title")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<a class="btn btn-primary" href="sell.html">' + (SVG.plus || "") + esc(tr("sell.new")) + "</a></div>" +
+
+                '<div class="grid cols-4 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("sell.searchPh")) + '" data-i18n-ph="sell.searchPh"></div>' +
+                '<select id="status"><option value="">' + esc(tr("common.status")) + "</option>" +
+                '<option value="paid">' + esc(tr("cust.paid")) + "</option>" +
+                '<option value="due">' + esc(tr("common.due")) + "</option></select>" +
+                '<input id="from" type="date" style="width:auto">' +
+                '<input id="to" type="date" style="width:auto">' +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.invoiceNo")) + "</th>" +
+                "<th>" + esc(tr("common.customer")) + "</th>" +
+                "<th>" + esc(tr("common.date")) + "</th>" +
+                "<th>" + esc(tr("common.paymentMethod")) + "</th>" +
+                '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                '<th class="num">' + esc(tr("common.paid")) + "</th>" +
+                '<th class="num">' + esc(tr("common.due")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            if (custParam) {
+                state.customerFilter = num(custParam);
+            }
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("status").onchange = (e) => {
+                state.status = e.target.value;
+                renderRows();
+            };
+            $("from").onchange = (e) => {
+                state.from = e.target.value;
+                renderRows();
+            };
+            $("to").onchange = (e) => {
+                state.to = e.target.value;
+                renderRows();
+            };
+            renderSummary();
+            renderRows();
+        }
+
+        function visible() {
+            return state.rows.filter((s) => {
+                if (state.customerFilter && s.customer_id !== state.customerFilter) return false;
+                if (state.status === "paid" && num(s.due) > 0.009) return false;
+                if (state.status === "due" && num(s.due) <= 0.009) return false;
+                if (state.from && s.date < state.from) return false;
+                if (state.to && s.date > state.to) return false;
+                if (state.search) {
+                    const hay = ((s.invoice_no || "") + " " + (s.customer_name || "") + " " + (state.customers[s.customer_id] || "")).toLowerCase();
+                    if (!hay.includes(state.search)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderSummary() {
+            const today = todayISO();
+            const monthStart = firstOfMonthISO();
+            const todaySales = state.rows.filter((s) => s.date === today);
+            const monthSales = state.rows.filter((s) => s.date >= monthStart);
+            const due = state.rows.reduce((a, s) => a + num(s.due), 0);
+            const cards = [
+                ["ok", "receipt", tr("dash.todaySales"), Cur.money(todaySales.reduce((a, s) => a + num(s.total), 0))],
+                ["info", "chart", tr("dash.monthSales"), Cur.money(monthSales.reduce((a, s) => a + num(s.total), 0))],
+                ["warn", "wallet", tr("common.due"), Cur.money(due)],
+                ["", "receipt", tr("sell.manage"), String(state.rows.length)]
+            ];
+            $("summary").innerHTML = cards
+                .map(
+                    ([kind, icon, label, value]) =>
+                        '<div class="stat ' + kind + '"><div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                        '<div><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="8">' + esc(tr("sell.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map(
+                    (s) =>
+                        "<tr>" +
+                        '<td><a href="invoice.html?id=' + esc(s.id) + '"><strong>' + esc(s.invoice_no) + "</strong></a></td>" +
+                        "<td>" + esc(s.customer_name || state.customers[s.customer_id] || tr("sell.walkIn")) + "</td>" +
+                        '<td class="text-muted">' + esc(fmtDate(s.date)) + "</td>" +
+                        "<td>" + esc(tr("common." + (s.payment_method || "cash"))) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(s.total)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(s.paid)) + "</td>" +
+                        '<td class="num">' + (num(s.due) > 0.009 ? '<span class="text-bad">' + esc(Cur.format(s.due)) + "</span>" : esc(Cur.format(0))) + "</td>" +
+                        '<td class="actions">' +
+                        '<a class="icon-btn" href="invoice.html?id=' + esc(s.id) + '" title="' + esc(tr("common.view")) + '">' + SVG.eye + "</a>" +
+                        '<a class="icon-btn" href="invoice.html?id=' + esc(s.id) + '" title="' + esc(tr("common.print")) + '">' + SVG.print + "</a>" +
+                        '<button class="icon-btn danger" data-del="' + esc(s.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                )
+                .join("");
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("sell.deleteConfirm")))) return;
+            try {
+                must(await db.rpc("delete_sale", { p_id: id }));
+                toast(tr("sell.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "sells", title: "sell.manage" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

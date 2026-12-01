@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            products: [],
+            customers: [],
+            suppliers: [],
+            sales: [],
+            purchases: [],
+            low: []
+        };
+
+        const sum = (rows, key) => rows.reduce((a, r) => a + num(r[key]), 0);
+
+        async function loadAll() {
+            const monthStart = firstOfMonthISO();
+            const today = todayISO();
+
+            const [products, customers, suppliers, sales, purchases] = await Promise.all([
+                db.from("products").select("id,name,sku,quantity,reorder_level,price,cost").eq("is_active", true),
+                db.from("customers").select("id,name,phone,type").order("name"),
+                db.from("suppliers").select("id,name,phone"),
+                db.from("sales").select("id,invoice_no,customer_name,total,paid,due,date,created_at,payment_method")
+                    .order("created_at", { ascending: false }).limit(200),
+                db.from("purchases").select("id,bill_no,total,paid,date").gte("date", monthStart)
+            ]);
+
+            state.products = must(products) || [];
+            state.customers = must(customers) || [];
+            state.suppliers = must(suppliers) || [];
+            state.sales = must(sales) || [];
+            state.purchases = must(purchases) || [];
+
+            state.low = state.products
+                .filter((p) => num(p.quantity) <= num(p.reorder_level))
+                .sort((a, b) => num(a.quantity) - num(b.quantity));
+
+            const salesToday = state.sales.filter((s) => s.date === today);
+            const salesMonth = state.sales.filter((s) => s.date >= monthStart);
+            const recent = state.sales.slice(0, 6);
+
+            const stats = {
+                todayTotal: sum(salesToday, "total"),
+                todayCount: salesToday.length,
+                monthTotal: sum(salesMonth, "total"),
+                monthDue: sum(salesMonth, "due"),
+                purchaseMonth: sum(state.purchases, "total"),
+                receivable: state.sales.reduce((a, s) => a + num(s.due), 0),
+                stockCost: state.products.reduce((a, p) => a + num(p.quantity) * num(p.cost), 0),
+                stockRetail: state.products.reduce((a, p) => a + num(p.quantity) * num(p.price), 0)
+            };
+
+            return { stats, recent };
+        }
+
+        function statCard(kind, icon, label, value, sub) {
+            return '<div class="stat ' + kind + '">' +
+                '<div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                "<div><div class=\"label\">" + esc(label) + "</div>" +
+                '<div class="value">' + esc(value) + "</div>" +
+                (sub ? '<div class="note">' + esc(sub) + "</div>" : "") +
+                "</div></div>";
+        }
+
+        function render({ stats, recent }) {
+            const quick = [
+                { href: "sell.html", key: "sell.new", icon: "receipt", cls: "btn-primary" },
+                { href: "pos.html", key: "nav.pos", icon: "pos", cls: "" },
+                { href: "purchases.html#new", key: "pur.new", icon: "cart", cls: "" },
+                { href: "products.html", key: "products.new", icon: "box", cls: "" }
+            ]
+                .map((q) => '<a class="btn ' + q.cls + '" href="' + q.href + '">' + (SVG[q.icon] || "") + esc(tr(q.key)) + "</a>")
+                .join("");
+
+            const recentRows = recent.length
+                ? recent
+                    .map(
+                        (s) =>
+                            "<tr>" +
+                            '<td><a href="invoice.html?id=' + esc(s.id) + '">' + esc(s.invoice_no) + "</a></td>" +
+                            "<td>" + esc(s.customer_name || tr("sell.walkIn")) + "</td>" +
+                            "<td>" + esc(fmtDate(s.date)) + "</td>" +
+                            '<td class="num">' + esc(Cur.money(s.total)) + "</td>" +
+                            '<td class="num">' + (num(s.due) > 0 ? '<span class="text-bad">' + esc(Cur.money(s.due)) + "</span>" : '<span class="text-ok">' + esc(Cur.money(0)) + "</span>") + "</td>" +
+                            "</tr>"
+                    )
+                    .join("")
+                : '<tr><td class="empty" colspan="5">' + esc(tr("dash.noSales")) + "</td></tr>";
+
+            const lowRows = state.low.slice(0, 8).length
+                ? state.low.slice(0, 8)
+                    .map(
+                        (p) =>
+                            "<tr>" +
+                            "<td>" + esc(p.name) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(p.quantity)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(p.reorder_level)) + "</td>" +
+                            '<td class="actions"><a class="btn btn-sm" href="stock.html?product=' + esc(p.id) + '">' + esc(tr("nav.stock")) + "</a></td>" +
+                            "</tr>"
+                    )
+                    .join("")
+                : '<tr><td class="empty" colspan="4">' + esc(tr("common.noData")) + "</td></tr>";
+
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("dash.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("dash.sub")) + " · " + esc(fmtDate(new Date())) + "</div></div>" +
+                '<div class="spacer"></div><div class="btn-row">' + quick + "</div></div>" +
+
+                '<div class="grid cols-4 mb-2">' +
+                statCard("ok", "receipt", tr("dash.todaySales"), Cur.money(stats.todayTotal), tr("common.itemsN", { n: stats.todayCount })) +
+                statCard("info", "chart", tr("dash.monthSales"), Cur.money(stats.monthTotal), tr("dash.todayPurchases") + ": " + Cur.money(stats.purchaseMonth)) +
+                statCard("warn", "wallet", tr("dash.receivable"), Cur.money(stats.receivable), tr("sell.dueWarn")) +
+                statCard("bad", "box", tr("dash.lowStock"), String(state.low.length), tr("dash.lowStockList")) +
+                "</div>" +
+
+                '<div class="grid cols-4 mb-2">' +
+                statCard("", "box", tr("dash.products"), String(state.products.length), tr("dash.stockValue") + ": " + Cur.money(stats.stockCost)) +
+                statCard("", "users", tr("dash.customers"), String(state.customers.length), "") +
+                statCard("", "truck", tr("dash.suppliers"), String(state.suppliers.length), "") +
+                statCard("", "chart", tr("strep.totalValueSale"), Cur.money(stats.stockRetail), "") +
+                "</div>" +
+
+                '<div class="grid side">' +
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("dash.recentSales")) + "</h2>" +
+                '<div class="spacer"></div><a href="sells.html" class="btn btn-sm">' + esc(tr("sell.manage")) + "</a></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.invoiceNo")) + "</th>" +
+                "<th>" + esc(tr("common.customer")) + "</th>" +
+                "<th>" + esc(tr("common.date")) + "</th>" +
+                '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                '<th class="num">' + esc(tr("common.due")) + "</th>" +
+                "</tr></thead><tbody>" + recentRows + "</tbody></table></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("dash.lowStockList")) + "</h2>" +
+                '<div class="spacer"></div><a href="stock-report.html" class="btn btn-sm">' + esc(tr("nav.stockReport")) + "</a></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.product")) + "</th>" +
+                '<th class="num">' + esc(tr("common.qty")) + "</th>" +
+                '<th class="num">' + esc(tr("products.reorder")) + "</th>" +
+                '<th class="actions"></th>' +
+                "</tr></thead><tbody>" + lowRows + "</tbody></table></div></div>" +
+                "</div>"
+            );
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
+            if (!s) return;
+            Shell.set('<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>");
+            try {
+                const data = await loadAll();
+                render(data);
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    "<p class=\"note mt-1\">" + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>
