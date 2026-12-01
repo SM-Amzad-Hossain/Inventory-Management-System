@@ -17,13 +17,15 @@
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
     <script>
-        const state = { rows: [], balances: {}, search: "", type: "" };
+        const state = { rows: [], balances: {}, accounts: [], search: "", type: "" };
 
         async function load() {
-            const [customers, balances] = await Promise.all([
+            const [customers, balances, accounts] = await Promise.all([
                 db.from("customers").select("id,name,phone,email,address,type,opening_balance,note").order("name"),
-                db.from("v_customer_balance").select("id,balance,total_sales,invoice_count")
+                db.from("v_customer_balance").select("id,balance,total_sales,invoice_count"),
+                db.from("accounts").select("id,name,type,is_active").eq("is_active", true).order("name")
             ]);
+            state.accounts = must(accounts) || [];
             state.rows = must(customers) || [];
             state.balances = {};
             (must(balances) || []).forEach((b) => {
@@ -194,6 +196,10 @@
                 '<select id="pmethod">' +
                 ["cash", "bkash", "bank", "card"].map((m2) => '<option value="' + m2 + '">' + esc(tr("common." + m2)) + "</option>").join("") +
                 "</select></div>" +
+                '<div class="field"><label for="pacc">' + esc(tr("tx.account")) + "</label>" +
+                '<select id="pacc"><option value="">—</option>' +
+                state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+                "</select></div>" +
                 '<div class="field" style="grid-column:1/-1"><label for="pnote">' + esc(tr("common.note")) + "</label>" +
                 '<input id="pnote" maxlength="160"></div>' +
                 '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-ok" type="submit">' +
@@ -210,6 +216,7 @@
                     amount: num(form.querySelector("#pamt").value),
                     date: form.querySelector("#pdate").value || today,
                     method: form.querySelector("#pmethod").value,
+                    account_id: form.querySelector("#pacc") ? form.querySelector("#pacc").value || null : null,
                     note: form.querySelector("#pnote").value.trim() || null
                 };
                 if (payload.amount <= 0) return toast(tr("err.amount"), "warn");

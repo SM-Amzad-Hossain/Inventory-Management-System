@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Loan - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], balances: {}, accounts: {}, accountList: [], search: "", type: "" };
+
+        async function load() {
+            const [loans, balances, accs] = await Promise.all([
+                db.from("loans").select("id,party_name,phone,type,principal,interest_percent,start_date,due_date,account_id,note").order("start_date", { ascending: false }),
+                db.from("v_loan_balance").select("id,paid,balance,interest_amount"),
+                db.from("accounts").select("id,name").order("name")
+            ]);
+            state.rows = must(loans) || [];
+            state.balances = {};
+            (must(balances) || []).forEach((b) => (state.balances[b.id] = b));
+            state.accountList = must(accs) || [];
+            state.accounts = {};
+            state.accountList.forEach((a) => (state.accounts[a.id] = a));
+        }
+
+        const balOf = (l) => num((state.balances[l.id] || {}).balance);
+        const paidOf = (l) => num((state.balances[l.id] || {}).paid);
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("loan.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("loan.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("loan.new")) + "</button></div>" +
+
+                '<div class="grid cols-3 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("loan.searchPh")) + '" data-i18n-ph="loan.searchPh"></div>' +
+                '<select id="typeFilter"><option value="">' + esc(tr("loan.allTypes")) + "</option>" +
+                '<option value="given">' + esc(tr("loan.given")) + "</option>" +
+                '<option value="taken">' + esc(tr("loan.taken")) + "</option></select>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("loan.party")) + "</th>" +
+                "<th>" + esc(tr("loan.type")) + "</th>" +
+                '<th class="num">' + esc(tr("loan.principal")) + "</th>" +
+                '<th class="num">' + esc(tr("loan.paid")) + "</th>" +
+                '<th class="num">' + esc(tr("loan.balance")) + "</th>" +
+                "<th>" + esc(tr("loan.dueDate")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("typeFilter").onchange = (e) => {
+                state.type = e.target.value;
+                renderRows();
+            };
+            renderSummary();
+            renderRows();
+        }
+
+        function renderSummary() {
+            const given = state.rows.filter((l) => l.type === "given" && balOf(l) > 0.009);
+            const taken = state.rows.filter((l) => l.type === "taken" && balOf(l) > 0.009);
+            const cards = [
+                ["ok", "wallet", tr("loan.receivable"), Cur.money(given.reduce((a, l) => a + balOf(l), 0))],
+                ["bad", "wallet", tr("loan.payable"), Cur.money(taken.reduce((a, l) => a + balOf(l), 0))],
+                ["", "users", tr("loan.title"), String(state.rows.length)]
+            ];
+            const host = $("summary");
+            if (!host) return;
+            host.innerHTML = cards
+                .map(
+                    ([k, i, l, v]) =>
+                        '<div class="stat ' + k + '"><div class="stat-icon">' + (SVG[i] || "") + "</div>" +
+                        '<div><div class="label">' + esc(l) + '</div><div class="value">' + esc(v) + "</div></div></div>"
+                )
+                .join("");
+        }
+
+        function visible() {
+            return state.rows.filter((l) => {
+                if (state.type && l.type !== state.type) return false;
+                if (!state.search) return true;
+                return ((l.party_name || "") + " " + (l.phone || "")).toLowerCase().includes(state.search);
+            });
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            const today = todayISO();
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("loan.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((l) => {
+                    const bal = balOf(l);
+                    const overdue = l.due_date && bal > 0.009 && l.due_date < today;
+                    return (
+                        "<tr>" +
+                        "<td><strong>" + esc(l.party_name) + "</strong>" + (l.phone ? '<div class="note">' + esc(l.phone) + "</div>" : "") + "</td>" +
+                        "<td>" + (l.type === "given"
+                            ? '<span class="badge ok">' + esc(tr("loan.given")) + "</span>"
+                            : '<span class="badge warn">' + esc(tr("loan.taken")) + "</span>") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(l.principal)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(paidOf(l))) + "</td>" +
+                        '<td class="num">' + (bal > 0.009 ? "<strong>" + esc(Cur.format(bal)) + "</strong>" : '<span class="badge ok">' + esc(tr("loan.settled")) + "</span>") + "</td>" +
+                        '<td class="text-muted">' + (l.due_date ? esc(fmtDate(l.due_date)) : "—") +
+                        (overdue ? ' <span class="badge bad">' + esc(tr("loan.overdue")) + "</span>" : "") + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn ok" data-pay="' + esc(l.id) + '" title="' + esc(tr("loan.pay")) + '">' + SVG.wallet + "</button>" +
+                        '<button class="icon-btn" data-view="' + esc(l.id) + '" title="' + esc(tr("loan.payments")) + '">' + SVG.receipt + "</button>" +
+                        '<button class="icon-btn" data-edit="' + esc(l.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(l.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((x) => x.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            tb.querySelectorAll("[data-pay]").forEach((b) => {
+                b.onclick = () => openPayment(state.rows.find((x) => x.id === num(b.getAttribute("data-pay"))));
+            });
+            tb.querySelectorAll("[data-view]").forEach((b) => {
+                b.onclick = () => openPayments(state.rows.find((x) => x.id === num(b.getAttribute("data-view"))));
+            });
+        }
+
+        function accOptions(selected) {
+            return '<option value="">—</option>' +
+                state.accountList
+                    .map((a) => '<option value="' + esc(a.id) + '"' + (String(a.id) === String(selected) ? " selected" : "") + ">" + esc(a.name) + "</option>")
+                    .join("");
+        }
+
+        function openForm(l) {
+            const editing = !!l;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="lparty">' + esc(tr("loan.party")) + ' <span class="req">*</span></label>' +
+                '<input id="lparty" required maxlength="120" value="' + esc(l ? l.party_name : "") + '"></div>' +
+                '<div class="field"><label for="lphone">' + esc(tr("common.phone")) + "</label>" +
+                '<input id="lphone" maxlength="30" value="' + esc(l ? l.phone || "" : "") + '"></div>' +
+                '<div class="field"><label for="ltype">' + esc(tr("loan.type")) + "</label>" +
+                '<select id="ltype">' +
+                '<option value="given"' + (!l || l.type === "given" ? " selected" : "") + ">" + esc(tr("loan.given")) + "</option>" +
+                '<option value="taken"' + (l && l.type === "taken" ? " selected" : "") + ">" + esc(tr("loan.taken")) + "</option>" +
+                "</select></div>" +
+                '<div class="field"><label for="lprincipal">' + esc(tr("loan.principal")) + ' <span class="req">*</span></label>' +
+                '<input id="lprincipal" type="number" step="0.01" min="0.01" required value="' + esc(l ? num(l.principal) : "") + '"></div>' +
+                '<div class="field"><label for="linterest">' + esc(tr("loan.interest")) + "</label>" +
+                '<input id="linterest" type="number" step="0.01" min="0" max="100" value="' + esc(l ? num(l.interest_percent) : 0) + '"></div>' +
+                '<div class="field"><label for="laccount">' + esc(tr("loan.account")) + "</label>" +
+                '<select id="laccount">' + accOptions(l ? l.account_id : "") + "</select></div>" +
+                '<div class="field"><label for="lstart">' + esc(tr("loan.start")) + "</label>" +
+                '<input id="lstart" type="date" value="' + esc(l ? l.start_date : todayISO()) + '"></div>' +
+                '<div class="field"><label for="ldue">' + esc(tr("loan.dueDate")) + "</label>" +
+                '<input id="ldue" type="date" value="' + esc(l && l.due_date ? l.due_date : "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="lnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="lnote" maxlength="200" value="' + esc(l ? l.note || "" : "") + '"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("loan.formEdit") : tr("loan.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    party_name: form.querySelector("#lparty").value.trim(),
+                    phone: form.querySelector("#lphone").value.trim() || null,
+                    type: form.querySelector("#ltype").value,
+                    principal: num(form.querySelector("#lprincipal").value),
+                    interest_percent: num(form.querySelector("#linterest").value),
+                    account_id: form.querySelector("#laccount").value || null,
+                    start_date: form.querySelector("#lstart").value || todayISO(),
+                    due_date: form.querySelector("#ldue").value || null,
+                    note: form.querySelector("#lnote").value.trim() || null
+                };
+                if (!payload.party_name) return;
+                if (payload.principal <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    if (editing) {
+                        must(await db.from("loans").update(payload).eq("id", l.id).select("id"));
+                        toast(tr("loan.updated"), "ok");
+                    } else {
+                        must(await db.from("loans").insert(payload).select("id"));
+                        toast(tr("loan.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#lparty").focus();
+        }
+
+        function openPayment(l) {
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="pamt">' + esc(tr("common.amount")) + ' <span class="req">*</span></label>' +
+                '<input id="pamt" type="number" step="0.01" min="0.01" required value="' + esc(balOf(l) > 0 ? balOf(l) : "") + '"></div>' +
+                '<div class="field"><label for="pdate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="pdate" type="date" value="' + todayISO() + '"></div>' +
+                '<div class="field"><label for="pacc">' + esc(tr("loan.account")) + "</label>" +
+                '<select id="pacc">' + accOptions(l.account_id) + "</select></div>" +
+                '<div class="field"><label for="pnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="pnote" maxlength="160"></div>' +
+                '<div class="hint" style="grid-column:1/-1">' + esc(tr("loan.balance")) + ": <strong>" + esc(Cur.money(balOf(l))) + "</strong> · " +
+                esc(l.type === "given" ? tr("loan.receivable") : tr("loan.payable")) + "</div>" +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: tr("loan.pay") + " — " + l.party_name, body: form });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const amount = num(form.querySelector("#pamt").value);
+                if (amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.from("loan_payments").insert({
+                        loan_id: l.id,
+                        amount,
+                        date: form.querySelector("#pdate").value || todayISO(),
+                        account_id: form.querySelector("#pacc").value || null,
+                        note: form.querySelector("#pnote").value.trim() || null
+                    }).select("id"));
+                    toast(tr("loan.paymentSaved"), "ok");
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#pamt").focus();
+        }
+
+        async function openPayments(l) {
+            const rows = must(
+                await db.from("loan_payments").select("id,date,amount,account_id,note").eq("loan_id", l.id).order("date", { ascending: false })
+            ) || [];
+            const body = rows.length
+                ? '<div class="table-wrap"><table class="table"><thead><tr>' +
+                  "<th>" + esc(tr("common.date")) + "</th>" +
+                  "<th>" + esc(tr("loan.account")) + "</th>" +
+                  "<th>" + esc(tr("common.note")) + "</th>" +
+                  '<th class="num">' + esc(tr("common.amount")) + "</th>" +
+                  '<th class="actions"></th>' +
+                  "</tr></thead><tbody>" +
+                  rows
+                      .map(
+                          (r) =>
+                              "<tr><td>" + esc(fmtDate(r.date)) + "</td>" +
+                              "<td>" + esc((state.accounts[r.account_id] || {}).name || "—") + "</td>" +
+                              "<td>" + esc(r.note || "—") + "</td>" +
+                              '<td class="num">' + esc(Cur.format(r.amount)) + "</td>" +
+                              '<td class="actions"><button class="icon-btn danger" data-pdel="' + esc(r.id) + '">' + SVG.trash + "</button></td></tr>"
+                      )
+                      .join("") +
+                  "</tbody></table></div>"
+                : '<p class="note">' + esc(tr("loan.noPayments")) + "</p>";
+
+            const m = openModal({ title: tr("loan.paymentTitle") + " — " + l.party_name, body, size: "lg" });
+            body.querySelectorAll("[data-pdel]").forEach((b) => {
+                b.onclick = async () => {
+                    if (!(await confirmDialog(tr("common.confirm")))) return;
+                    try {
+                        must(await db.from("loan_payments").delete().eq("id", num(b.getAttribute("data-pdel"))));
+                        toast(tr("loan.paymentDeleted"), "ok");
+                        m.close();
+                        await load();
+                        renderSummary();
+                        renderRows();
+                    } catch (err) {
+                        reportError(err);
+                    }
+                };
+            });
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("loan.deleteConfirm")))) return;
+            try {
+                must(await db.from("loans").delete().eq("id", id));
+                toast(tr("loan.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "loans", title: "loan.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

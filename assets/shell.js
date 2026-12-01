@@ -15,8 +15,7 @@ const NAV = [
     links: [
       { href: "products.html", key: "nav.products", icon: "box", active: "products" },
       { href: "categories.html", key: "nav.categories", icon: "tag", active: "categories" },
-      { href: "stock.html", key: "nav.stock", icon: "stock", active: "stock" },
-      { href: "stock-report.html", key: "nav.stockReport", icon: "chart", active: "stock-report" }
+      { href: "stock.html", key: "nav.stock", icon: "stock", active: "stock" }
     ]
   },
   {
@@ -32,6 +31,22 @@ const NAV = [
       { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases" },
       { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells" },
       { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos" }
+    ]
+  },
+  {
+    group: "nav.money",
+    links: [
+      { href: "accounts.html", key: "nav.accounts", icon: "wallet", active: "accounts" },
+      { href: "transactions.html", key: "nav.transactions", icon: "receipt", active: "transactions" },
+      { href: "expenses.html", key: "nav.expenses", icon: "cart", active: "expenses" },
+      { href: "loans.html", key: "nav.loans", icon: "users", active: "loans" }
+    ]
+  },
+  {
+    group: "nav.reports",
+    links: [
+      { href: "reports.html", key: "nav.profit", icon: "chart", active: "reports" },
+      { href: "stock-report.html", key: "nav.stockReport", icon: "stock", active: "stock-report" }
     ]
   },
   {
