@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leave - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const TYPES = ["casual", "sick", "annual", "unpaid", "other"];
+        const TYPE_KEY = { casual: "lv.casual", sick: "lv.sick", annual: "lv.annual", unpaid: "lv.unpaid", other: "lv.other" };
+        const STATUS_KEY = { pending: "lv.pending", approved: "lv.approved", rejected: "lv.rejected" };
+        const STATUS_KIND = { pending: "warn", approved: "ok", rejected: "bad" };
+
+        const state = { rows: [], employees: {}, employeeList: [], status: "", search: "" };
+
+        async function load() {
+            const [leaves, emps] = await Promise.all([
+                db.from("leave_requests")
+                    .select("id,employee_id,type,start_date,end_date,days,reason,status,decided_at,created_at")
+                    .order("start_date", { ascending: false })
+                    .limit(300),
+                db.from("employees").select("id,name,code,is_active").order("name")
+            ]);
+            state.rows = must(leaves) || [];
+            state.employeeList = must(emps) || [];
+            state.employees = {};
+            state.employeeList.forEach((e) => (state.employees[e.id] = e));
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("lv.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("lv.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="newBtn" data-perm="hrm:create">' + (SVG.plus || "") + esc(tr("lv.new")) + "</button></div>" +
+
+                '<div class="grid cols-3 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("att.searchPh")) + '" data-i18n-ph="att.searchPh"></div>' +
+                '<select id="fStatus"><option value="">' + esc(tr("lv.filter")) + "</option>" +
+                ["pending", "approved", "rejected"].map((k) =>
+                    '<option value="' + k + '">' + esc(tr(STATUS_KEY[k])) + "</option>").join("") +
+                "</select>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.employee")) + "</th>" +
+                "<th>" + esc(tr("lv.type")) + "</th>" +
+                "<th>" + esc(tr("lv.start")) + "</th>" +
+                "<th>" + esc(tr("lv.end")) + "</th>" +
+                '<th class="num">' + esc(tr("lv.days")) + "</th>" +
+                "<th>" + esc(tr("lv.status")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div>" +
+                '<p class="note" style="padding:10px 14px">' + esc(tr("lv.hint")) + "</p></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm();
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("fStatus").onchange = (e) => {
+                state.status = e.target.value;
+                renderRows();
+            };
+            Perm.apply($("view"));
+            renderSummary();
+            renderRows();
+        }
+
+        function visible() {
+            return state.rows.filter((r) => {
+                if (state.status && r.status !== state.status) return false;
+                if (!state.search) return true;
+                const e = state.employees[r.employee_id] || {};
+                return ((e.name || "") + " " + (e.code || "") + " " + (r.reason || "")).toLowerCase().includes(state.search);
+            });
+        }
+
+        function renderSummary() {
+            const pending = state.rows.filter((r) => r.status === "pending").length;
+            const approved = state.rows.filter((r) => r.status === "approved");
+            const days = approved.reduce((a, r) => a + num(r.days), 0);
+            const host = $("summary");
+            if (!host) return;
+            host.innerHTML =
+                '<div class="stat warn"><div class="stat-icon">' + SVG.calendar + "</div><div><div class=\"label\">" +
+                esc(tr("lv.pending")) + '</div><div class="value">' + pending + "</div></div></div>" +
+                '<div class="stat ok"><div class="stat-icon">' + SVG.check + "</div><div><div class=\"label\">" +
+                esc(tr("lv.approved")) + '</div><div class="value">' + approved.length + "</div></div></div>" +
+                '<div class="stat info"><div class="stat-icon">' + SVG.calendar + "</div><div><div class=\"label\">" +
+                esc(tr("lv.days")) + '</div><div class="value">' + Cur.format(days) + "</div></div></div>";
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            if (!tb) return;
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("lv.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((r) => {
+                    const e = state.employees[r.employee_id] || {};
+                    const pending = r.status === "pending";
+                    return "<tr>" +
+                        "<td>" + esc(e.name || "—") + (e.code ? ' <span class="note">' + esc(e.code) + "</span>" : "") +
+                        (r.reason ? '<div class="note">' + esc(r.reason) + "</div>" : "") + "</td>" +
+                        "<td>" + esc(tr(TYPE_KEY[r.type] || "lv.other")) + "</td>" +
+                        '<td class="text-muted">' + esc(fmtDate(r.start_date)) + "</td>" +
+                        '<td class="text-muted">' + esc(fmtDate(r.end_date)) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(r.days)) + "</td>" +
+                        '<td><span class="badge ' + (STATUS_KIND[r.status] || "") + '">' + esc(tr(STATUS_KEY[r.status] || r.status)) + "</span></td>" +
+                        '<td class="actions">' +
+                        (pending ? '<button class="icon-btn ok" data-ok="' + esc(r.id) + '" title="' + esc(tr("lv.approve")) + '">' + SVG.ok + "</button>" +
+                                   '<button class="icon-btn danger" data-no="' + esc(r.id) + '" title="' + esc(tr("lv.reject")) + '">' + SVG.bad + "</button>" : "") +
+                        '<button class="icon-btn danger" data-del="' + esc(r.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>";
+                })
+                .join("");
+            tb.querySelectorAll("[data-ok]").forEach((b) => {
+                b.onclick = () => decide(num(b.getAttribute("data-ok")), "approved");
+            });
+            tb.querySelectorAll("[data-no]").forEach((b) => {
+                b.onclick = () => decide(num(b.getAttribute("data-no")), "rejected");
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            Perm.apply(tb);
+        }
+
+        async function decide(id, status) {
+            try {
+                must(await db.rpc("decide_leave", { p_id: id, p_status: status }));
+                toast(tr("lv.decided"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        function openForm() {
+            if (!state.employeeList.length) return toast(tr("att.noEmployees"), "warn");
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="lemp">' + esc(tr("lv.employee")) + ' <span class="req">*</span></label>' +
+                '<select id="lemp" required>' +
+                state.employeeList
+                    .filter((e) => e.is_active !== false)
+                    .map((e) => '<option value="' + esc(e.id) + '">' + esc(e.name) + (e.code ? " (" + esc(e.code) + ")" : "") + "</option>")
+                    .join("") +
+                "</select></div>" +
+                '<div class="field"><label for="ltype">' + esc(tr("lv.type")) + "</label>" +
+                '<select id="ltype">' + TYPES.map((k) => '<option value="' + k + '">' + esc(tr(TYPE_KEY[k])) + "</option>").join("") + "</select></div>" +
+                '<div class="field"><label for="lstart">' + esc(tr("lv.start")) + ' <span class="req">*</span></label>' +
+                '<input id="lstart" type="date" required value="' + todayISO() + '"></div>' +
+                '<div class="field"><label for="lend">' + esc(tr("lv.end")) + ' <span class="req">*</span></label>' +
+                '<input id="lend" type="date" required value="' + todayISO() + '"></div>' +
+                '<div class="field"><label for="ldays">' + esc(tr("lv.days")) + "</label>" +
+                '<input id="ldays" type="number" step="0.5" min="0.5" value="1"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="lreason">' + esc(tr("lv.reason")) + "</label>" +
+                '<input id="lreason" maxlength="200"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: tr("lv.formAdd"), body: form, size: "lg" });
+            const calc = () => {
+                const a = form.querySelector("#lstart").value;
+                const b = form.querySelector("#lend").value;
+                if (a && b && b >= a) {
+                    const days = Math.round((new Date(b) - new Date(a)) / 86400000) + 1;
+                    form.querySelector("#ldays").value = days;
+                }
+            };
+            form.querySelector("#lstart").onchange = calc;
+            form.querySelector("#lend").onchange = calc;
+
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    employee_id: num(form.querySelector("#lemp").value),
+                    type: form.querySelector("#ltype").value,
+                    start_date: form.querySelector("#lstart").value,
+                    end_date: form.querySelector("#lend").value,
+                    days: num(form.querySelector("#ldays").value, 1),
+                    reason: form.querySelector("#lreason").value.trim() || null,
+                    status: "pending"
+                };
+                if (!payload.start_date || !payload.end_date) return;
+                if (payload.end_date < payload.start_date) return toast(tr("err.required"), "warn");
+                if (payload.days <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.from("leave_requests").insert(payload).select("id"));
+                    toast(tr("lv.saved"), "ok");
+                    m.close();
+                    await load();
+                    renderSummary();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("lv.deleteConfirm")))) return;
+            try {
+                must(await db.from("leave_requests").delete().eq("id", id));
+                toast(tr("lv.deleted"), "ok");
+                await load();
+                renderSummary();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "leaves", title: "lv.title" });
+            if (!s) return;
+            if (!(await requirePermission("hrm", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

@@ -145,6 +145,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "sells", title: "sell.view" });
             if (!s) return;
+            if (!(await requirePermission("sales", "view"))) return;
             state.id = num(new URLSearchParams(location.search).get("id"));
             if (!state.id) {
                 Shell.set('<div class="card"><div class="card-body">' + esc(tr("common.noData")) + "</div></div>");

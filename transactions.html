@@ -246,6 +246,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "transactions", title: "tx.title" });
             if (!s) return;
+            if (!(await requirePermission("accounts", "view"))) return;
             try {
                 await load();
                 renderShell();

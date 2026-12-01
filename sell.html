@@ -331,6 +331,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "sell", title: "sell.new" });
             if (!s) return;
+            if (!(await requirePermission("sales", "view"))) return;
             try {
                 await Settings.load();
                 await load();

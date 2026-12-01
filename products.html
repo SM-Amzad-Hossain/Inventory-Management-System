@@ -59,7 +59,7 @@
                 '<div class="grid side-r">' +
 
                 /* -- form -- */
-                '<div class="card" id="formCard"><div class="card-head"><h2 id="formTitle">' +
+                '<div class="card" id="formCard" data-perm="products:create"><div class="card-head"><h2 id="formTitle">' +
                 esc(tr("products.formAdd")) + '</h2></div><div class="card-body">' +
                 '<form id="productForm" class="form-grid" style="grid-template-columns:1fr 1fr">' +
                 '<div class="field"><label for="sku">' + esc(tr("common.sku")) + "</label>" +
@@ -308,6 +308,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "products", title: "products.title" });
             if (!s) return;
+            if (!(await requirePermission("products", "view"))) return;
             try {
                 await Promise.all([loadCategories(), loadProducts()]);
                 renderShell();

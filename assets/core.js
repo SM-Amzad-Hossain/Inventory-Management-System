@@ -193,6 +193,14 @@ const SQL_FILES = {
     "expense_categories", "expenses", "loans", "loan_payments",
     "v_account_balance", "v_loan_balance",
     "post_account_tx"
+  ],
+  "05-hrm.sql": [
+    "departments", "designations", "employees", "attendance", "leave_requests",
+    "salaries", "payroll_runs", "salary_advances", "performance_notes",
+    "employee_documents", "role_permissions", "activity_log",
+    "v_employee_status", "v_attendance_today", "v_payroll_month",
+    "set_attendance", "set_attendance_bulk", "run_payroll", "pay_salary",
+    "pay_advance", "decide_leave", "my_role", "can", "log_activity", "backup_json"
   ]
 };
 
@@ -324,6 +332,99 @@ async function logout() {
   location.replace("index.html");
 }
 
+/* ----------------------------------------------------------- permissions
+   Rows in role_permissions hold { "<module>": { "view": true, ... } }.
+   admin may do everything, viewer may only look. The database enforces the
+   same rule through public.can(module, action); this copy is here so the UI
+   can hide what the user cannot use.                                      */
+const PERM_MODULES = [
+  "dashboard", "products", "sales", "purchases", "parties", "accounts",
+  "reports", "hrm", "payroll", "users", "backup", "settings"
+];
+const PERM_ACTIONS = ["view", "create", "edit", "delete"];
+
+const Perm = {
+  role: null,
+  perms: {},
+  loaded: false,
+
+  async load(force = false) {
+    if (this.loaded && !force) return this;
+    this.role = await this.fetchRole();
+    if (this.role === "admin") {
+      this.perms = {};
+      this.loaded = true;
+      return this;
+    }
+    try {
+      const { data } = await db.from("role_permissions").select("perms").eq("role", this.role).maybeSingle();
+      this.perms = (data && data.perms) || {};
+    } catch (e) {
+      this.perms = {};
+    }
+    this.loaded = true;
+    return this;
+  },
+
+  /** The role from the database; admin when the Phase-3 tables are absent. */
+  async fetchRole() {
+    try {
+      const { data, error } = await db.rpc("my_role");
+      if (!error && data) return data;
+    } catch (e) {
+      /* 05-hrm.sql not run yet */
+    }
+    try {
+      const session = await getSession();
+      const id = session && session.user && session.user.id;
+      if (id) {
+        const { data } = await db.from("profiles").select("role").eq("id", id).maybeSingle();
+        if (data && data.role) return data.role;
+      }
+    } catch (e) {
+      /* profiles optional */
+    }
+    return "admin";
+  },
+
+  /** can("products", "edit") */
+  can(module, action = "view") {
+    if (!this.loaded) return true; // never block while loading
+    if (this.role === "admin") return true;
+    if (this.role === "viewer") return action === "view";
+    const m = this.perms && this.perms[module];
+    return !!(m && m[action]);
+  },
+
+  /** Hide every [data-perm="module:action"] the user may not use. */
+  apply(root) {
+    const scope = root || document;
+    scope.querySelectorAll("[data-perm]").forEach((el) => {
+      const [mod, act] = String(el.getAttribute("data-perm")).split(":");
+      if (!this.can(mod, act || "view")) el.remove();
+    });
+  },
+
+  label(role) {
+    return tr("role." + (role || "viewer"));
+  }
+};
+
+/** Boot-time guard: send the user away when they may not open this page. */
+async function requirePermission(module, action = "view") {
+  await Perm.load();
+  if (Perm.can(module, action)) return true;
+  const view = (Shell && Shell.view) ? Shell.view() : $("view");
+  if (view) {
+    view.innerHTML =
+      '<div class="card"><div class="card-body">' +
+      '<div class="badge bad">' + esc(tr("err.noPermission")) + "</div>" +
+      '<p class="note mt-1">' + esc(tr("usr.yourRole")) + ": <strong>" + esc(Perm.label(Perm.role)) + "</strong></p>" +
+      '<a class="btn mt-1" href="dashboard.html">' + esc(tr("nav.dashboard")) + "</a></div></div>";
+  }
+  return false;
+}
+
 /* --------------------------------------------------------- formatting bits */
 function optionList(items, selected, { emptyLabel } = {}) {
   let html = emptyLabel ? '<option value="">' + esc(emptyLabel) + "</option>" : "";
@@ -400,5 +501,14 @@ const SVG = {
   print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4v-6h16v6h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>',
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg>',
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 2v4M16 2v4M3 10h18M8.5 15.5l2 2 4-4"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.2 7.8 8 9 4.8-1.2 8-4.6 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M16 13h2"/></svg>'
 };
+
+/* the toast icons double as state icons in cards and buttons */
+Object.keys(ICON).forEach((k) => {
+  if (!SVG[k]) SVG[k] = ICON[k];
+});

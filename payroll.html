@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payroll - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            month: firstOfMonthISO().slice(0, 7),
+            rows: [],
+            employees: {},
+            accounts: [],
+            runs: [],
+            picked: {},
+            accountId: ""
+        };
+
+        const monthISO = () => state.month + "-01";
+
+        async function load() {
+            const [sal, emps, accs, runs] = await Promise.all([
+                db.from("salaries")
+                    .select("id,employee_id,month,basic,allowance,deduction,net,paid,status")
+                    .eq("month", monthISO())
+                    .order("employee_id"),
+                db.from("employees").select("id,name,code,salary,pay_type,is_active").order("name"),
+                db.from("accounts").select("id,name").eq("is_active", true).order("name"),
+                db.from("payroll_runs").select("id,month,amount,count,account_id,created_at").order("created_at", { ascending: false }).limit(12)
+            ]);
+            state.rows = must(sal) || [];
+            const list = must(emps) || [];
+            state.employees = {};
+            list.forEach((e) => (state.employees[e.id] = e));
+            state.accounts = must(accs) || [];
+            state.runs = must(runs) || [];
+            state.picked = {};
+            state.rows.forEach((r) => (state.picked[r.employee_id] = num(r.net) > num(r.paid)));
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("pay.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("pay.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<input id="month" type="month" value="' + esc(state.month) + '" style="width:auto">' +
+                '<button class="btn" id="buildBtn" data-perm="payroll:create">' + esc(tr("pay.build")) + "</button>" +
+                '<button class="btn btn-primary" id="payBtn" data-perm="payroll:create">' + (SVG.wallet || "") + esc(tr("pay.pay")) + "</button></div>" +
+
+                '<div class="grid cols-4 mb-2" id="summary"></div>' +
+
+                '<div class="card"><div class="toolbar">' +
+                '<label class="field" style="flex-direction:row;align-items:center;gap:8px;margin:0">' +
+                '<input type="checkbox" id="allBox" style="width:auto"><span>' + esc(tr("pay.selectAll")) + "</span></label>" +
+                '<div class="spacer"></div>' +
+                '<label for="pacc" class="note">' + esc(tr("pay.account")) + "</label>" +
+                '<select id="pacc" style="width:auto"><option value="">—</option>' +
+                state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+                "</select></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                '<th class="actions"></th>' +
+                "<th>" + esc(tr("common.employee")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.basic")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.deduction")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.net")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.paid")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.due")) + "</th>" +
+                "<th>" + esc(tr("pay.status")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div>" +
+                '<p class="note" id="emptyNote" style="padding:10px 14px;display:none">' + esc(tr("pay.noRows")) + "</p></div>" +
+
+                '<div class="card mt-2"><div class="card-head"><h2>' + esc(tr("pay.runs")) + "</h2></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.month")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.employees")) + "</th>" +
+                '<th class="num">' + esc(tr("pay.totalPaid")) + "</th>" +
+                "<th>" + esc(tr("bak.when")) + "</th></tr></thead><tbody id=\"runs\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("month").onchange = async (e) => {
+                state.month = e.target.value || firstOfMonthISO().slice(0, 7);
+                await refresh();
+            };
+            $("buildBtn").onclick = build;
+            $("payBtn").onclick = pay;
+            $("allBox").onchange = (e) => {
+                state.rows.forEach((r) => {
+                    if (num(r.net) > num(r.paid)) state.picked[r.employee_id] = e.target.checked;
+                });
+                renderRows();
+                renderSummary();
+            };
+            $("pacc").onchange = (e) => (state.accountId = e.target.value);
+            Perm.apply($("view"));
+            renderSummary();
+            renderRows();
+            renderRuns();
+        }
+
+        async function refresh() {
+            try {
+                await load();
+                renderSummary();
+                renderRows();
+                renderRuns();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        function selected() {
+            return state.rows.filter((r) => state.picked[r.employee_id] && num(r.net) > num(r.paid));
+        }
+
+        function renderSummary() {
+            const host = $("summary");
+            if (!host) return;
+            const net = state.rows.reduce((a, r) => a + num(r.net), 0);
+            const paid = state.rows.reduce((a, r) => a + num(r.paid), 0);
+            const due = net - paid;
+            const count = state.rows.length;
+            host.innerHTML =
+                '<div class="stat info"><div class="stat-icon">' + SVG.users + "</div><div><div class=\"label\">" +
+                esc(tr("pay.employees")) + '</div><div class="value">' + count + "</div></div></div>" +
+                '<div class="stat"><div class="stat-icon">' + SVG.wallet + "</div><div><div class=\"label\">" +
+                esc(tr("pay.net")) + '</div><div class="value">' + esc(Cur.money(net)) + "</div></div></div>" +
+                '<div class="stat ok"><div class="stat-icon">' + SVG.ok + "</div><div><div class=\"label\">" +
+                esc(tr("pay.totalPaid")) + '</div><div class="value">' + esc(Cur.money(paid)) + "</div></div></div>" +
+                '<div class="stat ' + (due > 0.009 ? "bad" : "ok") + '"><div class="stat-icon">' + SVG.wallet +
+                "</div><div><div class=\"label\">" + esc(tr("pay.due")) + '</div><div class="value">' + esc(Cur.money(due)) + "</div></div></div>";
+        }
+
+        function renderRows() {
+            const tb = $("rows");
+            if (!tb) return;
+            const note = $("emptyNote");
+            if (note) note.style.display = state.rows.length ? "none" : "";
+            if (!state.rows.length) {
+                tb.innerHTML = "";
+                return;
+            }
+            tb.innerHTML = state.rows
+                .map((r) => {
+                    const e = state.employees[r.employee_id] || {};
+                    const left = num(r.net) - num(r.paid);
+                    const canPick = left > 0.009;
+                    return "<tr>" +
+                        '<td class="actions">' + (canPick
+                            ? '<input type="checkbox" data-pick="' + esc(r.employee_id) + '" style="width:auto"' + (state.picked[r.employee_id] ? " checked" : "") + ">"
+                            : "") + "</td>" +
+                        "<td>" + esc(e.name || "—") + (e.code ? ' <span class="note">' + esc(e.code) + "</span>" : "") +
+                        (e.pay_type === "daily" ? ' <span class="badge info">' + esc(tr("emp.daily")) + "</span>" : "") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(r.basic)) + "</td>" +
+                        '<td class="num">' + (num(r.deduction) > 0 ? '<span class="text-bad">−' + esc(Cur.format(r.deduction)) + "</span>" : "—") + "</td>" +
+                        '<td class="num"><strong>' + esc(Cur.format(r.net)) + "</strong></td>" +
+                        '<td class="num">' + esc(Cur.format(r.paid)) + "</td>" +
+                        '<td class="num">' + (left > 0.009 ? '<span class="text-bad">' + esc(Cur.format(left)) + "</span>" : "—") + "</td>" +
+                        "<td>" + pill(r.status) + "</td></tr>";
+                })
+                .join("");
+            tb.querySelectorAll("[data-pick]").forEach((box) => {
+                box.onchange = () => {
+                    state.picked[num(box.getAttribute("data-pick"))] = box.checked;
+                    renderSummary();
+                };
+            });
+        }
+
+        function pill(s) {
+            if (s === "paid") return '<span class="badge ok">' + esc(tr("pay.paid")) + "</span>";
+            if (s === "partial") return '<span class="badge warn">' + esc(tr("pay.partial")) + "</span>";
+            return '<span class="badge bad">' + esc(tr("pay.unpaid")) + "</span>";
+        }
+
+        function renderRuns() {
+            const tb = $("runs");
+            if (!tb) return;
+            if (!state.runs.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="4">' + esc(tr("common.noData")) + "</td></tr>";
+                return;
+            }
+            const accName = (id) => (state.accounts.find((a) => String(a.id) === String(id)) || {}).name || "—";
+            tb.innerHTML = state.runs
+                .map((r) => "<tr><td>" + esc(String(r.month).slice(0, 7)) + "</td>" +
+                    '<td class="num">' + esc(String(r.count)) + "</td>" +
+                    '<td class="num">' + esc(Cur.format(r.amount)) + " <span class=\"note\">" + esc(accName(r.account_id)) + "</span></td>" +
+                    '<td class="text-muted">' + esc(fmtDate(String(r.created_at).slice(0, 10), true)) + "</td></tr>")
+                .join("");
+        }
+
+        async function build() {
+            const btn = $("buildBtn");
+            if (btn) btn.disabled = true;
+            try {
+                const res = must(await db.rpc("run_payroll", {
+                    p_month: monthISO(),
+                    p_account_id: state.accountId || null,
+                    p_employee_ids: null
+                }));
+                toast(tr("pay.built", { n: res.employees }), "ok");
+                await refresh();
+            } catch (err) {
+                toast(tr("pay.loadFailed") + ": " + errorMessage(err), "bad", 6000);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function pay() {
+            const ids = selected().map((r) => r.employee_id);
+            const total = selected().reduce((a, r) => a + (num(r.net) - num(r.paid)), 0);
+            if (!ids.length) return toast(tr("pay.nothingToPay"), "warn");
+            const acc = state.accountId || ($("pacc") && $("pacc").value) || "";
+            if (!acc) return toast(tr("pay.noAccount"), "warn");
+            if (!(await confirmDialog(tr("pay.payConfirm", { n: ids.length, amount: Cur.money(total) }), { danger: false }))) return;
+            const btn = $("payBtn");
+            if (btn) btn.disabled = true;
+            try {
+                must(await db.rpc("pay_salary", {
+                    p_month: monthISO(),
+                    p_account_id: num(acc),
+                    p_employee_ids: ids
+                }));
+                toast(tr("pay.paid") + " — " + Cur.money(total), "ok");
+                await refresh();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "payroll", title: "pay.title" });
+            if (!s) return;
+            if (!(await requirePermission("payroll", "view"))) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>
