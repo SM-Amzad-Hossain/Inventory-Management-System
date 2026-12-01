@@ -203,14 +203,24 @@
                     const which = [missing.length, missingColumns.length, missingFns.length].filter(Boolean).length;
                     if (which > 1) badgeText = tr("set.dbMixedMissing");
                     else if (missingColumns.length) badgeText = tr("set.dbColumnsMissing");
-                    else if (missingFns.length) badgeText = tr("set.dbFunctionsMissing");
+                    else if (missingFns.length) {
+                        const files = [...new Set(missingFns.map((f) => sqlFileFor(f)).filter(Boolean))];
+                        badgeText = files.length
+                            ? tr("err.missingFunctionFile", { file: files.join(", ") })
+                            : tr("set.dbFunctionsMissing");
+                    }
                     else badgeText = tr("set.dbMissing");
                 }
                 const kind = (name) => (name.startsWith("v_") ? "view" : "table");
+                // name the file that creates the object, so the fix is unambiguous
+                const fileTag = (name) => {
+                    const f = sqlFileFor(name);
+                    return f ? ' <span class="text-muted">→ ' + esc(f) + "</span>" : "";
+                };
                 const list = []
-                    .concat(missing.map((t) => kind(t) + ": <code>" + esc(t) + "</code>"))
-                    .concat(missingColumns.map((c) => "column: <code>" + esc(c) + "</code>"))
-                    .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>"));
+                    .concat(missing.map((t) => kind(t) + ": <code>" + esc(t) + "</code>" + fileTag(t)))
+                    .concat(missingColumns.map((c) => "column: <code>" + esc(c) + "</code>" + fileTag("01-schema.sql")))
+                    .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>" + fileTag(f)));
                 host.innerHTML =
                     '<div class="badge ' + (ok ? "ok" : "bad") + '">' + esc(badgeText) + "</div>" +
                     (list.length

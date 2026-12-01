@@ -115,8 +115,15 @@ created by any older version of this project ends up identical to a fresh one. I
 regenerated whenever the schema changes, and it is checked statement by statement
 against both a fresh database and an old one.
 
-**"A database function is missing"** — run `sql/03-functions.sql` (invoice / purchase
-saving lives there), or `sql/04-accounts.sql` if the missing one is `post_account_tx`.
+**"A database function is missing"** — the message now names the file, e.g.
+*"Run sql/04-accounts.sql"* for `post_account_tx`. Invoice / purchase saving lives in
+`sql/03-functions.sql`; the account posting functions (`post_account_tx`, the triggers)
+and everything with `account_id` live in `sql/04-accounts.sql`. The Settings page lists
+each missing object with its file next to it.
+
+`sql/03-functions.sql` runs on a database that has never seen `sql/04-accounts.sql`:
+`save_sale` / `save_purchase` only write `account_id` when that column exists. The order
+above is still the right one, because the account pages need `04`.
 
 **Stock does not change after a sale** — the trigger is missing. Run
 `sql/02-stock-trigger.sql`. If the upgrade had to add `stock_movements.qty` to an old

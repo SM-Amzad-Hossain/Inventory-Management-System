@@ -76,21 +76,44 @@ begin
     v_subtotal := v_subtotal + coalesce((v_item->>'total')::numeric, 0);
   end loop;
 
-  insert into public.sales (
-    invoice_no, customer_id, customer_name, date, subtotal, discount, vat,
-    total, paid, due, payment_method, note, created_by, account_id
-  ) values (
-    v_invoice,
-    nullif(p_sale->>'customer_id', '')::bigint,
-    nullif(p_sale->>'customer_name', ''),
-    coalesce(nullif(p_sale->>'date', '')::date, current_date),
-    v_subtotal, v_discount, v_vat,
-    v_total, v_paid, greatest(v_total - v_paid, 0),
-    coalesce(nullif(p_sale->>'payment_method', ''), 'cash'),
-    nullif(p_sale->>'note', ''),
-    auth.uid(),
-    nullif(p_sale->>'account_id', '')::bigint
-  ) returning id into v_id;
+  -- account_id only exists after sql/04-accounts.sql, so it is added on the fly
+  -- when present. That way this file runs on a 01+02+03 database too.
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'sales'
+                and column_name = 'account_id') then
+    execute format($q$
+      insert into public.sales (
+        invoice_no, customer_id, customer_name, date, subtotal, discount, vat,
+        total, paid, due, payment_method, note, created_by, account_id
+      ) values ($1, nullif($2, '')::bigint, $3, $4::date, $5, $6, $7, $8, $9, $10,
+                $11, $12, $13::uuid, nullif($14, '')::bigint)
+      returning id$q$, '')
+    using v_invoice,
+          p_sale->>'customer_id', nullif(p_sale->>'customer_name', ''),
+          coalesce(nullif(p_sale->>'date', '')::date, current_date),
+          v_subtotal, v_discount, v_vat, v_total, v_paid,
+          greatest(v_total - v_paid, 0),
+          coalesce(nullif(p_sale->>'payment_method', ''), 'cash'),
+          nullif(p_sale->>'note', ''),
+          auth.uid()::text,
+          p_sale->>'account_id'
+    into v_id;
+  else
+    insert into public.sales (
+      invoice_no, customer_id, customer_name, date, subtotal, discount, vat,
+      total, paid, due, payment_method, note, created_by
+    ) values (
+      v_invoice,
+      nullif(p_sale->>'customer_id', '')::bigint,
+      nullif(p_sale->>'customer_name', ''),
+      coalesce(nullif(p_sale->>'date', '')::date, current_date),
+      v_subtotal, v_discount, v_vat,
+      v_total, v_paid, greatest(v_total - v_paid, 0),
+      coalesce(nullif(p_sale->>'payment_method', ''), 'cash'),
+      nullif(p_sale->>'note', ''),
+      auth.uid()
+    ) returning id into v_id;
+  end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
     insert into public.sale_items (sale_id, product_id, sku, name, qty, price, total)
@@ -167,15 +190,35 @@ begin
     v_bill := public.next_doc_no('purchase', 'PUR');
   end if;
 
-  insert into public.purchases (bill_no, supplier_id, date, subtotal, discount, total, paid, note, created_by, account_id)
-  values (
-    v_bill,
-    nullif(p_purchase->>'supplier_id', '')::bigint,
-    coalesce(nullif(p_purchase->>'date', '')::date, current_date),
-    v_subtotal, v_discount, v_total, v_paid,
-    nullif(p_purchase->>'note', ''), auth.uid(),
-    nullif(p_purchase->>'account_id', '')::bigint
-  ) returning id into v_id;
+  -- same guard as save_sale: the account only exists after 04-accounts.sql
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'purchases'
+                and column_name = 'account_id') then
+    execute $q$
+      insert into public.purchases
+        (bill_no, supplier_id, date, subtotal, discount, total, paid, note, created_by, account_id)
+      values ($1, nullif($2, '')::bigint, $3::date, $4, $5, $6, $7, $8,
+              $9::uuid, nullif($10, '')::bigint)
+      returning id$q$
+    using v_bill,
+          p_purchase->>'supplier_id',
+          coalesce(nullif(p_purchase->>'date', '')::date, current_date),
+          v_subtotal, v_discount, v_total, v_paid,
+          nullif(p_purchase->>'note', ''),
+          auth.uid()::text,
+          p_purchase->>'account_id'
+    into v_id;
+  else
+    insert into public.purchases
+      (bill_no, supplier_id, date, subtotal, discount, total, paid, note, created_by)
+    values (
+      v_bill,
+      nullif(p_purchase->>'supplier_id', '')::bigint,
+      coalesce(nullif(p_purchase->>'date', '')::date, current_date),
+      v_subtotal, v_discount, v_total, v_paid,
+      nullif(p_purchase->>'note', ''), auth.uid()
+    ) returning id into v_id;
+  end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
     v_cost := coalesce((v_item->>'cost')::numeric, 0);

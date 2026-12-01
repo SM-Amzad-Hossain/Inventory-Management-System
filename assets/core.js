@@ -175,6 +175,46 @@ function confirmDialog(message, { danger = true, okText } = {}) {
   });
 }
 
+/* ------------------------------------------------------------------- sql
+   Which file puts which table / view / function into the database. A missing
+   object names the file to run, so the message never sends you to the wrong
+   one (post_account_tx lives in 04, not 03).                                */
+const SQL_FILES = {
+  "01-schema.sql": [
+    "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
+    "sales", "sale_items", "customer_payments", "supplier_payments", "stock_movements",
+    "app_settings", "doc_counters", "profiles",
+    "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
+  ],
+  "02-stock-trigger.sql": ["recalc_all_stock", "fix_legacy_movements"],
+  "03-functions.sql": ["save_sale", "save_purchase", "delete_sale", "delete_purchase", "next_doc_no"],
+  "04-accounts.sql": [
+    "accounts", "account_transactions", "account_transfers",
+    "expense_categories", "expenses", "loans", "loan_payments",
+    "v_account_balance", "v_loan_balance",
+    "post_account_tx"
+  ]
+};
+
+/** "sql/04-accounts.sql" for a known name, "" when it is not in the map. */
+function sqlFileFor(name) {
+  const key = String(name || "").trim().toLowerCase();
+  for (const [file, names] of Object.entries(SQL_FILES)) {
+    if (names.some((n) => n.toLowerCase() === key)) return "sql/" + file;
+  }
+  return "";
+}
+
+/** The first object name mentioned by a Postgres "not found" error, or "". */
+function objectFromError(raw) {
+  const text = String(raw || "");
+  let m = text.match(/Could not find the (?:function|table|'[^']+' column)[^.\n]*?public\.(\w+)/i);
+  if (!m) m = text.match(/function\s+(?:public\.)?([\w"]+)/i);
+  if (!m) m = text.match(/relation\s+"?(?:public\.)?([\w"]+)"?\s+does not exist/i);
+  if (!m) m = text.match(/Could not find the table 'public\.([\w]+)'/i);
+  return m ? m[1].replace(/"/g, "") : "";
+}
+
 /* ---------------------------------------------------------------- errors */
 function errorMessage(err) {
   if (!err) return tr("err.generic");
@@ -185,7 +225,8 @@ function errorMessage(err) {
     return tr("err.missingColumn") + "\n(" + raw + ")";
   }
   if (code === "42P01" || /relation\s+"?[\w.]+"?\s+does not exist/i.test(raw) || /Could not find the table/i.test(raw)) {
-    return tr("err.missingTable") + "\n(" + raw + ")";
+    const file = sqlFileFor(objectFromError(raw));
+    return file ? tr("err.missingTableFile", { file }) + "\n(" + raw + ")" : tr("err.missingTable") + "\n(" + raw + ")";
   }
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
     return tr("err.rls") + "\n(" + raw + ")";
@@ -194,7 +235,8 @@ function errorMessage(err) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return tr("err.network");
   if (/Failed to fetch|NetworkError/i.test(raw)) return tr("err.network");
   if (/function .* does not exist|Could not find the function/i.test(raw)) {
-    return tr("err.missingFunction") + "\n(" + raw + ")";
+    const file = sqlFileFor(objectFromError(raw));
+    return file ? tr("err.missingFunctionFile", { file }) + "\n(" + raw + ")" : tr("err.missingFunction") + "\n(" + raw + ")";
   }
   if (/schema cache/i.test(raw)) {
     return tr("err.missingColumn") + "\n(" + raw + ")";
