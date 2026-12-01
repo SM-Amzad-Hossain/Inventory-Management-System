@@ -201,6 +201,11 @@ const SQL_FILES = {
     "v_employee_status", "v_attendance_today", "v_payroll_month",
     "set_attendance", "set_attendance_bulk", "run_payroll", "pay_salary",
     "pay_advance", "decide_leave", "my_role", "can", "log_activity", "backup_json"
+  ],
+  "06-shop.sql": [
+    "shop_settings", "shop_orders", "shop_order_items", "shop_messages", "shop_wishlist",
+    "v_shop_products", "v_shop_categories", "v_shop_stats",
+    "place_order", "track_order", "send_message", "toggle_wishlist", "confirm_order"
   ]
 };
 
@@ -425,6 +430,32 @@ async function requirePermission(module, action = "view") {
   return false;
 }
 
+/* ------------------------------------------------------- shop order status
+   Shared by the storefront (assets/shop.js) and by shop-orders.html, so the
+   admin page does not have to load the storefront script just for a label. */
+const ShopStatus = {
+  key(status) {
+    const map = {
+      new: "shop.statusNew",
+      confirmed: "shop.statusConfirmed",
+      packed: "shop.statusPacked",
+      delivered: "shop.statusDelivered",
+      cancelled: "shop.statusCancelled"
+    };
+    return map[status] || "shop.statusNew";
+  },
+  cls(status) {
+    if (status === "delivered") return "ok";
+    if (status === "cancelled") return "bad";
+    if (status === "new") return "warn";
+    return "info";
+  },
+  pay(method) {
+    const map = { cod: "shop.cod", bkash: "shop.bkash", nagad: "shop.nagad", bank: "shop.bank" };
+    return map[method] || "shop.cod";
+  }
+};
+
 /* --------------------------------------------------------- formatting bits */
 function optionList(items, selected, { emptyLabel } = {}) {
   let html = emptyLabel ? '<option value="">' + esc(emptyLabel) + "</option>" : "";
@@ -505,7 +536,15 @@ const SVG = {
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.2 7.8 8 9 4.8-1.2 8-4.6 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
-  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M16 13h2"/></svg>'
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M16 13h2"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.1 5.1 0 0 0-7.2 0L12 7.2l-1.6-1.6a5.1 5.1 0 0 0-7.2 7.2l1.6 1.6L12 21.6l7.2-7.2 1.6-1.6a5.1 5.1 0 0 0 0-7.2Z"/></svg>',
+  store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-1.4-5.2A1.5 1.5 0 0 0 18.2 3H5.8a1.5 1.5 0 0 0-1.4 1.1L3 9Z"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/></svg>',
+  truck2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V6h12v10M14 9h4l4 4v3h-8"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3h3l1.5 4-2 1.4a12 12 0 0 0 5.5 5.5l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.6 5.2 2 2 0 0 1 6.6 3Z"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.3 7-12a7 7 0 1 0-14 0c0 5.7 7 12 7 12Z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg>',
+  arrowLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m0 0 6 6m-6-6 6-6"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>'
 };
 
 /* the toast icons double as state icons in cards and buttons */

@@ -37,7 +37,7 @@
             state.products = must(
                 await db
                     .from("products")
-                    .select("id,sku,name,unit,price,cost,quantity,reorder_level,category_id,is_active,categories(name)")
+                    .select("id,sku,name,unit,price,cost,quantity,reorder_level,category_id,is_active,image_url,description,brand,featured,categories(name)")
                     .order("name")
             ) || [];
         }
@@ -85,6 +85,19 @@
 
                 '<div class="field"><label for="reorder">' + esc(tr("products.reorder")) + "</label>" +
                 '<input id="reorder" type="number" step="0.01" min="0" value="0"></div>' +
+
+                '<div class="field" style="grid-column:1/-1"><label for="image_url">' + esc(tr("shop.imageUrl")) + "</label>" +
+                '<input id="image_url" maxlength="400" placeholder="https://…"></div>' +
+
+                '<div class="field" style="grid-column:1/-1"><label for="description">' + esc(tr("shop.description")) + "</label>" +
+                '<textarea id="description" maxlength="600" rows="2" placeholder="' + esc(tr("shop.noDescription")) + '"></textarea></div>' +
+
+                '<div class="field"><label for="brand">' + esc(tr("shop.brand")) + "</label>" +
+                '<input id="brand" maxlength="60"></div>' +
+
+                '<label class="field" style="flex-direction:row;align-items:center;gap:8px">' +
+                '<input id="featured" type="checkbox" style="width:auto">' +
+                "<span>" + esc(tr("shop.featured")) + "</span></label>" +
 
                 '<div class="field" style="grid-column:1/-1"><div class="hint hidden" id="editHint">' +
                 esc(tr("products.qtyLocked")) + "</div></div>" +
@@ -202,7 +215,11 @@
                 cost: num($("cost").value),
                 price: num($("price").value),
                 quantity: num($("quantity").value),
-                reorder_level: num($("reorder").value)
+                reorder_level: num($("reorder").value),
+                image_url: $("image_url").value.trim() || null,
+                description: $("description").value.trim() || null,
+                brand: $("brand").value.trim() || null,
+                featured: $("featured").checked
             };
         }
 
@@ -215,6 +232,10 @@
             $("price").value = num(p.price);
             $("quantity").value = num(p.quantity);
             $("reorder").value = num(p.reorder_level);
+            $("image_url").value = p.image_url || "";
+            $("description").value = p.description || "";
+            $("brand").value = p.brand || "";
+            $("featured").checked = !!p.featured;
         }
 
         function editProduct(id) {
@@ -242,6 +263,10 @@
             $("price").value = "0";
             $("quantity").value = "0";
             $("reorder").value = "0";
+            $("image_url").value = "";
+            $("description").value = "";
+            $("brand").value = "";
+            $("featured").checked = false;
             $("quantity").disabled = false;
             $("qtyLabel").textContent = tr("products.openingStock");
             $("formTitle").textContent = tr("products.formAdd");

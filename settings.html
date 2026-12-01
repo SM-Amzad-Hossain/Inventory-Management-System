@@ -27,7 +27,9 @@
             "departments", "designations", "employees", "attendance", "leave_requests",
             "salaries", "payroll_runs", "salary_advances", "performance_notes",
             "employee_documents", "role_permissions", "activity_log",
-            "v_employee_status", "v_attendance_today", "v_payroll_month"
+            "v_employee_status", "v_attendance_today", "v_payroll_month",
+            "shop_settings", "shop_orders", "shop_order_items", "shop_messages", "shop_wishlist",
+            "v_shop_products", "v_shop_categories", "v_shop_stats"
         ];
         // Probing a function means calling it with argument names that match its
         // real signature. A wrong name makes PostgREST answer
@@ -55,12 +57,17 @@
             pay_salary: { p_month: null },
             pay_advance: { p_employee_id: -1, p_amount: 0 },
             decide_leave: { p_id: -1, p_status: "approved" },
-            log_activity: { p_action: "probe" }
+            log_activity: { p_action: "probe" },
+            place_order: { p_order: {}, p_items: [] },
+            track_order: { p_order_no: "PROBE", p_phone: "" },
+            send_message: { p_name: null, p_phone: null, p_email: null, p_subject: null, p_message: null },
+            toggle_wishlist: { p_device: "probe", p_product_id: -1 },
+            confirm_order: { p_order_id: -1, p_account_id: null }
         };
 
         // columns the app selects; a missing one breaks the page that uses it
         const COLUMNS = {
-            products: ["id", "sku", "name", "category_id", "unit", "price", "cost", "quantity", "reorder_level", "is_active"],
+            products: ["id", "sku", "name", "category_id", "unit", "price", "cost", "quantity", "reorder_level", "is_active", "image_url", "description", "brand", "featured"],
             categories: ["id", "name", "note", "created_at"],
             customers: ["id", "name", "phone", "email", "address", "type", "opening_balance", "note"],
             suppliers: ["id", "name", "company", "phone", "email", "address", "opening_balance", "note"],
@@ -91,6 +98,11 @@
             activity_log: ["id", "at", "user_id", "email", "action", "entity", "entity_id", "detail"],
             profiles: ["id", "email", "full_name", "phone", "role", "employee_id", "is_active"],
             loans: ["id", "party_name", "phone", "type", "principal", "interest_percent", "start_date", "due_date", "account_id"],
+            shop_settings: ["id", "shop_name", "tagline", "about", "phone", "whatsapp", "email", "address", "map_url", "logo_url", "banner_url", "banner_title", "banner_text", "currency", "delivery_charge", "min_order", "free_delivery_over", "payment_note", "facebook", "instagram", "youtube", "tiktok", "show_stock", "is_open", "closed_note", "theme"],
+            shop_orders: ["id", "order_no", "customer_id", "name", "phone", "email", "address", "note", "subtotal", "delivery_charge", "total", "payment_method", "payment_ref", "status", "sale_id", "created_at"],
+            shop_order_items: ["id", "order_id", "product_id", "name", "sku", "qty", "price", "total"],
+            shop_messages: ["id", "name", "phone", "email", "subject", "message", "is_read", "created_at"],
+            shop_wishlist: ["id", "device", "product_id", "created_at"],
             loan_payments: ["id", "loan_id", "date", "amount", "account_id", "note"],
             sales: ["id", "invoice_no", "customer_id", "customer_name", "date", "subtotal", "discount", "vat", "total", "paid", "due", "payment_method", "note", "account_id"],
             purchases: ["id", "bill_no", "supplier_id", "date", "subtotal", "discount", "total", "paid", "note", "account_id"]
@@ -141,19 +153,121 @@
             return { missing, missingColumns, missingFns };
         }
 
+        const SHOP_DEFAULTS = {
+            shop_name: "", tagline: "", about: "", phone: "", whatsapp: "", email: "", address: "",
+            map_url: "", logo_url: "", banner_url: "", banner_title: "", banner_text: "",
+            delivery_charge: 0, min_order: 0, free_delivery_over: 0, payment_note: "",
+            facebook: "", instagram: "", youtube: "", tiktok: "",
+            show_stock: false, is_open: true, closed_note: "", theme: "emerald"
+        };
+        let shop = Object.assign({}, SHOP_DEFAULTS);
+
         async function load() {
-            return Object.assign({}, Settings.defaults, await Settings.load(true));
+            const company = Object.assign({}, Settings.defaults, await Settings.load(true));
+            try {
+                const { data, error } = await db.from("shop_settings").select("*").eq("id", 1).maybeSingle();
+                // 06-shop.sql not run yet: the tab still renders, with defaults
+                if (!error && data) shop = Object.assign({}, SHOP_DEFAULTS, data);
+                shop.missing = !!(error && isMissing(error.message));
+            } catch (e) {
+                shop.missing = true;
+            }
+            return company;
+        }
+
+        /** The shop fields, grouped in three cards. */
+        function shopCards() {
+            const field = (id, key, opts) => {
+                const o = opts || {};
+                // the element id carries an s_ prefix so it cannot clash with the
+                // company form, but the database column does not
+                const value = shop[id.replace(/^s_/, "")];
+                const label = esc(tr(key)) + (o.req ? ' <span class="req">*</span>' : "");
+                let input;
+                if (o.type === "textarea") {
+                    input = "<textarea id=\"" + id + "\" rows=\"" + (o.rows || 3) + "\" maxlength=\"600\">" +
+                        esc(value || "") + "</textarea>";
+                } else if (o.type === "check") {
+                    return '<label class="field" style="flex-direction:row;align-items:center;gap:8px">' +
+                        '<input id="' + id + '" type="checkbox" style="width:auto"' + (value ? " checked" : "") + ">" +
+                        "<span>" + esc(tr(key)) + "</span></label>";
+                } else if (o.type === "select") {
+                    input = '<select id="' + id + '">' + o.options.map((v) =>
+                        '<option value="' + esc(v) + '"' + (String(value) === String(v) ? " selected" : "") + ">" +
+                        esc(v) + "</option>").join("") + "</select>";
+                } else {
+                    input = '<input id="' + id + '"' + (o.type ? ' type="' + o.type + '"' : "") +
+                        (o.type === "number" ? ' step="0.01" min="0"' : "") +
+                        ' maxlength="' + (o.max || 400) + '" value="' + esc(value == null ? "" : value) + '">';
+                }
+                return '<div class="field"' + (o.wide ? ' style="grid-column:1/-1"' : "") + "><label for=\"" + id + "\">" +
+                    label + "</label>" + input + "</div>";
+            };
+
+            return (
+                '<div class="grid cols-2 mb-2">' +
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("set.shopTab")) + "</h2></div>" +
+                '<div class="card-body"><div class="form-grid">' +
+                field("s_shop_name", "set.shopName", { req: true, max: 120, wide: true }) +
+                field("s_tagline", "set.tagline", { max: 120, wide: true }) +
+                field("s_about", "set.about", { type: "textarea", wide: true }) +
+                field("s_logo_url", "set.logoUrl") +
+                field("s_banner_url", "set.bannerUrl") +
+                field("s_banner_title", "set.bannerTitle", { max: 120, wide: true }) +
+                field("s_banner_text", "set.bannerText", { max: 200, wide: true }) +
+                field("s_theme", "shop.name", { type: "select", options: ["emerald", "indigo", "rose", "amber", "slate"] }) +
+                field("s_is_open", "set.open", { type: "check", wide: true }) +
+                field("s_closed_note", "set.closedNote", { max: 200, wide: true }) +
+                field("s_show_stock", "set.showStock", { type: "check", wide: true }) +
+                "</div></div></div>" +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("shop.contactTitle")) + "</h2></div>" +
+                '<div class="card-body"><div class="form-grid">' +
+                field("s_phone", "set.phone") +
+                field("s_whatsapp", "set.whatsapp") +
+                field("s_email", "set.email") +
+                field("s_address", "set.address", { max: 200 }) +
+                field("s_map_url", "set.mapUrl", { wide: true }) +
+                field("s_delivery_charge", "set.deliveryCharge", { type: "number" }) +
+                field("s_min_order", "set.minOrder", { type: "number" }) +
+                field("s_free_delivery_over", "set.freeDelivery", { type: "number" }) +
+                field("s_payment_note", "set.paymentNote", { max: 200, wide: true }) +
+                field("s_facebook", "set.facebook", { wide: true }) +
+                field("s_instagram", "set.instagram") +
+                field("s_youtube", "set.youtube") +
+                field("s_tiktok", "set.tiktok") +
+                "</div></div></div></div>"
+            );
         }
 
         function renderShell() {
             const s = Settings.cache || Settings.defaults;
             const email = (Shell.session && Shell.session.user && Shell.session.user.email) || "—";
+            const SHOP_CARDS = shopCards();
 
             Shell.set(
                 '<div class="page-head"><div><h1>' + esc(tr("set.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("set.sub")) + "</div></div></div>" +
 
                 '<div class="grid side">' +
+
+                '<div>' +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("set.shopTab")) + "</h2>" +
+                '<div class="spacer"></div>' +
+                '<a class="btn sm" href="shop.html" target="_blank" rel="noopener">' + (SVG.store || "") + esc(tr("set.shopLink")) + "</a>" +
+                '<a class="btn sm" href="shop-orders.html">' + (SVG.receipt || "") + esc(tr("shopord.nav")) + "</a>" +
+                "</div>" +
+                '<div class="card-body"><p class="note mb-1">' + esc(tr("set.shopHint")) + "</p>" +
+                (shop.missing
+                    ? '<div class="badge bad">' + esc(tr("err.missingTableFile", { file: "sql/06-shop.sql" })) + "</div>"
+                    : "") +
+                "</div></div>" +
+
+                (shop.missing ? "" : SHOP_CARDS) +
+
+                '<div class="btn-row mb-2"><button class="btn btn-primary" id="saveShopBtn" type="button"' +
+                (shop.missing ? " disabled" : "") + ">" + (SVG.store || "") + esc(tr("common.save")) + "</button></div>" +
 
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("set.company")) + "</h2></div>" +
                 '<div class="card-body"><form id="setForm" class="form-grid">' +
@@ -218,6 +332,7 @@
 
             applyLang();
             $("setForm").onsubmit = saveSettings;
+            if ($("saveShopBtn")) $("saveShopBtn").onclick = saveShop;
             $("signOutBtn").onclick = () => logout();
             $("myRole").textContent = Perm.label(Perm.role);
             $("appLang").onchange = (e) => {
@@ -270,7 +385,7 @@
                 trade_name: $("trade_name").value.trim() || null,
                 mobile: $("mobile").value.trim() || null,
                 website: $("website").value.trim() || null,
-                address: $("address").value.trim() || null,
+                address: $("s_address").value.trim() || null,
                 slogan: $("slogan").value.trim() || null,
                 footer: $("footer").value.trim() || null,
                 currency: $("currency").value.trim() || "৳",
@@ -286,6 +401,57 @@
                 setTimeout(() => location.reload(), 500);
             } catch (err) {
                 reportError(err);
+            }
+        }
+
+        async function saveShop() {
+            if (!Perm.can("settings", "edit")) {
+                toast(tr("err.noPermission"), "bad");
+                return;
+            }
+            if (shop.missing) {
+                toast(tr("err.missingTableFile", { file: "sql/06-shop.sql" }), "bad", 7000);
+                return;
+            }
+            const btn = $("saveShopBtn");
+            const patch = {
+                id: 1,
+                shop_name: $("s_shop_name").value.trim() || null,
+                tagline: $("s_tagline").value.trim() || null,
+                about: $("s_about").value.trim() || null,
+                phone: $("s_phone").value.trim() || null,
+                whatsapp: $("s_whatsapp").value.trim() || null,
+                email: $("s_email").value.trim() || null,
+                address: $("s_address").value.trim() || null,
+                map_url: $("s_map_url").value.trim() || null,
+                logo_url: $("s_logo_url").value.trim() || null,
+                banner_url: $("s_banner_url").value.trim() || null,
+                banner_title: $("s_banner_title").value.trim() || null,
+                banner_text: $("s_banner_text").value.trim() || null,
+                theme: $("s_theme").value,
+                is_open: $("s_is_open").checked,
+                closed_note: $("s_closed_note").value.trim() || null,
+                show_stock: $("s_show_stock").checked,
+                delivery_charge: num($("s_delivery_charge").value),
+                min_order: num($("s_min_order").value),
+                free_delivery_over: num($("s_free_delivery_over").value),
+                payment_note: $("s_payment_note").value.trim() || null,
+                facebook: $("s_facebook").value.trim() || null,
+                instagram: $("s_instagram").value.trim() || null,
+                youtube: $("s_youtube").value.trim() || null,
+                tiktok: $("s_tiktok").value.trim() || null,
+                updated_at: new Date().toISOString()
+            };
+            btn.disabled = true;
+            try {
+                const rows = must(await db.from("shop_settings").upsert(patch).select("id"));
+                if (!rows || !rows.length) throw new Error(tr("err.rls"));
+                shop = Object.assign({}, SHOP_DEFAULTS, patch);
+                toast(tr("set.shopSaved"), "ok");
+            } catch (err) {
+                reportError(err);
+            } finally {
+                btn.disabled = false;
             }
         }
 
