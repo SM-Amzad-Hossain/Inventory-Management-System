@@ -196,102 +196,170 @@ create table if not exists public.doc_counters (
 );
 
 -- ---------------------------------------------------------------- upgrade
--- IMPORTANT: `create table if not exists` does nothing when the table already
--- exists. If your database was created before this file, the new columns are
--- missing and the app fails with "column products.cost does not exist".
--- The ALTERs below add them. They are safe to run any number of times.
-alter table public.categories      add column if not exists note           text;
-alter table public.categories      add column if not exists created_at     timestamptz not null default now();
+-- `create table if not exists` does NOTHING when the table already exists.
+-- If your database was created by an older version of this project, a table can
+-- be missing columns that are part of the CREATE statement above - that is how
+-- "column products.cost does not exist" and "column stock_movements.qty does not
+-- exist" reach the app.
+--
+-- The ALTERs below add EVERY column of EVERY table, so this file always ends
+-- with a complete schema. Safe to run any number of times.
 
-alter table public.sale_items      add column if not exists sku            text;
-alter table public.sale_items      add column if not exists name           text;
-alter table public.sale_items      add column if not exists qty            numeric(14,2) not null default 0;
-alter table public.sale_items      add column if not exists price          numeric(14,2) not null default 0;
-alter table public.sale_items      add column if not exists total          numeric(14,2) not null default 0;
+-- categories
+alter table public.categories add column if not exists name       text NOT NULL DEFAULT '';
+alter table public.categories alter column name drop default;
+alter table public.categories add column if not exists note       text;
+alter table public.categories add column if not exists created_at timestamptz NOT NULL DEFAULT now();
 
-alter table public.purchase_items  add column if not exists qty            numeric(14,2) not null default 0;
-alter table public.purchase_items  add column if not exists cost           numeric(14,2) not null default 0;
-alter table public.purchase_items  add column if not exists total          numeric(14,2) not null default 0;
+-- products
+alter table public.products add column if not exists sku           text;
+alter table public.products add column if not exists name          text NOT NULL DEFAULT '';
+alter table public.products alter column name drop default;
+alter table public.products add column if not exists category_id   bigint REFERENCES public.categories (id) ON DELETE SET NULL;
+alter table public.products add column if not exists unit          text NOT NULL DEFAULT 'pcs';
+alter table public.products add column if not exists price         numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.products add column if not exists cost          numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.products add column if not exists quantity      numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.products add column if not exists reorder_level numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.products add column if not exists is_active     boolean NOT NULL DEFAULT TRUE;
+alter table public.products add column if not exists created_at    timestamptz NOT NULL DEFAULT now();
+alter table public.products add column if not exists updated_at    timestamptz NOT NULL DEFAULT now();
 
-alter table public.customer_payments add column if not exists method      text not null default 'cash';
+-- customers
+alter table public.customers add column if not exists name            text NOT NULL DEFAULT '';
+alter table public.customers alter column name drop default;
+alter table public.customers add column if not exists phone           text;
+alter table public.customers add column if not exists email           text;
+alter table public.customers add column if not exists address         text;
+alter table public.customers add column if not exists type            text NOT NULL DEFAULT 'credit' CHECK (type IN ('credit', 'paid'));
+alter table public.customers add column if not exists opening_balance numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.customers add column if not exists note            text;
+alter table public.customers add column if not exists created_at      timestamptz NOT NULL DEFAULT now();
+alter table public.customers add column if not exists updated_at      timestamptz NOT NULL DEFAULT now();
+
+-- suppliers
+alter table public.suppliers add column if not exists name            text NOT NULL DEFAULT '';
+alter table public.suppliers alter column name drop default;
+alter table public.suppliers add column if not exists company         text;
+alter table public.suppliers add column if not exists phone           text;
+alter table public.suppliers add column if not exists email           text;
+alter table public.suppliers add column if not exists address         text;
+alter table public.suppliers add column if not exists opening_balance numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.suppliers add column if not exists note            text;
+alter table public.suppliers add column if not exists created_at      timestamptz NOT NULL DEFAULT now();
+alter table public.suppliers add column if not exists updated_at      timestamptz NOT NULL DEFAULT now();
+
+-- purchases
+alter table public.purchases add column if not exists bill_no     text;
+alter table public.purchases add column if not exists supplier_id bigint REFERENCES public.suppliers (id) ON DELETE RESTRICT;
+alter table public.purchases add column if not exists date        date NOT NULL DEFAULT CURRENT_DATE;
+alter table public.purchases add column if not exists subtotal    numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchases add column if not exists discount    numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchases add column if not exists total       numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchases add column if not exists paid        numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchases add column if not exists note        text;
+alter table public.purchases add column if not exists created_by  uuid REFERENCES auth.users (id) ON DELETE SET NULL;
+alter table public.purchases add column if not exists created_at  timestamptz NOT NULL DEFAULT now();
+
+-- purchase_items
+alter table public.purchase_items add column if not exists purchase_id bigint NOT NULL REFERENCES public.purchases (id) ON DELETE CASCADE DEFAULT 0;
+alter table public.purchase_items alter column purchase_id drop default;
+alter table public.purchase_items add column if not exists product_id  bigint NOT NULL REFERENCES public.products (id) ON DELETE RESTRICT DEFAULT 0;
+alter table public.purchase_items alter column product_id drop default;
+alter table public.purchase_items add column if not exists qty         numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchase_items add column if not exists cost        numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.purchase_items add column if not exists total       numeric(14, 2) NOT NULL DEFAULT 0;
+
+-- sales
+alter table public.sales add column if not exists invoice_no     text NOT NULL DEFAULT '';
+alter table public.sales alter column invoice_no drop default;
+alter table public.sales add column if not exists customer_id    bigint REFERENCES public.customers (id) ON DELETE SET NULL;
+alter table public.sales add column if not exists customer_name  text;
+alter table public.sales add column if not exists date           date NOT NULL DEFAULT CURRENT_DATE;
+alter table public.sales add column if not exists subtotal       numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists discount       numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists vat            numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists total          numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists paid           numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists due            numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sales add column if not exists payment_method text NOT NULL DEFAULT 'cash';
+alter table public.sales add column if not exists note           text;
+alter table public.sales add column if not exists created_by     uuid REFERENCES auth.users (id) ON DELETE SET NULL;
+alter table public.sales add column if not exists created_at     timestamptz NOT NULL DEFAULT now();
+
+-- sale_items
+alter table public.sale_items add column if not exists sale_id    bigint NOT NULL REFERENCES public.sales (id) ON DELETE CASCADE DEFAULT 0;
+alter table public.sale_items alter column sale_id drop default;
+alter table public.sale_items add column if not exists product_id bigint REFERENCES public.products (id) ON DELETE SET NULL;
+alter table public.sale_items add column if not exists sku        text;
+alter table public.sale_items add column if not exists name       text NOT NULL DEFAULT '';
+alter table public.sale_items alter column name drop default;
+alter table public.sale_items add column if not exists qty        numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sale_items add column if not exists price      numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.sale_items add column if not exists total      numeric(14, 2) NOT NULL DEFAULT 0;
+
+-- customer_payments
+alter table public.customer_payments add column if not exists customer_id bigint NOT NULL REFERENCES public.customers (id) ON DELETE CASCADE DEFAULT 0;
+alter table public.customer_payments alter column customer_id drop default;
+alter table public.customer_payments add column if not exists date        date NOT NULL DEFAULT CURRENT_DATE;
+alter table public.customer_payments add column if not exists amount      numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.customer_payments add column if not exists method      text NOT NULL DEFAULT 'cash';
 alter table public.customer_payments add column if not exists note        text;
-alter table public.customer_payments add column if not exists created_at  timestamptz not null default now();
+alter table public.customer_payments add column if not exists created_at  timestamptz NOT NULL DEFAULT now();
 
-alter table public.supplier_payments add column if not exists method      text not null default 'cash';
+-- supplier_payments
+alter table public.supplier_payments add column if not exists supplier_id bigint NOT NULL REFERENCES public.suppliers (id) ON DELETE CASCADE DEFAULT 0;
+alter table public.supplier_payments alter column supplier_id drop default;
+alter table public.supplier_payments add column if not exists date        date NOT NULL DEFAULT CURRENT_DATE;
+alter table public.supplier_payments add column if not exists amount      numeric(14, 2) NOT NULL DEFAULT 0;
+alter table public.supplier_payments add column if not exists method      text NOT NULL DEFAULT 'cash';
 alter table public.supplier_payments add column if not exists note        text;
-alter table public.supplier_payments add column if not exists created_at  timestamptz not null default now();
+alter table public.supplier_payments add column if not exists created_at  timestamptz NOT NULL DEFAULT now();
 
-alter table public.app_settings    add column if not exists trade_name     text;
-alter table public.app_settings    add column if not exists mobile         text;
-alter table public.app_settings    add column if not exists address        text;
-alter table public.app_settings    add column if not exists website        text;
-alter table public.app_settings    add column if not exists slogan         text;
-alter table public.app_settings    add column if not exists footer         text default 'Thank you for your business!';
-alter table public.app_settings    add column if not exists currency       text not null default '৳';
-alter table public.app_settings    add column if not exists locale         text not null default 'bn';
-alter table public.app_settings    add column if not exists invoice_prefix text not null default 'INV';
-alter table public.app_settings    add column if not exists vat_percent    numeric(6,2) not null default 0;
-alter table public.app_settings    add column if not exists show_qr        boolean not null default true;
-
-alter table public.doc_counters    add column if not exists kind           text;
-alter table public.doc_counters    add column if not exists next_no        bigint not null default 1;
-
-alter table public.products        add column if not exists sku            text;
-alter table public.products        add column if not exists category_id    bigint references public.categories (id) on delete set null;
-alter table public.products        add column if not exists unit           text not null default 'pcs';
-alter table public.products        add column if not exists price          numeric(14,2) not null default 0;
-alter table public.products        add column if not exists cost           numeric(14,2) not null default 0;
-alter table public.products        add column if not exists quantity       numeric(14,2) not null default 0;
-alter table public.products        add column if not exists reorder_level  numeric(14,2) not null default 0;
-alter table public.products        add column if not exists is_active      boolean not null default true;
-alter table public.products        add column if not exists created_at     timestamptz not null default now();
-alter table public.products        add column if not exists updated_at     timestamptz not null default now();
-
+-- stock_movements
+alter table public.stock_movements add column if not exists product_id     bigint NOT NULL REFERENCES public.products (id) ON DELETE CASCADE DEFAULT 0;
+alter table public.stock_movements alter column product_id drop default;
+alter table public.stock_movements add column if not exists type           text NOT NULL CHECK (type IN ('IN', 'OUT')) DEFAULT 'IN';
+alter table public.stock_movements alter column type drop default;
+alter table public.stock_movements add column if not exists qty            numeric(14, 2) NOT NULL CHECK (qty > 0) DEFAULT 1;
+alter table public.stock_movements alter column qty drop default;
 alter table public.stock_movements add column if not exists note           text;
 alter table public.stock_movements add column if not exists reference_type text;
 alter table public.stock_movements add column if not exists reference_id   bigint;
-alter table public.stock_movements add column if not exists created_by     uuid references auth.users (id) on delete set null;
-alter table public.stock_movements add column if not exists created_at     timestamptz not null default now();
+alter table public.stock_movements add column if not exists created_by     uuid REFERENCES auth.users (id) ON DELETE SET NULL;
+alter table public.stock_movements add column if not exists created_at     timestamptz NOT NULL DEFAULT now();
 
-alter table public.customers       add column if not exists email          text;
-alter table public.customers       add column if not exists address        text;
-alter table public.customers       add column if not exists type           text not null default 'credit';
-alter table public.customers       add column if not exists opening_balance numeric(14,2) not null default 0;
-alter table public.customers       add column if not exists note           text;
-alter table public.customers       add column if not exists created_at     timestamptz not null default now();
-alter table public.customers       add column if not exists updated_at     timestamptz not null default now();
+-- app_settings
+alter table public.app_settings add column if not exists company_name   text NOT NULL DEFAULT 'My Company';
+alter table public.app_settings add column if not exists trade_name     text;
+alter table public.app_settings add column if not exists mobile         text;
+alter table public.app_settings add column if not exists address        text;
+alter table public.app_settings add column if not exists website        text;
+alter table public.app_settings add column if not exists slogan         text;
+alter table public.app_settings add column if not exists footer         text DEFAULT 'Thank you for your business!';
+alter table public.app_settings add column if not exists currency       text NOT NULL DEFAULT '৳';
+alter table public.app_settings add column if not exists locale         text NOT NULL DEFAULT 'bn';
+alter table public.app_settings add column if not exists invoice_prefix text NOT NULL DEFAULT 'INV';
+alter table public.app_settings add column if not exists vat_percent    numeric(6, 2) NOT NULL DEFAULT 0;
+alter table public.app_settings add column if not exists show_qr        boolean NOT NULL DEFAULT TRUE;
+alter table public.app_settings add column if not exists updated_at     timestamptz NOT NULL DEFAULT now();
 
-alter table public.suppliers       add column if not exists company        text;
-alter table public.suppliers       add column if not exists phone          text;
-alter table public.suppliers       add column if not exists email          text;
-alter table public.suppliers       add column if not exists address        text;
-alter table public.suppliers       add column if not exists opening_balance numeric(14,2) not null default 0;
-alter table public.suppliers       add column if not exists note           text;
-alter table public.suppliers       add column if not exists created_at     timestamptz not null default now();
-alter table public.suppliers       add column if not exists updated_at     timestamptz not null default now();
+-- profiles
+alter table public.profiles add column if not exists email      text;
+alter table public.profiles add column if not exists full_name  text;
+alter table public.profiles add column if not exists role       text NOT NULL DEFAULT 'admin';
+alter table public.profiles add column if not exists created_at timestamptz NOT NULL DEFAULT now();
 
-alter table public.purchases       add column if not exists bill_no        text;
-alter table public.purchases       add column if not exists date           date not null default current_date;
-alter table public.purchases       add column if not exists subtotal       numeric(14,2) not null default 0;
-alter table public.purchases       add column if not exists discount       numeric(14,2) not null default 0;
-alter table public.purchases       add column if not exists total          numeric(14,2) not null default 0;
-alter table public.purchases       add column if not exists paid           numeric(14,2) not null default 0;
-alter table public.purchases       add column if not exists note           text;
-alter table public.purchases       add column if not exists created_by     uuid references auth.users (id) on delete set null;
-alter table public.purchases       add column if not exists created_at     timestamptz not null default now();
+-- doc_counters
+alter table public.doc_counters add column if not exists next_no bigint DEFAULT 1;
 
-alter table public.sales           add column if not exists customer_name  text;
-alter table public.sales           add column if not exists date           date not null default current_date;
-alter table public.sales           add column if not exists subtotal       numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists discount       numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists vat            numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists total          numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists paid           numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists due            numeric(14,2) not null default 0;
-alter table public.sales           add column if not exists payment_method text not null default 'cash';
-alter table public.sales           add column if not exists note           text;
-alter table public.sales           add column if not exists created_by     uuid references auth.users (id) on delete set null;
-alter table public.sales           add column if not exists created_at     timestamptz not null default now();
+-- unique constraints are re-created separately: old data may already
+-- contain duplicates and that must not abort this script.
+do $$ begin
+  create unique index if not exists sales_invoice_no_key on public.sales (invoice_no);
+exception when unique_violation then
+  raise notice 'Skipped sales_invoice_no_key: duplicate values exist in sales.invoice_no';
+end $$;
 
 -- ---------------------------------------------------------------- indexes
 -- Every index lives here, AFTER the upgrade block above. An index that mentions
