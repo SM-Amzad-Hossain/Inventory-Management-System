@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Categories - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], counts: {}, products: [] };
+
+        async function load() {
+            const [cats, prods] = await Promise.all([
+                db.from("categories").select("id,name,note,created_at").order("name"),
+                db.from("products").select("id,category_id")
+            ]);
+            state.rows = must(cats) || [];
+            state.products = must(prods) || [];
+            state.counts = {};
+            state.products.forEach((p) => {
+                if (p.category_id == null) return;
+                state.counts[p.category_id] = (state.counts[p.category_id] || 0) + 1;
+            });
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("cat.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("cat.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("cat.new")) + "</button>" +
+                "</div>" +
+                '<div class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("cat.name")) + "</th>" +
+                "<th>" + esc(tr("common.note")) + "</th>" +
+                '<th class="num">' + esc(tr("cat.productCount")) + "</th>" +
+                "<th>" + esc(tr("common.created")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            $("newBtn").onclick = () => openForm(null);
+            applyLang();
+        }
+
+        function renderRows() {
+            const tb = $("rows");
+            if (!state.rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("cat.noMatch")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = state.rows
+                .map(
+                    (c) =>
+                        '<tr data-id="' + esc(c.id) + '">' +
+                        "<td><strong>" + esc(c.name) + "</strong></td>" +
+                        "<td>" + esc(c.note || "—") + "</td>" +
+                        '<td class="num">' + (state.counts[c.id] || 0) + "</td>" +
+                        '<td class="text-muted">' + esc(fmtDate(c.created_at)) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-edit="' + esc(c.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(c.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                )
+                .join("");
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((c) => c.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+        }
+
+        function openForm(cat) {
+            const editing = !!cat;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.style.gridTemplateColumns = "1fr";
+            form.innerHTML =
+                '<div class="field"><label for="cname">' + esc(tr("cat.name")) + ' <span class="req">*</span></label>' +
+                '<input id="cname" required maxlength="80" value="' + esc(cat ? cat.name : "") +
+                '" placeholder="' + esc(tr("cat.placeholder")) + '" data-i18n-ph="cat.placeholder"></div>' +
+                '<div class="field"><label for="cnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="cnote" maxlength="160" value="' + esc(cat ? cat.note || "" : "") + '"></div>' +
+                '<div class="btn-row"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({
+                title: editing ? tr("cat.name") : tr("cat.new"),
+                body: form
+            });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    name: form.querySelector("#cname").value.trim(),
+                    note: form.querySelector("#cnote").value.trim() || null
+                };
+                if (!payload.name) return;
+                try {
+                    if (editing) {
+                        must(await db.from("categories").update(payload).eq("id", cat.id).select("id"));
+                        toast(tr("cat.updated"), "ok");
+                    } else {
+                        must(await db.from("categories").insert(payload).select("id"));
+                        toast(tr("cat.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderRows();
+                } catch (err) {
+                    if (String(err.code) === "23505") toast(tr("err.duplicate"), "bad");
+                    else reportError(err);
+                }
+            };
+            form.querySelector("#cname").focus();
+        }
+
+        async function remove(id) {
+            const cat = state.rows.find((c) => c.id === id);
+            const used = state.counts[id] || 0;
+            const msg = tr("cat.deleteConfirm") + (used ? "\n" + tr("cat.inUse", { n: used }) : "");
+            if (!(await confirmDialog(msg))) return;
+            try {
+                must(await db.from("categories").delete().eq("id", id));
+                toast(tr("cat.deleted"), "ok");
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "categories", title: "cat.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

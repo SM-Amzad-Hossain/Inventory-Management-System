@@ -1,39 +1,89 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - Inventory</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body class="login-page">
+    <div class="login-lang">
+        <select id="langTop" data-lang-select aria-label="Language">
+            <option value="bn">বাংলা</option>
+            <option value="en">English</option>
+        </select>
+    </div>
+
     <div class="login-box">
-        <h2>Inventory Login</h2>
-        <input id="email" type="email" placeholder="Email">
-        <input id="password" type="password" placeholder="Password">
-        <button id="loginBtn">Login</button>
-        <p id="msg" class="error"></p>
+        <div class="brand-logo">IM</div>
+        <h1 id="ttl" data-i18n="login.title">Sign in</h1>
+        <p class="sub" data-i18n="login.sub">Use your Supabase account to continue</p>
+        <p class="sub mb-1"><span data-i18n="common.language">Language</span>:
+            <strong id="langName">English</strong></p>
+
+        <form id="loginForm" autocomplete="on">
+            <div class="field mb-1">
+                <label for="email" data-i18n="common.email">Email</label>
+                <input id="email" type="email" autocomplete="username" required>
+            </div>
+            <div class="field mb-1">
+                <label for="password" data-i18n="common.password">Password</label>
+                <input id="password" type="password" autocomplete="current-password" required>
+            </div>
+            <button class="btn btn-primary btn-block" id="loginBtn" type="submit" data-i18n="login.btn">Sign in</button>
+            <p id="msg" class="msg error" role="alert"></p>
+        </form>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
-    <script src="common.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
     <script>
-        // Age theke login thakle sorasori products page e
-        db.auth.getSession().then(({data}) => {
-            if (data.session) window.location.href = "products.html";
+        function syncLangName() {
+            const sel = LANGS.find((l) => l.code === currentLang());
+            $("langName").textContent = sel ? sel.label : "";
+        }
+        applyLang();
+        syncLangName();
+        $("langTop").onchange = (e) => {
+            setLang(e.target.value);
+            applyLang();
+            syncLangName();
+        };
+
+        const nextPage = () => {
+            const p = new URLSearchParams(location.search).get("next");
+            // only allow local pages, never an external URL
+            if (p && /^[a-z0-9._-]+\.html(\?.*)?$/i.test(p)) return p;
+            return "dashboard.html";
+        };
+
+        db.auth.getSession().then(({ data }) => {
+            if (data.session) location.replace(nextPage());
         });
 
-        $("loginBtn").onclick = async () => {
-            const {error} = await db.auth.signInWithPassword({
-                email: $("email").value,
+        $("loginForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const btn = $("loginBtn");
+            const msg = $("msg");
+            msg.textContent = "";
+            btn.disabled = true;
+            btn.textContent = tr("login.busy");
+            const { error } = await db.auth.signInWithPassword({
+                email: $("email").value.trim(),
                 password: $("password").value
             });
-            if (error) $("msg").textContent = error.message;
-            else window.location.href = "products.html";
-        };
+            btn.disabled = false;
+            btn.textContent = tr("login.btn");
+            if (error) {
+                msg.textContent = error.message;
+            } else {
+                location.replace(nextPage());
+            }
+        });
     </script>
 </body>
 

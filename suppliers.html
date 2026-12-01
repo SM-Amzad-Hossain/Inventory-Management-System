@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Suppliers - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], balances: {}, search: "" };
+
+        async function load() {
+            const [suppliers, balances] = await Promise.all([
+                db.from("suppliers").select("id,name,company,phone,email,address,opening_balance,note").order("name"),
+                db.from("v_supplier_balance").select("id,balance,total_purchases")
+            ]);
+            state.rows = must(suppliers) || [];
+            state.balances = {};
+            (must(balances) || []).forEach((b) => {
+                state.balances[b.id] = b;
+            });
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("sup.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("sup.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("sup.new")) + "</button>" +
+                "</div>" +
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("sup.searchPh")) + '" data-i18n-ph="sup.searchPh"></div>' +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.name")) + "</th>" +
+                "<th>" + esc(tr("common.phone")) + "</th>" +
+                '<th class="num">' + esc(tr("sup.purchased")) + "</th>" +
+                '<th class="num">' + esc(tr("sup.balance")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+        }
+
+        function visible() {
+            return state.rows.filter((s) => {
+                if (!state.search) return true;
+                const hay = ((s.name || "") + " " + (s.company || "") + " " + (s.phone || "")).toLowerCase();
+                return hay.includes(state.search);
+            });
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' +
+                    esc(state.rows.length ? tr("sup.noMatch") : tr("common.noData")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((s) => {
+                    const b = state.balances[s.id] || {};
+                    const bal = num(b.balance); // the view already includes opening_balance
+                    return (
+                        "<tr>" +
+                        "<td><strong>" + esc(s.name) + "</strong>" +
+                        (s.company ? '<div class="note">' + esc(s.company) + "</div>" : "") + "</td>" +
+                        "<td>" + esc(s.phone || "—") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(b.total_purchases)) + "</td>" +
+                        '<td class="num">' + (bal > 0.009 ? '<span class="text-bad">' + esc(Cur.format(bal)) + "</span>" : esc(Cur.format(bal))) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-ledger="' + esc(s.id) + '" title="' + esc(tr("sup.ledger")) + '">' + SVG.chart + "</button>" +
+                        '<button class="icon-btn ok" data-pay="' + esc(s.id) + '" title="' + esc(tr("sup.paid")) + '">' + SVG.wallet + "</button>" +
+                        '<a class="icon-btn" href="purchase.html?supplier=' + esc(s.id) + '" title="' + esc(tr("pur.new")) + '">' + SVG.cart + "</a>" +
+                        '<button class="icon-btn" data-edit="' + esc(s.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(s.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((s) => s.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            tb.querySelectorAll("[data-pay]").forEach((b) => {
+                b.onclick = () => openPayment(state.rows.find((s) => s.id === num(b.getAttribute("data-pay"))));
+            });
+            tb.querySelectorAll("[data-ledger]").forEach((b) => {
+                b.onclick = () => openLedger(state.rows.find((s) => s.id === num(b.getAttribute("data-ledger"))));
+            });
+        }
+
+        function openForm(s) {
+            const editing = !!s;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="fname">' + esc(tr("common.name")) + ' <span class="req">*</span></label>' +
+                '<input id="fname" required maxlength="120" value="' + esc(s ? s.name : "") + '"></div>' +
+                '<div class="field"><label for="fcompany">' + esc(tr("set.tradeName")) + "</label>" +
+                '<input id="fcompany" maxlength="120" value="' + esc(s ? s.company || "" : "") + '"></div>' +
+                '<div class="field"><label for="fphone">' + esc(tr("common.phone")) + "</label>" +
+                '<input id="fphone" maxlength="30" value="' + esc(s ? s.phone || "" : "") + '"></div>' +
+                '<div class="field"><label for="femail">' + esc(tr("common.email")) + "</label>" +
+                '<input id="femail" type="email" maxlength="120" value="' + esc(s ? s.email || "" : "") + '"></div>' +
+                '<div class="field"><label for="fopen">' + esc(tr("cust.opening")) + "</label>" +
+                '<input id="fopen" type="number" step="0.01" value="' + esc(s ? num(s.opening_balance) : 0) + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="faddr">' + esc(tr("common.address")) + "</label>" +
+                '<input id="faddr" maxlength="200" value="' + esc(s ? s.address || "" : "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="fnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="fnote" maxlength="200" value="' + esc(s ? s.note || "" : "") + '"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("sup.formEdit") : tr("sup.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    name: form.querySelector("#fname").value.trim(),
+                    company: form.querySelector("#fcompany").value.trim() || null,
+                    phone: form.querySelector("#fphone").value.trim() || null,
+                    email: form.querySelector("#femail").value.trim() || null,
+                    opening_balance: num(form.querySelector("#fopen").value),
+                    address: form.querySelector("#faddr").value.trim() || null,
+                    note: form.querySelector("#fnote").value.trim() || null
+                };
+                if (!payload.name) return;
+                try {
+                    if (editing) {
+                        must(await db.from("suppliers").update(payload).eq("id", s.id).select("id"));
+                        toast(tr("sup.updated"), "ok");
+                    } else {
+                        must(await db.from("suppliers").insert(payload).select("id"));
+                        toast(tr("sup.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#fname").focus();
+        }
+
+        function openPayment(s) {
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="pamt">' + esc(tr("common.amount")) + ' <span class="req">*</span></label>' +
+                '<input id="pamt" type="number" step="0.01" min="0.01" required></div>' +
+                '<div class="field"><label for="pdate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="pdate" type="date" value="' + todayISO() + '"></div>' +
+                '<div class="field"><label for="pmethod">' + esc(tr("common.paymentMethod")) + "</label>" +
+                '<select id="pmethod">' +
+                ["cash", "bkash", "bank", "card"].map((m2) => '<option value="' + m2 + '">' + esc(tr("common." + m2)) + "</option>").join("") +
+                "</select></div>" +
+                '<div class="field" style="grid-column:1/-1"><label for="pnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="pnote" maxlength="160"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-ok" type="submit">' +
+                esc(tr("common.save")) + "</button></div>";
+            const m = openModal({ title: tr("sup.paid") + " — " + s.name, body: form });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    supplier_id: s.id,
+                    amount: num(form.querySelector("#pamt").value),
+                    date: form.querySelector("#pdate").value || todayISO(),
+                    method: form.querySelector("#pmethod").value,
+                    note: form.querySelector("#pnote").value.trim() || null
+                };
+                if (payload.amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.from("supplier_payments").insert(payload).select("id"));
+                    toast(tr("common.save"), "ok");
+                    m.close();
+                    await load();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#pamt").focus();
+        }
+
+        async function openLedger(s) {
+            const [purchases, payments] = await Promise.all([
+                db.from("purchases").select("id,bill_no,date,total,paid").eq("supplier_id", s.id).order("date"),
+                db.from("supplier_payments").select("id,date,amount,method,note").eq("supplier_id", s.id).order("date")
+            ]);
+            const rows = [];
+            if (num(s.opening_balance) !== 0) {
+                rows.push({ date: "", label: tr("cust.opening"), debit: 0, credit: 0, open: true });
+            }
+            (must(purchases) || []).forEach((p) => {
+                rows.push({ date: p.date, label: tr("pur.title") + " " + (p.bill_no || "#" + p.id), debit: num(p.total), credit: num(p.paid) });
+            });
+            (must(payments) || []).forEach((p) => {
+                rows.push({ date: p.date, label: tr("sup.paid") + (p.note ? " · " + p.note : ""), debit: 0, credit: num(p.amount) });
+            });
+            rows.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+            let run = num(s.opening_balance);
+            const body = rows.length
+                ? rows
+                    .map((r) => {
+                        run += r.debit - r.credit;
+                        return (
+                            "<tr>" + "<td>" + esc(fmtDate(r.date)) + "</td>" +
+                            "<td>" + esc(r.label) + "</td>" +
+                            '<td class="num">' + esc(r.debit ? Cur.format(r.debit) : "—") + "</td>" +
+                            '<td class="num">' + esc(r.credit ? Cur.format(r.credit) : "—") + "</td>" +
+                            '<td class="num">' + esc(Cur.format(run)) + "</td></tr>"
+                        );
+                    })
+                    .join("")
+                : '<tr><td class="empty" colspan="5">' + esc(tr("sup.ledgerEmpty")) + "</td></tr>";
+
+            openModal({
+                title: tr("sup.ledgerTitle") + " — " + s.name,
+                size: "lg",
+                body:
+                    '<div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.date")) + "</th>" +
+                    "<th>" + esc(tr("common.reference")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.paid")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.balance")) + "</th>" +
+                    "</tr></thead><tbody>" + body + "</tbody></table></div>"
+            });
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("sup.deleteConfirm")))) return;
+            try {
+                must(await db.from("suppliers").delete().eq("id", id));
+                toast(tr("sup.deleted"), "ok");
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "suppliers", title: "sup.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

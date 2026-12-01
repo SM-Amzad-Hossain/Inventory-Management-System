@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Customers - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = { rows: [], balances: {}, search: "", type: "" };
+
+        async function load() {
+            const [customers, balances] = await Promise.all([
+                db.from("customers").select("id,name,phone,email,address,type,opening_balance,note").order("name"),
+                db.from("v_customer_balance").select("id,balance,total_sales,invoice_count")
+            ]);
+            state.rows = must(customers) || [];
+            state.balances = {};
+            (must(balances) || []).forEach((b) => {
+                state.balances[b.id] = b;
+            });
+        }
+
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("cust.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("cust.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("cust.new")) + "</button>" +
+                "</div>" +
+                '<div class="card"><div class="toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="search" type="search" placeholder="' + esc(tr("cust.searchPh")) + '" data-i18n-ph="cust.searchPh"></div>' +
+                '<select id="typeFilter">' +
+                '<option value="">' + esc(tr("cust.allTypes")) + "</option>" +
+                '<option value="credit">' + esc(tr("cust.credit")) + "</option>" +
+                '<option value="paid">' + esc(tr("cust.paid")) + "</option>" +
+                "</select>" +
+                '<span class="count" id="count"></span></div>' +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("common.name")) + "</th>" +
+                "<th>" + esc(tr("common.phone")) + "</th>" +
+                "<th>" + esc(tr("cust.type")) + "</th>" +
+                '<th class="num">' + esc(tr("cust.orders")) + "</th>" +
+                '<th class="num">' + esc(tr("cust.spent")) + "</th>" +
+                '<th class="num">' + esc(tr("cust.balance")) + "</th>" +
+                '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
+                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>"
+            );
+            applyLang();
+            $("newBtn").onclick = () => openForm(null);
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                renderRows();
+            }, 150);
+            $("typeFilter").onchange = (e) => {
+                state.type = e.target.value;
+                renderRows();
+            };
+        }
+
+        function visible() {
+            return state.rows.filter((c) => {
+                if (state.type && c.type !== state.type) return false;
+                if (state.search) {
+                    const hay = ((c.name || "") + " " + (c.phone || "") + " " + (c.email || "")).toLowerCase();
+                    if (!hay.includes(state.search)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderRows() {
+            const rows = visible();
+            const tb = $("rows");
+            $("count").textContent = tr("common.showing", { n: rows.length, total: state.rows.length });
+            if (!rows.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="7">' +
+                    esc(state.rows.length ? tr("cust.noMatch") : tr("common.noData")) + "</td></tr>";
+                return;
+            }
+            tb.innerHTML = rows
+                .map((c) => {
+                    const b = state.balances[c.id] || {};
+                    const bal = num(b.balance); // the view already includes opening_balance
+                    return (
+                        '<tr>' +
+                        "<td><strong>" + esc(c.name) + "</strong>" +
+                        (c.address ? '<div class="note">' + esc(c.address) + "</div>" : "") + "</td>" +
+                        "<td>" + esc(c.phone || "—") + "</td>" +
+                        "<td>" + (c.type === "paid"
+                            ? '<span class="badge ok">' + esc(tr("cust.paid")) + "</span>"
+                            : '<span class="badge warn">' + esc(tr("cust.credit")) + "</span>") + "</td>" +
+                        '<td class="num">' + num(b.invoice_count) + "</td>" +
+                        '<td class="num">' + esc(Cur.format(b.total_sales)) + "</td>" +
+                        '<td class="num">' + (bal > 0.009 ? '<span class="text-bad">' + esc(Cur.format(bal)) + "</span>" : esc(Cur.format(bal))) + "</td>" +
+                        '<td class="actions">' +
+                        '<a class="icon-btn" href="sells.html?customer=' + esc(c.id) + '" title="' + esc(tr("cust.orders")) + '">' + SVG.receipt + "</a>" +
+                        '<button class="icon-btn ok" data-pay="' + esc(c.id) + '" title="' + esc(tr("common.paid")) + '">' + SVG.wallet + "</button>" +
+                        '<button class="icon-btn" data-edit="' + esc(c.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
+                        '<button class="icon-btn danger" data-del="' + esc(c.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>" +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+
+            tb.querySelectorAll("[data-edit]").forEach((b) => {
+                b.onclick = () => openForm(state.rows.find((c) => c.id === num(b.getAttribute("data-edit"))));
+            });
+            tb.querySelectorAll("[data-del]").forEach((b) => {
+                b.onclick = () => remove(num(b.getAttribute("data-del")));
+            });
+            tb.querySelectorAll("[data-pay]").forEach((b) => {
+                b.onclick = () => openPayment(state.rows.find((c) => c.id === num(b.getAttribute("data-pay"))));
+            });
+        }
+
+        function openForm(c) {
+            const editing = !!c;
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="fname">' + esc(tr("common.name")) + ' <span class="req">*</span></label>' +
+                '<input id="fname" required maxlength="120" value="' + esc(c ? c.name : "") + '"></div>' +
+                '<div class="field"><label for="fphone">' + esc(tr("common.phone")) + "</label>" +
+                '<input id="fphone" maxlength="30" value="' + esc(c ? c.phone || "" : "") + '"></div>' +
+                '<div class="field"><label for="femail">' + esc(tr("common.email")) + "</label>" +
+                '<input id="femail" type="email" maxlength="120" value="' + esc(c ? c.email || "" : "") + '"></div>' +
+                '<div class="field"><label for="ftype">' + esc(tr("cust.type")) + "</label>" +
+                '<select id="ftype">' +
+                '<option value="credit"' + (c && c.type === "paid" ? "" : " selected") + ">" + esc(tr("cust.credit")) + "</option>" +
+                '<option value="paid"' + (c && c.type === "paid" ? " selected" : "") + ">" + esc(tr("cust.paid")) + "</option>" +
+                "</select></div>" +
+                '<div class="field"><label for="fopen">' + esc(tr("cust.opening")) + "</label>" +
+                '<input id="fopen" type="number" step="0.01" value="' + esc(c ? num(c.opening_balance) : 0) + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="faddr">' + esc(tr("common.address")) + "</label>" +
+                '<input id="faddr" maxlength="200" value="' + esc(c ? c.address || "" : "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="fnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="fnote" maxlength="200" value="' + esc(c ? c.note || "" : "") + '"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+
+            const m = openModal({ title: editing ? tr("cust.formEdit") : tr("cust.formAdd"), body: form, size: "lg" });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    name: form.querySelector("#fname").value.trim(),
+                    phone: form.querySelector("#fphone").value.trim() || null,
+                    email: form.querySelector("#femail").value.trim() || null,
+                    type: form.querySelector("#ftype").value,
+                    opening_balance: num(form.querySelector("#fopen").value),
+                    address: form.querySelector("#faddr").value.trim() || null,
+                    note: form.querySelector("#fnote").value.trim() || null
+                };
+                if (!payload.name) return;
+                try {
+                    if (editing) {
+                        must(await db.from("customers").update(payload).eq("id", c.id).select("id"));
+                        toast(tr("cust.updated"), "ok");
+                    } else {
+                        must(await db.from("customers").insert(payload).select("id"));
+                        toast(tr("cust.saved"), "ok");
+                    }
+                    m.close();
+                    await load();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#fname").focus();
+        }
+
+        function openPayment(c) {
+            const today = todayISO();
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<div class="field"><label for="pamt">' + esc(tr("common.amount")) + ' <span class="req">*</span></label>' +
+                '<input id="pamt" type="number" step="0.01" min="0.01" required></div>' +
+                '<div class="field"><label for="pdate">' + esc(tr("common.date")) + "</label>" +
+                '<input id="pdate" type="date" value="' + today + '"></div>' +
+                '<div class="field"><label for="pmethod">' + esc(tr("common.paymentMethod")) + "</label>" +
+                '<select id="pmethod">' +
+                ["cash", "bkash", "bank", "card"].map((m2) => '<option value="' + m2 + '">' + esc(tr("common." + m2)) + "</option>").join("") +
+                "</select></div>" +
+                '<div class="field" style="grid-column:1/-1"><label for="pnote">' + esc(tr("common.note")) + "</label>" +
+                '<input id="pnote" maxlength="160"></div>' +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-ok" type="submit">' +
+                esc(tr("common.save")) + "</button></div>";
+
+            const m = openModal({
+                title: tr("common.paid") + " — " + c.name,
+                body: form
+            });
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    customer_id: c.id,
+                    amount: num(form.querySelector("#pamt").value),
+                    date: form.querySelector("#pdate").value || today,
+                    method: form.querySelector("#pmethod").value,
+                    note: form.querySelector("#pnote").value.trim() || null
+                };
+                if (payload.amount <= 0) return toast(tr("err.amount"), "warn");
+                try {
+                    must(await db.from("customer_payments").insert(payload).select("id"));
+                    toast(tr("common.save"), "ok");
+                    m.close();
+                    await load();
+                    renderRows();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
+            form.querySelector("#pamt").focus();
+        }
+
+        async function remove(id) {
+            if (!(await confirmDialog(tr("cust.deleteConfirm")))) return;
+            try {
+                must(await db.from("customers").delete().eq("id", id));
+                toast(tr("cust.deleted"), "ok");
+                await load();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "customers", title: "cust.title" });
+            if (!s) return;
+            try {
+                await load();
+                renderShell();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
+            }
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>
