@@ -78,11 +78,19 @@ that adds every missing column to tables that already exist. It is safe to run a
 
 **"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`.
 
+The upgrade block is generated from the `create table` statements in the same file:
+it adds **every column of every table** (`add column if not exists`), so a database
+created by any older version of this project ends up identical to a fresh one. It is
+regenerated whenever the schema changes, and it is checked statement by statement
+against both a fresh database and an old one.
+
 **"A database function is missing"** — run `sql/03-functions.sql` (invoice / purchase
 saving lives there).
 
 **Stock does not change after a sale** — the trigger is missing. Run
-`sql/02-stock-trigger.sql`.
+`sql/02-stock-trigger.sql`. If the upgrade had to add `stock_movements.qty` to an old
+table, the rows created before that got a temporary value; run
+`select public.fix_legacy_movements();` once, then `select public.recalc_all_stock();`.
 
 **"ERROR: 42703: column \"reference_type\" does not exist"** while running the SQL — the
 statement order was wrong in an older copy of the file (an index was created before the
