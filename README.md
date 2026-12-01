@@ -84,6 +84,11 @@ saving lives there).
 **Stock does not change after a sale** — the trigger is missing. Run
 `sql/02-stock-trigger.sql`.
 
+**"ERROR: 42703: column \"reference_type\" does not exist"** while running the SQL — the
+statement order was wrong in an older copy of the file (an index was created before the
+column existed). Fixed: every index now sits *after* the upgrade block, and the whole
+file is checked statement by statement against both a fresh and an existing database.
+
 `settings.html` → *Database setup* lists exactly what is missing (table, view, column
 or function), so you can tell which file to run.
 
