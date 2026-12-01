@@ -23,6 +23,9 @@
             suppliers: [],
             sales: [],
             purchases: [],
+            accounts: [],
+            expenses: [],
+            loans: [],
             low: []
         };
 
@@ -32,13 +35,16 @@
             const monthStart = firstOfMonthISO();
             const today = todayISO();
 
-            const [products, customers, suppliers, sales, purchases] = await Promise.all([
+            const [products, customers, suppliers, sales, purchases, accounts, expenses, loans] = await Promise.all([
                 db.from("products").select("id,name,sku,quantity,reorder_level,price,cost").eq("is_active", true),
                 db.from("customers").select("id,name,phone,type").order("name"),
                 db.from("suppliers").select("id,name,phone"),
                 db.from("sales").select("id,invoice_no,customer_name,total,paid,due,date,created_at,payment_method")
                     .order("created_at", { ascending: false }).limit(200),
-                db.from("purchases").select("id,bill_no,total,paid,date").gte("date", monthStart)
+                db.from("purchases").select("id,bill_no,total,paid,date").gte("date", monthStart),
+                db.from("v_account_balance").select("id,name,type,balance"),
+                db.from("expenses").select("id,date,amount").gte("date", monthStart),
+                db.from("v_loan_balance").select("id,type,balance")
             ]);
 
             state.products = must(products) || [];
@@ -46,6 +52,9 @@
             state.suppliers = must(suppliers) || [];
             state.sales = must(sales) || [];
             state.purchases = must(purchases) || [];
+            state.accounts = must(accounts) || [];
+            state.expenses = must(expenses) || [];
+            state.loans = must(loans) || [];
 
             state.low = state.products
                 .filter((p) => num(p.quantity) <= num(p.reorder_level))
@@ -63,7 +72,11 @@
                 purchaseMonth: sum(state.purchases, "total"),
                 receivable: state.sales.reduce((a, s) => a + num(s.due), 0),
                 stockCost: state.products.reduce((a, p) => a + num(p.quantity) * num(p.cost), 0),
-                stockRetail: state.products.reduce((a, p) => a + num(p.quantity) * num(p.price), 0)
+                stockRetail: state.products.reduce((a, p) => a + num(p.quantity) * num(p.price), 0),
+                cash: state.accounts.reduce((a, x) => a + num(x.balance), 0),
+                monthExpense: state.expenses.reduce((a, x) => a + num(x.amount), 0),
+                loanGiven: state.loans.filter((l) => l.type === "given").reduce((a, l) => a + num(l.balance), 0),
+                loanTaken: state.loans.filter((l) => l.type === "taken").reduce((a, l) => a + num(l.balance), 0)
             };
 
             return { stats, recent };
@@ -127,6 +140,13 @@
                 statCard("info", "chart", tr("dash.monthSales"), Cur.money(stats.monthTotal), tr("dash.todayPurchases") + ": " + Cur.money(stats.purchaseMonth)) +
                 statCard("warn", "wallet", tr("dash.receivable"), Cur.money(stats.receivable), tr("sell.dueWarn")) +
                 statCard("bad", "box", tr("dash.lowStock"), String(state.low.length), tr("dash.lowStockList")) +
+                "</div>" +
+
+                '<div class="grid cols-4 mb-2">' +
+                statCard("ok", "wallet", tr("acc.totalBalance"), Cur.money(stats.cash), tr("acc.title")) +
+                statCard("bad", "cart", tr("dash.todayPurchases"), Cur.money(stats.monthExpense), tr("exp.title")) +
+                statCard("info", "users", tr("loan.receivable"), Cur.money(stats.loanGiven), tr("loan.title")) +
+                statCard("warn", "users", tr("loan.payable"), Cur.money(stats.loanTaken), tr("loan.title")) +
                 "</div>" +
 
                 '<div class="grid cols-4 mb-2">' +

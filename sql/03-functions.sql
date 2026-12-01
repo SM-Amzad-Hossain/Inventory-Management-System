@@ -78,7 +78,7 @@ begin
 
   insert into public.sales (
     invoice_no, customer_id, customer_name, date, subtotal, discount, vat,
-    total, paid, due, payment_method, note, created_by
+    total, paid, due, payment_method, note, created_by, account_id
   ) values (
     v_invoice,
     nullif(p_sale->>'customer_id', '')::bigint,
@@ -88,7 +88,8 @@ begin
     v_total, v_paid, greatest(v_total - v_paid, 0),
     coalesce(nullif(p_sale->>'payment_method', ''), 'cash'),
     nullif(p_sale->>'note', ''),
-    auth.uid()
+    auth.uid(),
+    nullif(p_sale->>'account_id', '')::bigint
   ) returning id into v_id;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
@@ -166,13 +167,14 @@ begin
     v_bill := public.next_doc_no('purchase', 'PUR');
   end if;
 
-  insert into public.purchases (bill_no, supplier_id, date, subtotal, discount, total, paid, note, created_by)
+  insert into public.purchases (bill_no, supplier_id, date, subtotal, discount, total, paid, note, created_by, account_id)
   values (
     v_bill,
     nullif(p_purchase->>'supplier_id', '')::bigint,
     coalesce(nullif(p_purchase->>'date', '')::date, current_date),
     v_subtotal, v_discount, v_total, v_paid,
-    nullif(p_purchase->>'note', ''), auth.uid()
+    nullif(p_purchase->>'note', ''), auth.uid(),
+    nullif(p_purchase->>'account_id', '')::bigint
   ) returning id into v_id;
 
   for v_item in select * from jsonb_array_elements(p_items) loop

@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            tab: "profit",
+            from: firstOfMonthISO(),
+            to: todayISO(),
+            preset: "month",
+            sales: [],
+            saleItems: [],
+            purchases: [],
+            purchaseItems: [],
+            expenses: [],
+            expenseCats: {},
+            suppliers: {},
+            products: {},
+            loading: false
+        };
+
+        const TAB_KEYS = {
+            profit: "rep.profit",
+            products: "rep.salesByProduct",
+            invoices: "rep.salesByInvoice",
+            purchases: "rep.purchases",
+            expenses: "rep.expensesReport"
+        };
+
+        async function load() {
+            state.loading = true;
+            const [sales, purchases, expenses, cats, suppliers, products] = await Promise.all([
+                db.from("sales").select("id,invoice_no,customer_name,date,total,paid,due,discount,vat,subtotal").gte("date", state.from).lte("date", state.to).order("date"),
+                db.from("purchases").select("id,bill_no,supplier_id,date,total,paid").gte("date", state.from).lte("date", state.to).order("date"),
+                db.from("expenses").select("id,date,category_id,amount,payee").gte("date", state.from).lte("date", state.to).order("date"),
+                db.from("expense_categories").select("id,name"),
+                db.from("suppliers").select("id,name"),
+                db.from("products").select("id,name,sku,cost")
+            ]);
+            state.sales = must(sales) || [];
+            state.purchases = must(purchases) || [];
+            state.expenses = must(expenses) || [];
+            state.expenseCats = {};
+            (must(cats) || []).forEach((c) => (state.expenseCats[c.id] = c.name));
+            state.suppliers = {};
+            (must(suppliers) || []).forEach((s) => (state.suppliers[s.id] = s.name));
+            state.products = {};
+            (must(products) || []).forEach((p) => (state.products[p.id] = p));
+
+            const saleIds = state.sales.map((s) => s.id);
+            const purchaseIds = state.purchases.map((p) => p.id);
+            const [saleItems, purchaseItems] = await Promise.all([
+                saleIds.length
+                    ? db.from("sale_items").select("id,sale_id,product_id,name,qty,price,total").in("sale_id", saleIds)
+                    : Promise.resolve({ data: [] }),
+                purchaseIds.length
+                    ? db.from("purchase_items").select("id,purchase_id,product_id,qty,cost,total").in("purchase_id", purchaseIds)
+                    : Promise.resolve({ data: [] })
+            ]);
+            state.saleItems = must(saleItems) || [];
+            state.purchaseItems = must(purchaseItems) || [];
+            state.loading = false;
+        }
+
+        /* cost of a sold line: latest known cost from the product, fallback to price */
+        function lineCost(item) {
+            const p = state.products[item.product_id];
+            const c = p ? num(p.cost) : 0;
+            return c > 0 ? c * num(item.qty) : 0;
+        }
+
+        function totals() {
+            const sales = state.sales.reduce((a, s) => a + num(s.total), 0);
+            const cogs = state.saleItems.reduce((a, i) => a + lineCost(i), 0);
+            const expenses = state.expenses.reduce((a, e) => a + num(e.amount), 0);
+            const purchases = state.purchases.reduce((a, p) => a + num(p.total), 0);
+            const discounts = state.sales.reduce((a, s) => a + num(s.discount), 0);
+            const collected = state.sales.reduce((a, s) => a + num(s.paid), 0);
+            return {
+                sales,
+                cogs,
+                gross: sales - cogs,
+                expenses,
+                net: sales - cogs - expenses,
+                purchases,
+                discounts,
+                collected,
+                invoices: state.sales.length
+            };
+        }
+
+        function byProduct() {
+            const map = {};
+            state.saleItems.forEach((i) => {
+                const key = i.product_id || i.name;
+                if (!map[key]) {
+                    map[key] = {
+                        name: i.name || (state.products[i.product_id] || {}).name || "—",
+                        sku: (state.products[i.product_id] || {}).sku || "",
+                        qty: 0,
+                        revenue: 0,
+                        cost: 0
+                    };
+                }
+                map[key].qty += num(i.qty);
+                map[key].revenue += num(i.total);
+                map[key].cost += lineCost(i);
+            });
+            return Object.values(map)
+                .map((r) => Object.assign(r, { profit: r.revenue - r.cost, margin: r.revenue ? ((r.revenue - r.cost) / r.revenue) * 100 : 0 }))
+                .sort((a, b) => b.revenue - a.revenue);
+        }
+
+        function byExpense() {
+            const map = {};
+            state.expenses.forEach((e) => {
+                const name = state.expenseCats[e.category_id] || tr("exp.uncategorised");
+                map[name] = (map[name] || 0) + num(e.amount);
+            });
+            return Object.entries(map).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+        }
+
+        function bySupplier() {
+            const map = {};
+            state.purchases.forEach((p) => {
+                const name = state.suppliers[p.supplier_id] || "—";
+                if (!map[name]) map[name] = { name, total: 0, paid: 0, count: 0 };
+                map[name].total += num(p.total);
+                map[name].paid += num(p.paid);
+                map[name].count++;
+            });
+            return Object.values(map).sort((a, b) => b.total - a.total);
+        }
+
+        /* ------------------------------------------------------------ shell */
+        function renderShell() {
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("rep.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("rep.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" id="csvBtn">' + esc(tr("rep.exportCsv")) + "</button>" +
+                '<button class="btn" id="printBtn">' + (SVG.print || "") + esc(tr("rep.print")) + "</button></div>" +
+
+                '<div class="card no-print"><div class="toolbar">' +
+                '<select id="preset">' +
+                ["today", "week", "month", "lastMonth", "year", "custom"]
+                    .map((p) => '<option value="' + p + '"' + (p === state.preset ? " selected" : "") + ">" +
+                        esc(tr("rep." + p)) + "</option>").join("") +
+                "</select>" +
+                '<input id="from" type="date" value="' + esc(state.from) + '" style="width:auto">' +
+                '<input id="to" type="date" value="' + esc(state.to) + '" style="width:auto">' +
+                '<button class="btn btn-sm" id="applyBtn">' + esc(tr("rep.apply")) + "</button>" +
+                '<span class="count" id="rangeLabel"></span></div>' +
+                '<div class="toolbar">' +
+                Object.entries(TAB_KEYS)
+                    .map(([k, key]) => '<button class="btn btn-sm' + (state.tab === k ? " btn-primary" : "") +
+                        '" data-tab="' + k + '">' + esc(tr(key)) + "</button>")
+                    .join("") +
+                "</div></div>" +
+
+                '<div id="report"></div>'
+            );
+            applyLang();
+            $("printBtn").onclick = () => window.print();
+            $("csvBtn").onclick = exportCsv;
+            $("preset").onchange = (e) => applyPreset(e.target.value);
+            $("from").onchange = (e) => {
+                state.from = e.target.value;
+                state.preset = "custom";
+                $("preset").value = "custom";
+                refresh();
+            };
+            $("to").onchange = (e) => {
+                state.to = e.target.value;
+                state.preset = "custom";
+                $("preset").value = "custom";
+                refresh();
+            };
+            $("applyBtn").onclick = refresh;
+            $$("[data-tab]").forEach((b) => {
+                b.onclick = () => {
+                    state.tab = b.getAttribute("data-tab");
+                    $$("[data-tab]").forEach((x) => x.classList.toggle("btn-primary", x.getAttribute("data-tab") === state.tab));
+                    renderReport();
+                };
+            });
+            renderReport();
+        }
+
+        function applyPreset(p) {
+            const d = new Date();
+            const iso = (dt) => new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+            state.preset = p;
+            if (p === "today") {
+                state.from = iso(d);
+                state.to = iso(d);
+            } else if (p === "week") {
+                const s = new Date(d);
+                s.setDate(s.getDate() - 6);
+                state.from = iso(s);
+                state.to = iso(d);
+            } else if (p === "month") {
+                state.from = firstOfMonthISO();
+                state.to = iso(d);
+            } else if (p === "lastMonth") {
+                const s = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+                const e = new Date(d.getFullYear(), d.getMonth(), 0);
+                state.from = iso(s);
+                state.to = iso(e);
+            } else if (p === "year") {
+                state.from = iso(new Date(d.getFullYear(), 0, 1));
+                state.to = iso(d);
+            }
+            $("from").value = state.from;
+            $("to").value = state.to;
+            refresh();
+        }
+
+        async function refresh() {
+            const host = $("report");
+            if (host) host.innerHTML = '<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>";
+            try {
+                await load();
+                renderReport();
+            } catch (err) {
+                reportError(err);
+                if (host) host.innerHTML = '<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>";
+            }
+        }
+
+        /* ----------------------------------------------------------- render */
+        function stat(kind, icon, label, value) {
+            return '<div class="stat ' + kind + '"><div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                '<div><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div></div></div>";
+        }
+
+        function renderReport() {
+            const host = $("report");
+            if (!host) return;
+            const t = totals();
+            if ($("rangeLabel")) $("rangeLabel").textContent = fmtDate(state.from) + " → " + fmtDate(state.to);
+            let html = "";
+
+            if (state.tab === "profit") {
+                const rows = byProduct();
+                html =
+                    '<div class="grid cols-4 mb-2">' +
+                    stat("ok", "receipt", tr("rep.grossSales"), Cur.money(t.sales)) +
+                    stat("warn", "cart", tr("rep.cogs"), Cur.money(t.cogs)) +
+                    stat("info", "chart", tr("rep.grossProfit"), Cur.money(t.gross)) +
+                    stat(t.net >= 0 ? "ok" : "bad", "wallet", tr("rep.netProfit"), Cur.money(t.net)) +
+                    "</div>" +
+                    '<div class="grid cols-2">' +
+                    '<div class="card"><div class="card-head"><h2>' + esc(tr("rep.profit")) + "</h2></div>" +
+                    '<div class="table-wrap"><table class="table"><tbody>' +
+                    row(tr("rep.invoices"), String(t.invoices)) +
+                    row(tr("rep.itemsSold"), Cur.format(state.saleItems.reduce((a, i) => a + num(i.qty), 0))) +
+                    row(tr("rep.avgInvoice"), Cur.money(t.invoices ? t.sales / t.invoices : 0)) +
+                    row(tr("rep.discountGiven"), Cur.money(t.discounts)) +
+                    row(tr("rep.dueCollected"), Cur.money(t.collected)) +
+                    row(tr("rep.grossSales"), Cur.money(t.sales)) +
+                    row("− " + tr("rep.cogs"), Cur.money(t.cogs)) +
+                    '<tr><td><strong>' + esc(tr("rep.grossProfit")) + "</strong></td><td class=\"num\"><strong>" + esc(Cur.money(t.gross)) + "</strong></td></tr>" +
+                    row("− " + tr("rep.totalExpense"), Cur.money(t.expenses)) +
+                    '<tr><td><strong>' + esc(tr("rep.netProfit")) + "</strong></td><td class=\"num\"><strong class=\"" +
+                    (t.net >= 0 ? "text-ok" : "text-bad") + "\">" + esc(Cur.money(t.net)) + "</strong></td></tr>" +
+                    "</tbody></table></div></div>" +
+
+                    '<div class="card"><div class="card-head"><h2>' + esc(tr("rep.expenseBreak")) + "</h2></div>" +
+                    '<div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("exp.category")) + "</th>" +
+                    '<th class="num">' + esc(tr("exp.amount")) + "</th></tr></thead><tbody>" +
+                    (byExpense().length
+                        ? byExpense().map((e) => "<tr><td>" + esc(e.name) + '</td><td class="num">' + esc(Cur.format(e.amount)) + "</td></tr>").join("")
+                        : '<tr><td class="empty" colspan="2">' + esc(tr("rep.noData")) + "</td></tr>") +
+                    "</tbody></table></div></div></div>";
+            } else if (state.tab === "products") {
+                const rows = byProduct();
+                html =
+                    '<div class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.sku")) + "</th>" +
+                    "<th>" + esc(tr("common.product")) + "</th>" +
+                    '<th class="num">' + esc(tr("rep.qty")) + "</th>" +
+                    '<th class="num">' + esc(tr("rep.revenue")) + "</th>" +
+                    '<th class="num">' + esc(tr("rep.cost")) + "</th>" +
+                    '<th class="num">' + esc(tr("rep.profitCol")) + "</th>" +
+                    '<th class="num">' + esc(tr("rep.margin")) + "</th></tr></thead><tbody>" +
+                    (rows.length
+                        ? rows.map((r) => "<tr><td>" + esc(r.sku || "—") + "</td><td>" + esc(r.name) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.qty)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.revenue)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.cost)) + "</td>" +
+                            '<td class="num ' + (r.profit >= 0 ? "text-ok" : "text-bad") + '">' + esc(Cur.format(r.profit)) + "</td>" +
+                            '<td class="num">' + esc(r.margin.toFixed(1)) + "%</td></tr>").join("")
+                        : '<tr><td class="empty" colspan="7">' + esc(tr("rep.noData")) + "</td></tr>") +
+                    "</tbody>" +
+                    (rows.length ? "<tfoot><tr><th colspan=\"2\">" + esc(tr("common.total")) + "</th>" +
+                        '<th class="num">' + esc(Cur.format(rows.reduce((a, r) => a + r.qty, 0))) + "</th>" +
+                        '<th class="num">' + esc(Cur.format(t.sales)) + "</th>" +
+                        '<th class="num">' + esc(Cur.format(t.cogs)) + "</th>" +
+                        '<th class="num">' + esc(Cur.format(t.gross)) + "</th><th></th></tr></tfoot>" : "") +
+                    "</table></div></div>";
+            } else if (state.tab === "invoices") {
+                html =
+                    '<div class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.invoiceNo")) + "</th>" +
+                    "<th>" + esc(tr("common.date")) + "</th>" +
+                    "<th>" + esc(tr("common.customer")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.paid")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.due")) + "</th>" +
+                    '<th class="actions"></th></tr></thead><tbody>' +
+                    (state.sales.length
+                        ? state.sales.map((s) => "<tr><td><a href=\"invoice.html?id=" + esc(s.id) + "\">" + esc(s.invoice_no) + "</a></td>" +
+                            "<td>" + esc(fmtDate(s.date)) + "</td>" +
+                            "<td>" + esc(s.customer_name || tr("sell.walkIn")) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(s.total)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(s.paid)) + "</td>" +
+                            '<td class="num">' + (num(s.due) > 0.009 ? '<span class="text-bad">' + esc(Cur.format(s.due)) + "</span>" : esc("0.00")) + "</td>" +
+                            '<td class="actions"><a class="icon-btn" href="invoice.html?id=' + esc(s.id) + '">' + SVG.eye + "</a></td></tr>").join("")
+                        : '<tr><td class="empty" colspan="7">' + esc(tr("rep.noData")) + "</td></tr>") +
+                    "</tbody></table></div></div>";
+            } else if (state.tab === "purchases") {
+                const rows = bySupplier();
+                html =
+                    '<div class="grid cols-3 mb-2">' +
+                    stat("info", "cart", tr("rep.purchaseTotal"), Cur.money(t.purchases)) +
+                    stat("", "receipt", tr("pur.billNo"), String(state.purchases.length)) +
+                    stat("warn", "wallet", tr("common.due"), Cur.money(state.purchases.reduce((a, p) => a + num(p.total) - num(p.paid), 0))) +
+                    "</div>" +
+                    '<div class="card"><div class="card-head"><h2>' + esc(tr("rep.purchaseBySupplier")) + "</h2></div>" +
+                    '<div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.supplier")) + "</th>" +
+                    '<th class="num">' + esc(tr("pur.billNo")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.total")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.paid")) + "</th>" +
+                    '<th class="num">' + esc(tr("common.due")) + "</th></tr></thead><tbody>" +
+                    (rows.length
+                        ? rows.map((r) => "<tr><td>" + esc(r.name) + "</td>" +
+                            '<td class="num">' + r.count + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.total)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.paid)) + "</td>" +
+                            '<td class="num">' + esc(Cur.format(r.total - r.paid)) + "</td></tr>").join("")
+                        : '<tr><td class="empty" colspan="5">' + esc(tr("rep.noData")) + "</td></tr>") +
+                    "</tbody></table></div></div>";
+            } else {
+                const rows = byExpense();
+                html =
+                    '<div class="grid cols-3 mb-2">' +
+                    stat("bad", "cart", tr("exp.total"), Cur.money(t.expenses)) +
+                    stat("", "receipt", tr("exp.title"), String(state.expenses.length)) +
+                    stat("info", "chart", tr("exp.topItems"), rows.length ? rows[0].name : "—") +
+                    "</div>" +
+                    '<div class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+                    "<th>" + esc(tr("common.date")) + "</th>" +
+                    "<th>" + esc(tr("exp.category")) + "</th>" +
+                    "<th>" + esc(tr("exp.payee")) + "</th>" +
+                    '<th class="num">' + esc(tr("exp.amount")) + "</th></tr></thead><tbody>" +
+                    (state.expenses.length
+                        ? state.expenses.map((e) => "<tr><td>" + esc(fmtDate(e.date)) + "</td>" +
+                            "<td>" + esc(state.expenseCats[e.category_id] || tr("exp.uncategorised")) + "</td>" +
+                            "<td>" + esc(e.payee || "—") + "</td>" +
+                            '<td class="num">' + esc(Cur.format(e.amount)) + "</td></tr>").join("")
+                        : '<tr><td class="empty" colspan="4">' + esc(tr("rep.noData")) + "</td></tr>") +
+                    "</tbody></table></div></div>";
+            }
+            host.innerHTML = html;
+        }
+
+        function row(label, value) {
+            return "<tr><td>" + esc(label) + '</td><td class="num">' + esc(value) + "</td></tr>";
+        }
+
+        /* --------------------------------------------------------- export csv */
+        function exportCsv() {
+            let rows = [];
+            const name = state.tab;
+            if (state.tab === "products") {
+                rows = [["SKU", "Product", "Qty", "Revenue", "Cost", "Profit", "Margin%"]].concat(
+                    byProduct().map((r) => [r.sku, r.name, r.qty, r.revenue, r.cost, r.profit, r.margin.toFixed(1)])
+                );
+            } else if (state.tab === "invoices") {
+                rows = [["Invoice", "Date", "Customer", "Total", "Paid", "Due"]].concat(
+                    state.sales.map((s) => [s.invoice_no, s.date, s.customer_name || "", s.total, s.paid, s.due])
+                );
+            } else if (state.tab === "purchases") {
+                rows = [["Supplier", "Bills", "Total", "Paid", "Due"]].concat(
+                    bySupplier().map((r) => [r.name, r.count, r.total, r.paid, r.total - r.paid])
+                );
+            } else if (state.tab === "expenses") {
+                rows = [["Date", "Category", "Payee", "Amount"]].concat(
+                    state.expenses.map((e) => [e.date, state.expenseCats[e.category_id] || "", e.payee || "", e.amount])
+                );
+            } else {
+                const t = totals();
+                rows = [
+                    ["Report", "Profit & Loss"],
+                    ["From", state.from],
+                    ["To", state.to],
+                    ["Sales", t.sales],
+                    ["Cost of goods sold", t.cogs],
+                    ["Gross profit", t.gross],
+                    ["Expenses", t.expenses],
+                    ["Net profit", t.net],
+                    ["Invoices", t.invoices]
+                ];
+            }
+            const csv = rows
+                .map((r) => r.map((c) => '"' + String(c ?? "").replace(/"/g, '""') + '"').join(","))
+                .join("\n");
+            const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = "report-" + name + "-" + state.from + "_" + state.to + ".csv";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "reports", title: "rep.title" });
+            if (!s) return;
+            try {
+                await load();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+                return;
+            }
+            renderShell();
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>
