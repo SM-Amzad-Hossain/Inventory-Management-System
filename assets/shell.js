@@ -30,7 +30,8 @@ const NAV = [
     links: [
       { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases", module: "purchases" },
       { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells", module: "sales" },
-      { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos", module: "sales" }
+      { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos", module: "sales" },
+      { href: "shop-orders.html", key: "shopord.nav", icon: "store", active: "shop-orders", module: "sales" }
     ]
   },
   {

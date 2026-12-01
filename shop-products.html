@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>All products</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <div class="shop-section-head" style="margin-top:22px">
+            <div>
+                <h1 data-i18n="shop.allProducts">All products</h1>
+                <div class="sub" id="count"></div>
+            </div>
+            <div class="spacer"></div>
+            <a class="shop-btn grey" href="shop.html" id="homeBtn" data-i18n="shop.navHome">Home</a>
+        </div>
+
+        <div class="shop-toolbar">
+            <div class="shop-search">
+                <span id="searchIcon"></span>
+                <input id="search" type="search" placeholder="Search products…" data-i18n-ph="shop.searchPh">
+            </div>
+            <select id="sort" class="shop-lang" style="padding:9px 10px">
+                <option value="name" data-i18n="common.name">Name</option>
+                <option value="price-asc" data-i18n="shop.total">Price: low to high</option>
+                <option value="price-desc">Price: high to low</option>
+                <option value="new">Newest</option>
+            </select>
+        </div>
+
+        <div class="shop-chips mb-2" id="cats"></div>
+        <div class="shop-grid" id="grid"></div>
+        <div id="empty" class="hidden"></div>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        const state = { products: [], categories: [], search: "", cat: "", sort: "name" };
+
+        function paintCategories() {
+            const box = $("cats");
+            const all = '<button class="shop-chip-btn' + (state.cat ? "" : " on") + '" data-cat="">' +
+                esc(tr("shop.all")) + "</button>";
+            box.innerHTML = all + state.categories.map((c) =>
+                '<button class="shop-chip-btn' + (String(c.id) === state.cat ? " on" : "") +
+                '" data-cat="' + esc(c.id) + '">' + esc(c.name) + "</button>").join("");
+            box.querySelectorAll("[data-cat]").forEach((b) => {
+                b.onclick = () => {
+                    state.cat = String(b.getAttribute("data-cat"));
+                    paint();
+                };
+            });
+        }
+
+        function visible() {
+            const q = state.search;
+            let rows = state.products.filter((p) => {
+                if (state.cat && String(p.category_id) !== state.cat) return false;
+                if (!q) return true;
+                const hay = ((p.name || "") + " " + (p.sku || "") + " " + (p.brand || "") + " " +
+                    (p.category_name || "")).toLowerCase();
+                return hay.includes(q);
+            });
+            if (state.sort === "price-asc") rows = rows.slice().sort((a, b) => num(a.price) - num(b.price));
+            else if (state.sort === "price-desc") rows = rows.slice().sort((a, b) => num(b.price) - num(a.price));
+            else if (state.sort === "new") rows = rows.slice().sort((a, b) => num(b.id) - num(a.id));
+            else rows = rows.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+            return rows;
+        }
+
+        function paint() {
+            const rows = visible();
+            $("count").textContent = tr("shop.showing", { n: rows.length });
+            const empty = $("empty");
+            const grid = $("grid");
+            if (!rows.length) {
+                grid.innerHTML = "";
+                empty.classList.remove("hidden");
+                empty.innerHTML = '<div class="shop-empty"><div class="shop-empty-icon">' + SVG.search + "</div>" +
+                    "<h3>" + esc(state.products.length ? tr("shop.noMatch") : tr("shop.noProducts")) + "</h3>" +
+                    '<a class="shop-btn" href="shop.html">' + esc(tr("shop.backToShop")) + "</a></div>";
+                return;
+            }
+            empty.classList.add("hidden");
+            grid.innerHTML = rows.map(productCard).join("");
+            wireProductCards(grid, rows);
+        }
+
+        (async function main() {
+            await shopBoot("shop");
+            $("searchIcon").innerHTML = SVG.search;
+            // the category from the home page chips
+            const fromUrl = new URLSearchParams(location.search).get("cat");
+            if (fromUrl) state.cat = fromUrl;
+
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                paint();
+            }, 150);
+            $("sort").onchange = (e) => {
+                state.sort = e.target.value;
+                paint();
+            };
+
+            try {
+                const data = await Shop.catalogue();
+                state.products = data.products;
+                state.categories = data.categories;
+                paintCategories();
+                paint();
+            } catch (err) {
+                shopError($("grid"), err);
+                $("count").textContent = "";
+            }
+
+            document.addEventListener("shoplang", () => {
+                paintCategories();
+                paint();
+            });
+        })();
+    </script>
+</body>
+
+</html>

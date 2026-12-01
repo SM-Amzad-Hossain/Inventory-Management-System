@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shop orders - Inventory</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shell.js"></script>
+    <script>
+        const state = {
+            orders: [],
+            items: {},
+            messages: [],
+            accounts: [],
+            filter: "",
+            busy: false
+        };
+
+        const STATUSES = ["new", "confirmed", "packed", "delivered", "cancelled"];
+
+        async function loadAll() {
+            state.orders = must(
+                await db.from("shop_orders").select("*").order("id", { ascending: false }).limit(300)
+            ) || [];
+            const ids = state.orders.map((o) => o.id);
+            state.items = {};
+            if (ids.length) {
+                const rows = must(
+                    await db.from("shop_order_items").select("*").in("order_id", ids)
+                ) || [];
+                rows.forEach((r) => {
+                    (state.items[r.order_id] = state.items[r.order_id] || []).push(r);
+                });
+            }
+            const msgs = await db.from("shop_messages").select("*").order("id", { ascending: false }).limit(100);
+            state.messages = msgs.error ? [] : msgs.data || [];
+            const accs = await db.from("accounts").select("id,name,type").eq("is_active", true).order("name");
+            state.accounts = accs.error ? [] : accs.data || [];
+        }
+
+        /* ------------------------------------------------------------- shell */
+        function renderShell() {
+            const unread = state.messages.filter((m) => !m.is_read).length;
+            const chips = [""].concat(STATUSES)
+                .map((key) => {
+                    const label = key ? tr(ShopStatus.key(key)) : tr("shopord.all");
+                    const n = key ? state.orders.filter((o) => o.status === key).length : state.orders.length;
+                    return '<button class="chip-btn' + (state.filter === key ? " on" : "") + '" data-filter="' + key + '">' +
+                        esc(label) + ' <span class="text-muted">' + n + "</span></button>";
+                })
+                .join("");
+
+            Shell.set(
+                '<div class="page-head"><div><h1>' + esc(tr("shopord.title")) + "</h1>" +
+                '<div class="sub">' + esc(tr("shopord.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<a class="btn" href="shop.html" target="_blank" rel="noopener">' + (SVG.store || "") + esc(tr("set.shopLink")) + "</a>" +
+                '<button class="btn" id="reloadBtn">' + (SVG.download || "") + esc(tr("shopord.reload")) + "</button>" +
+                "</div>" +
+
+                '<div class="grid side-r">' +
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("shopord.title")) + "</h2>" +
+                '<div class="spacer"></div><span class="badge">' + esc(tr("shopord.count", { n: state.orders.length })) + "</span></div>" +
+                '<div class="card-body tight"><div class="toolbar" style="padding:10px 12px">' +
+                '<div class="chips">' + chips + "</div></div>" +
+                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                "<th>" + esc(tr("shop.orderNo")) + "</th>" +
+                "<th>" + esc(tr("shopord.customer")) + "</th>" +
+                '<th class="num">' + esc(tr("shop.total")) + "</th>" +
+                "<th>" + esc(tr("shop.payment")) + "</th>" +
+                "<th>" + esc(tr("shop.orderStatus")) + "</th>" +
+                "<th>" + esc(tr("shopord.source")) + "</th>" +
+                "<th></th></tr></thead><tbody id=\"rows\"></tbody></table></div>" +
+                '<div class="table-note" id="note"></div></div></div>' +
+
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("shopord.messages")) + "</h2>" +
+                (unread ? '<span class="badge warn">' + unread + "</span>" : "") + "</div>" +
+                '<div class="card-body" id="msgs" style="max-height:520px;overflow:auto"></div></div>' +
+                "</div>"
+            );
+
+            applyLang();
+            $("reloadBtn").onclick = () => reload();
+            $$("[data-filter]").forEach((b) => {
+                b.onclick = () => {
+                    state.filter = b.getAttribute("data-filter");
+                    renderShell();
+                    renderRows();
+                };
+            });
+            Perm.apply(document);
+            renderRows();
+            renderMessages();
+        }
+
+        function filtered() {
+            return state.orders.filter((o) => !state.filter || o.status === state.filter);
+        }
+
+        function renderRows() {
+            const rows = filtered();
+            const tbody = $("rows");
+            if (!tbody) return;
+            $("note").textContent = rows.length ? "" : tr("shopord.none");
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("shopord.none")) + "</td></tr>";
+                return;
+            }
+            tbody.innerHTML = rows
+                .map((o) => {
+                    const items = state.items[o.id] || [];
+                    const count = items.reduce((n, i) => n + num(i.qty), 0);
+                    return (
+                        '<tr data-order="' + o.id + '">' +
+                        "<td><code>" + esc(o.order_no || "-") + "</code>" +
+                        (o.sale_id ? '<div class="note">' + esc(tr("shopord.done", { no: "#" + o.sale_id })) + "</div>" : "") + "</td>" +
+                        "<td><strong>" + esc(o.name) + "</strong><div class=\"note\">" + esc(o.phone) + "</div>" +
+                        (o.address ? '<div class="note">' + esc(o.address) + "</div>" : "") + "</td>" +
+                        '<td class="num">' + Cur.money(o.total) +
+                        '<div class="note">' + esc(count) + " × " + esc(tr("shopord.items")) + "</div></td>" +
+                        "<td>" + esc(tr(ShopStatus.pay(o.payment_method))) + "</td>" +
+                        '<td><span class="badge ' + ShopStatus.cls(o.status) + '">' + esc(tr(ShopStatus.key(o.status))) + "</span></td>" +
+                        '<td class="note">' + esc(fmtDate(o.created_at, true)) + "</td>" +
+                        '<td class="actions">' +
+                        '<button class="icon-btn" data-view="' + o.id + '" title="' + esc(tr("shopord.detail")) + '">' + SVG.eye + "</button>" +
+                        (o.sale_id
+                            ? '<a class="icon-btn" href="invoice.html?id=' + esc(o.sale_id) + '" title="' + esc(tr("shopord.viewInvoice")) + '">' + SVG.receipt + "</a>"
+                            : '<button class="icon-btn" data-confirm="' + o.id + '" data-perm="sales:create" title="' + esc(tr("shopord.confirm")) + '">' +
+                              SVG.check + "</button>") +
+                        (o.status === "cancelled" || o.sale_id
+                            ? ""
+                            : '<button class="icon-btn danger" data-cancel="' + o.id + '" data-perm="sales:delete" title="' +
+                              esc(tr("shopord.cancel")) + '">' + SVG.trash + "</button>") +
+                        "</td></tr>"
+                    );
+                })
+                .join("");
+
+            tbody.querySelectorAll("[data-view]").forEach((b) => {
+                b.onclick = () => viewOrder(num(b.getAttribute("data-view")));
+            });
+            tbody.querySelectorAll("[data-confirm]").forEach((b) => {
+                b.onclick = () => confirmOrder(num(b.getAttribute("data-confirm")));
+            });
+            tbody.querySelectorAll("[data-cancel]").forEach((b) => {
+                b.onclick = () => setStatus(num(b.getAttribute("data-cancel")), "cancelled");
+            });
+            Perm.apply(tbody);
+        }
+
+        function renderMessages() {
+            const host = $("msgs");
+            if (!host) return;
+            if (!state.messages.length) {
+                host.innerHTML = '<div class="note">' + esc(tr("shopord.noMessages")) + "</div>";
+                return;
+            }
+            host.innerHTML = state.messages
+                .map(
+                    (m) =>
+                        '<div class="msg-card' + (m.is_read ? "" : " unread") + '" data-msg="' + m.id + '">' +
+                        '<div class="msg-head"><strong>' + esc(m.name) + "</strong>" +
+                        (m.is_read ? "" : '<span class="badge warn">' + esc(tr("shopord.unread")) + "</span>") +
+                        '<div class="spacer"></div><span class="note">' + esc(fmtDate(m.created_at, true)) + "</span></div>" +
+                        (m.subject ? '<div class="msg-sub">' + esc(m.subject) + "</div>" : "") +
+                        '<p class="msg-body">' + esc(m.message) + "</p>" +
+                        '<div class="btn-row">' +
+                        (m.phone ? '<a class="btn sm" href="tel:' + esc(m.phone) + '">' + esc(m.phone) + "</a>" : "") +
+                        (m.email ? '<a class="btn sm" href="mailto:' + esc(m.email) + '">' + esc(m.email) + "</a>" : "") +
+                        (m.is_read
+                            ? ""
+                            : '<button class="btn sm" data-read="' + m.id + '">' + esc(tr("shopord.markRead")) + "</button>") +
+                        "</div></div>"
+                )
+                .join("");
+            host.querySelectorAll("[data-read]").forEach((b) => {
+                b.onclick = async () => {
+                    const id = b.getAttribute("data-read");
+                    try {
+                        await db.from("shop_messages").update({ is_read: true }).eq("id", id).select("id");
+                        const m = state.messages.find((x) => String(x.id) === String(id));
+                        if (m) m.is_read = true;
+                        renderShell();
+                        renderRows();
+                    } catch (err) {
+                        reportError(err);
+                    }
+                };
+            });
+        }
+
+        /* ----------------------------------------------------------- actions */
+        function viewOrder(id) {
+            const o = state.orders.find((x) => x.id === id);
+            if (!o) return;
+            const items = state.items[id] || [];
+            const body =
+                '<dl class="facts">' +
+                "<dt>" + esc(tr("shop.name")) + "</dt><dd>" + esc(o.name) + "</dd>" +
+                "<dt>" + esc(tr("shop.phone")) + "</dt><dd>" + esc(o.phone) + "</dd>" +
+                (o.email ? "<dt>" + esc(tr("shop.email")) + "</dt><dd>" + esc(o.email) + "</dd>" : "") +
+                (o.address ? "<dt>" + esc(tr("shop.address")) + "</dt><dd>" + esc(o.address) + "</dd>" : "") +
+                (o.note ? "<dt>" + esc(tr("shop.note")) + "</dt><dd>" + esc(o.note) + "</dd>" : "") +
+                "<dt>" + esc(tr("shop.payment")) + "</dt><dd>" + esc(tr(ShopStatus.pay(o.payment_method))) +
+                (o.payment_ref ? " · " + esc(o.payment_ref) : "") + "</dd>" +
+                "<dt>" + esc(tr("shop.subtotal")) + "</dt><dd>" + Cur.money(o.subtotal) + "</dd>" +
+                "<dt>" + esc(tr("shop.delivery")) + "</dt><dd>" + Cur.money(o.delivery_charge) + "</dd>" +
+                "<dt>" + esc(tr("shop.total")) + "</dt><dd><strong>" + Cur.money(o.total) + "</strong></dd>" +
+                "</dl>" +
+                '<div class="table-wrap"><table class="table"><thead><tr><th>' + esc(tr("shop.name")) +
+                '</th><th class="num">' + esc(tr("shop.quantity")) + '</th><th class="num">' + esc(tr("shop.total")) +
+                "</th></tr></thead><tbody>" +
+                items.map((i) => "<tr><td>" + esc(i.name) + (i.sku ? ' <code>' + esc(i.sku) + "</code>" : "") +
+                    '</td><td class="num">' + num(i.qty) + '</td><td class="num">' + Cur.money(i.total) + "</td></tr>").join("") +
+                "</tbody></table></div>" +
+                '<p class="note mt-1">' + esc(tr("shopord.stockNote")) + "</p>";
+
+            const foot = document.createElement("div");
+            foot.className = "btn-row";
+            const canMake = !o.sale_id && o.status !== "cancelled";
+            foot.innerHTML =
+                '<label class="field" style="min-width:180px"><span>' + esc(tr("shopord.account")) + "</span>" +
+                '<select id="accSel"><option value="">' + esc(tr("shopord.noAccount")) + "</option>" +
+                state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+                "</select></label>" +
+                '<div class="spacer"></div>' +
+                '<button class="btn" data-close>' + esc(tr("common.close")) + "</button>" +
+                (canMake ? '<button class="btn btn-primary" id="makeBtn">' + esc(tr("shopord.confirm")) + "</button>" : "");
+
+            const m = openModal({ title: tr("shopord.detail") + " · " + (o.order_no || ""), body: body, footer: foot, size: "wide" });
+            foot.querySelector("[data-close]").onclick = () => m.close();
+            const makeBtn = foot.querySelector("#makeBtn");
+            if (makeBtn) {
+                makeBtn.onclick = async () => {
+                    const acc = foot.querySelector("#accSel").value;
+                    m.close();
+                    await confirmOrder(id, acc ? num(acc) : null);
+                };
+            }
+        }
+
+        async function confirmOrder(id, accountId) {
+            if (state.busy) return;
+            if (!Perm.can("sales", "create")) {
+                toast(tr("err.noPermission"), "bad");
+                return;
+            }
+            if (!(await confirmDialog(tr("shopord.confirmQ")))) return;
+            state.busy = true;
+            // let the admin pick the account when the invoice is made from the row button
+            if (accountId === undefined) {
+                const acc = state.accounts.find((a) => a.type === "cash") || state.accounts[0];
+                accountId = acc ? acc.id : null;
+            }
+            try {
+                const res = must(await db.rpc("confirm_order", { p_order_id: id, p_account_id: accountId }));
+                const out = Array.isArray(res) ? res[0] : res;
+                toast(tr("shopord.confirmedToast", {
+                    no: (out && out.invoice_no) || "-",
+                    order: (out && out.order_no) || ""
+                }), "ok", 6000);
+                await reload();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        async function setStatus(id, status) {
+            if (!Perm.can("sales", status === "cancelled" ? "delete" : "edit")) {
+                toast(tr("err.noPermission"), "bad");
+                return;
+            }
+            if (status === "cancelled" && !(await confirmDialog(tr("shopord.cancelQ")))) return;
+            try {
+                const rows = must(await db.from("shop_orders").update({ status }).eq("id", id).select("id"));
+                if (!rows || !rows.length) throw new Error(tr("err.rls"));
+                toast(status === "cancelled" ? tr("shopord.cancelledToast") : tr("shopord.statusSaved"), "ok");
+                await reload();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        async function reload() {
+            try {
+                await loadAll();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+                Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+        }
+
+        (async function main() {
+            const s = await Shell.boot({ active: "shop-orders", title: "shopord.title" });
+            if (!s) return;
+            if (!(await requirePermission("sales", "view"))) return;
+            await reload();
+            document.addEventListener("langchange", () => location.reload());
+        })();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cart</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <div class="shop-section-head" style="margin-top:22px">
+            <div>
+                <h1 data-i18n="shop.cart">Cart</h1>
+                <div class="sub" id="count"></div>
+            </div>
+            <div class="spacer"></div>
+            <button class="shop-btn grey" id="clearBtn" data-i18n="shop.clearCart">Clear cart</button>
+        </div>
+
+        <div id="cartHost"></div>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        /** delivery charge for the current subtotal, from the shop settings */
+        function deliveryFor(subtotal) {
+            const s = Shop.settings || Shop.defaults;
+            const charge = num(s.delivery_charge);
+            const freeOver = num(s.free_delivery_over);
+            if (!charge) return 0;
+            if (freeOver > 0 && subtotal >= freeOver) return 0;
+            return charge;
+        }
+
+        function lineHtml(l) {
+            const total = r2(num(l.price) * num(l.qty));
+            return (
+                '<div class="shop-line" data-line="' + esc(l.product_id) + '">' +
+                '<a href="shop-product.html?id=' + esc(l.product_id) + '">' +
+                (l.image_url
+                    ? '<div class="shop-thumb"><img src="' + esc(l.image_url) + '" alt=""></div>'
+                    : '<div class="shop-thumb noimg" style="--tint:' + Shop.tint(l.product_id) +
+                      '"><span>' + esc(initials(l.name)) + "</span></div>") +
+                "</a>" +
+                '<div><a class="shop-line-name" href="shop-product.html?id=' + esc(l.product_id) + '">' +
+                esc(l.name) + "</a>" +
+                '<div class="shop-line-meta">' + Cur.money(l.price) + " / " + esc(l.unit || "pcs") + "</div></div>" +
+                '<div class="shop-line-end">' +
+                '<div class="qty-box"><button type="button" data-minus="' + esc(l.product_id) + '">' + SVG.minus + "</button>" +
+                '<input type="number" min="1" value="' + esc(l.qty) + '" data-qty="' + esc(l.product_id) + '">' +
+                '<button type="button" data-plus="' + esc(l.product_id) + '">' + SVG.plus + "</button></div>" +
+                '<div class="shop-line-total">' + Cur.money(total) + "</div>" +
+                '<button class="shop-heart" data-remove="' + esc(l.product_id) + '" type="button" title="' +
+                esc(tr("shop.remove")) + '">' + SVG.trash + "</button>" +
+                "</div></div>"
+            );
+        }
+
+        function paint() {
+            const lines = Store.cart();
+            const host = $("cartHost");
+            const countEl = $("count");
+            countEl.textContent = lines.length ? tr("shop.itemCount", { n: Store.cartCount() }) : "";
+            $("clearBtn").classList.toggle("hidden", !lines.length);
+
+            if (!lines.length) {
+                host.innerHTML = '<div class="shop-empty"><div class="shop-empty-icon">' + SVG.cart + "</div>" +
+                    "<h3>" + esc(tr("shop.cartEmpty")) + "</h3>" +
+                    '<p>' + esc(tr("shop.cartEmptySub")) + "</p>" +
+                    '<a class="shop-btn" href="shop-products.html">' + esc(tr("shop.shopNow")) + "</a></div>";
+                return;
+            }
+
+            const sub = Store.cartTotal();
+            const del = deliveryFor(sub);
+            const minOrder = num((Shop.settings || Shop.defaults).min_order);
+            const short = minOrder > 0 && sub < minOrder;
+
+            host.innerHTML =
+                '<div class="shop-two">' +
+                '<div class="shop-panel"><div class="shop-panel-head"><h2>' + esc(tr("shop.cart")) +
+                ' <span class="text-muted">(' + lines.length + ")</span></h2></div>" +
+                lines.map(lineHtml).join("") +
+                '<div class="shop-panel-body"><a class="shop-btn ghost" href="shop-products.html">' +
+                esc(tr("shop.continueShopping")) + "</a></div></div>" +
+
+                '<div class="shop-panel"><div class="shop-panel-head"><h2>' + esc(tr("shop.orderSummary")) + "</h2></div>" +
+                '<div class="shop-panel-body"><div class="shop-sum">' +
+                '<span class="label">' + esc(tr("shop.subtotal")) + "</span><span>" + Cur.money(sub) + "</span>" +
+                '<span class="label">' + esc(tr("shop.delivery")) + "</span><span>" +
+                (del ? Cur.money(del) : esc(tr("shop.free"))) + "</span>" +
+                '<span class="grand">' + esc(tr("shop.total")) + '</span><span class="grand">' +
+                Cur.money(sub + del) + "</span></div>" +
+                (short
+                    ? '<div class="shop-note-box warn mt-1">' +
+                      esc(tr("shop.minOrderNote", { amount: Cur.money(minOrder) })) + "</div>"
+                    : "") +
+                '<p class="text-muted mt-1" style="font-size:12px">' + esc(tr("shop.deliveryNote")) + "</p>" +
+                '<a class="shop-btn mt-1" style="width:100%" href="shop-checkout.html"' + (short ? ' aria-disabled="true"' : "") + ">" +
+                esc(tr("shop.checkout")) + " →</a>" +
+                "</div></div></div>";
+
+            host.querySelectorAll("[data-plus]").forEach((b) => {
+                b.onclick = () => {
+                    const id = b.getAttribute("data-plus");
+                    const line = Store.cart().find((l) => String(l.product_id) === String(id));
+                    Store.setQty(id, num(line && line.qty) + 1);
+                    paint();
+                };
+            });
+            host.querySelectorAll("[data-minus]").forEach((b) => {
+                b.onclick = () => {
+                    const id = b.getAttribute("data-minus");
+                    const line = Store.cart().find((l) => String(l.product_id) === String(id));
+                    const next = num(line && line.qty) - 1;
+                    if (next < 1) Store.removeFromCart(id);
+                    else Store.setQty(id, next);
+                    paint();
+                };
+            });
+            host.querySelectorAll("[data-qty]").forEach((inp) => {
+                inp.onchange = () => {
+                    Store.setQty(inp.getAttribute("data-qty"), inp.value);
+                    paint();
+                };
+            });
+            host.querySelectorAll("[data-remove]").forEach((b) => {
+                b.onclick = () => {
+                    Store.removeFromCart(b.getAttribute("data-remove"));
+                    toast(tr("shop.remove"), "info");
+                    paint();
+                };
+            });
+        }
+
+        (async function main() {
+            await shopBoot("cart");
+            $("clearBtn").onclick = async () => {
+                if (!Store.cart().length) return;
+                if (!(await confirmDialog(tr("shop.clearCartQ")))) return;
+                Store.clearCart();
+                paint();
+            };
+            paint();
+            document.addEventListener("shoplang", paint);
+        })();
+    </script>
+</body>
+
+</html>

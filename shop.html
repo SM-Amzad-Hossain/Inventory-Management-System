@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Order products from our shop - cash on delivery.">
+    <title>Shop</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <section class="shop-hero">
+            <div>
+                <h1 id="heroTitle" data-i18n="shop.heroTitle">Order from home</h1>
+                <p id="heroText" data-i18n="shop.heroText">Two minutes, no account needed.</p>
+                <div class="shop-hero-tags">
+                    <span data-i18n="shop.why2">Cash on delivery</span>
+                    <span data-i18n="shop.why3">Real stock</span>
+                    <span id="openTag" data-i18n="shop.hours">Open every day, 9am - 9pm</span>
+                </div>
+                <div class="shop-buy">
+                    <a class="btn btn-primary" href="shop-products.html" id="shopNowBtn" data-i18n="shop.shopNow">Shop now</a>
+                    <a class="shop-btn grey" href="shop-track.html" id="trackBtn" data-i18n="shop.trackTitle">Track order</a>
+                </div>
+            </div>
+            <div class="shop-hero-media" id="heroMedia">
+                <div>
+                    <div class="big" id="heroName">Shop</div>
+                    <div id="heroTagline" data-i18n="shop.name">Shop</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="shop-stats" id="stats">
+            <div class="shop-stat"><strong id="statProducts">-</strong><span data-i18n="shop.statProducts">Products</span></div>
+            <div class="shop-stat"><strong id="statCategories">-</strong><span data-i18n="shop.statCategories">Categories</span></div>
+            <div class="shop-stat"><strong id="statOrders">-</strong><span data-i18n="shop.statOrders">Orders delivered</span></div>
+        </section>
+
+        <section>
+            <div class="shop-section-head">
+                <div>
+                    <h2 data-i18n="shop.categories">Categories</h2>
+                    <div class="sub" data-i18n="shop.allProducts">All products</div>
+                </div>
+                <div class="spacer"></div>
+                <a class="shop-btn ghost" href="shop-products.html" id="allBtn" data-i18n="shop.allProducts">All products</a>
+            </div>
+            <div class="shop-chips" id="cats"></div>
+        </section>
+
+        <section>
+            <div class="shop-section-head">
+                <div>
+                    <h2 data-i18n="shop.featured">Featured</h2>
+                    <div class="sub" data-i18n="shop.featuredSub">Picked by the shop</div>
+                </div>
+            </div>
+            <div class="shop-grid" id="featured"></div>
+        </section>
+
+        <section>
+            <div class="shop-section-head">
+                <div>
+                    <h2 data-i18n="shop.allProducts">All products</h2>
+                    <div class="sub" id="count"></div>
+                </div>
+            </div>
+            <div class="shop-search mb-1" style="max-width:420px">
+                <span id="searchIcon"></span>
+                <input id="search" type="search" placeholder="Search products…" data-i18n-ph="shop.searchPh">
+            </div>
+            <div class="shop-grid" id="grid"></div>
+            <div id="empty" class="hidden"></div>
+        </section>
+
+        <section class="shop-why">
+            <div><span id="w1"></span><div><strong data-i18n="shop.why1">Order from home</strong>
+                <p data-i18n="shop.why1Sub">Two minutes, no account needed.</p></div></div>
+            <div><span id="w2"></span><div><strong data-i18n="shop.why2">Cash on delivery</strong>
+                <p data-i18n="shop.why2Sub">Pay when the parcel reaches you.</p></div></div>
+            <div><span id="w3"></span><div><strong data-i18n="shop.why3">Real stock</strong>
+                <p data-i18n="shop.why3Sub">What the site shows is what we have.</p></div></div>
+        </section>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        const state = { products: [], categories: [], stats: null, search: "", cat: "" };
+
+        function paintHero() {
+            const s = Shop.settings || Shop.defaults;
+            $("heroName").textContent = s.banner_title || Shop.name();
+            $("heroTagline").textContent = s.banner_text || s.tagline || tr("shop.why1Sub");
+            $("heroTitle").textContent = s.banner_title || tr("shop.heroTitle");
+            $("heroText").textContent = s.banner_text || s.about || tr("shop.heroText");
+            $("openTag").textContent = s.is_open === false
+                ? (s.closed_note || tr("shop.closedNote"))
+                : tr("shop.hours");
+
+            const media = $("heroMedia");
+            if (s.banner_url) {
+                media.innerHTML = '<img src="' + esc(s.banner_url) + '" alt="" ' +
+                    'onerror="this.parentNode.innerHTML=\'<div class=big>' + esc(Shop.name()) + '</div>\'">';
+            } else {
+                media.innerHTML = '<div><div class="big">' + esc(initials(Shop.name())) + "</div>" +
+                    "<div>" + esc(s.tagline || tr("shop.name")) + "</div></div>";
+            }
+        }
+
+        function paintStats() {
+            const st = state.stats || {};
+            const delivered = num(st.orders);
+            $("statProducts").textContent = num(st.products) || state.products.length;
+            $("statCategories").textContent = num(st.categories) || state.categories.length;
+            $("statOrders").textContent = delivered ? String(delivered) : "—";
+        }
+
+        function paintCategories() {
+            const box = $("cats");
+            if (!state.categories.length) {
+                box.innerHTML = "";
+                return;
+            }
+            box.innerHTML = state.categories
+                .map((c) => '<button class="shop-chip-btn" data-cat="' + esc(c.id) + '">' +
+                    esc(c.name) + " <span class=\"text-muted\">(" + num(c.product_count) + ")</span></button>")
+                .join("");
+            box.querySelectorAll("[data-cat]").forEach((b) => {
+                b.onclick = () => {
+                    state.cat = String(b.getAttribute("data-cat"));
+                    $("search").scrollIntoView({ behavior: "smooth", block: "center" });
+                    $("search").focus();
+                    paintGrid();
+                };
+            });
+        }
+
+        function featuredList() {
+            const picks = state.products.filter((p) => p.featured);
+            return (picks.length ? picks : state.products).slice(0, 4);
+        }
+
+        function paintFeatured() {
+            const list = featuredList();
+            const box = $("featured");
+            const head = box.previousElementSibling;
+            if (!list.length) {
+                box.innerHTML = "";
+                if (head) head.style.display = "none";
+                return;
+            }
+            box.innerHTML = list.map(productCard).join("");
+            wireProductCards(box, list);
+        }
+
+        function visible() {
+            const q = state.search;
+            return state.products.filter((p) => {
+                if (state.cat && String(p.category_id) !== state.cat) return false;
+                if (!q) return true;
+                const hay = ((p.name || "") + " " + (p.sku || "") + " " + (p.brand || "") + " " +
+                    (p.category_name || "")).toLowerCase();
+                return hay.includes(q);
+            });
+        }
+
+        function paintGrid() {
+            const rows = visible();
+            const box = $("grid");
+            const empty = $("empty");
+            $("count").textContent = tr("shop.showing", { n: rows.length });
+            // the category chips show what is selected
+            $$("#cats [data-cat]").forEach((b) =>
+                b.classList.toggle("on", String(b.getAttribute("data-cat")) === state.cat));
+            if (!rows.length) {
+                box.innerHTML = "";
+                empty.classList.remove("hidden");
+                empty.innerHTML = '<div class="shop-empty"><div class="shop-empty-icon">' + SVG.search + "</div>" +
+                    "<h3>" + esc(state.products.length ? tr("shop.noMatch") : tr("shop.noProducts")) + "</h3>" +
+                    '<a class="shop-btn" href="shop-products.html">' + esc(tr("shop.navShop")) + "</a></div>";
+                return;
+            }
+            empty.classList.add("hidden");
+            box.innerHTML = rows.map(productCard).join("");
+            wireProductCards(box, rows);
+        }
+
+        (async function main() {
+            await shopBoot("home");
+            paintHero();
+            $("searchIcon").innerHTML = SVG.search;
+            $("allBtn").innerHTML = esc(tr("shop.allProducts"));
+            $("shopNowBtn").textContent = tr("shop.shopNow");
+            $("trackBtn").textContent = tr("shop.trackTitle");
+            $("w1").innerHTML = SVG.truck;
+            $("w2").innerHTML = SVG.wallet;
+            $("w3").innerHTML = SVG.box;
+
+            $("search").oninput = debounce((e) => {
+                state.search = e.target.value.trim().toLowerCase();
+                paintGrid();
+            }, 150);
+
+            try {
+                const data = await Shop.catalogue();
+                state.products = data.products;
+                state.categories = data.categories;
+                state.stats = data.stats;
+                paintStats();
+                paintCategories();
+                paintFeatured();
+                paintGrid();
+            } catch (err) {
+                shopError($("grid"), err);
+                $("count").textContent = "";
+            }
+
+            document.addEventListener("shoplang", () => {
+                paintHero();
+                paintFeatured();
+                paintGrid();
+                paintCategories();
+                paintStats();
+            });
+        })();
+    </script>
+</body>
+
+</html>
