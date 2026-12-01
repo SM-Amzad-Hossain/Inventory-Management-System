@@ -52,12 +52,23 @@
         };
 
         const state = {
-            users: [], employees: [], perms: {}, role: "cashier", me: null, search: ""
+            users: [], employees: [], perms: {}, role: "cashier", me: null, search: "",
+            myRole: null, busy: false
         };
+
+        /* Only an admin creates users and changes roles. The database enforces
+           the same rule inside create_user() / set_user_role(); this copy just
+           hides what the user may not do. */
+        function isAdmin() {
+            return state.myRole === "admin" || Perm.role === "admin";
+        }
+        function canManage() {
+            return isAdmin() || Perm.can("users", "create");
+        }
 
         async function load() {
             const [profiles, emps, perms, session] = await Promise.all([
-                db.from("profiles").select("id,email,full_name,phone,role,employee_id,is_active,created_at").order("email"),
+                db.from("profiles").select("id,email,full_name,phone,role,employee_id,is_active,created_at,last_login_at").order("email"),
                 db.from("employees").select("id,name,code,is_active").order("name"),
                 db.from("role_permissions").select("role,perms"),
                 getSession()
@@ -67,6 +78,7 @@
             state.perms = {};
             (must(perms) || []).forEach((r) => (state.perms[r.role] = r.perms || {}));
             state.me = session && session.user ? session.user.id : null;
+            state.myRole = await Perm.fetchRole();
         }
 
         function permsOf(role) {
@@ -75,14 +87,27 @@
             return DEFAULT_PERMS[role] || {};
         }
 
+        function roleBadge(role) {
+            const cls = role === "admin" ? "ok" : role === "viewer" ? "" : "info";
+            return '<span class="badge ' + cls + '">' + esc(Perm.label(role)) + "</span>";
+        }
+
         function renderShell() {
             const me = state.users.find((u) => u.id === state.me);
+            const canWrite = canManage();
             Shell.set(
                 '<div class="page-head"><div><h1>' + esc(tr("usr.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("usr.sub")) + "</div></div>" +
                 '<div class="spacer"></div>' +
                 (me ? '<span class="badge ok">' + esc(tr("usr.yourRole")) + ": " + esc(Perm.label(me.role)) + "</span>" : "") +
-                '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.invite")) + "</button></div>" +
+                (canWrite
+                    ? '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.createBtn")) + "</button>"
+                    : "") +
+                "</div>" +
+
+                (canWrite
+                    ? ""
+                    : '<div class="card mb-2"><div class="card-body"><div class="badge warn">' + esc(tr("usr.readOnly")) + "</div></div></div>") +
 
                 '<div class="grid side">' +
 
@@ -95,6 +120,7 @@
                 "<th>" + esc(tr("common.name")) + "</th>" +
                 "<th>" + esc(tr("usr.role")) + "</th>" +
                 "<th>" + esc(tr("common.status")) + "</th>" +
+                "<th>" + esc(tr("usr.lastLogin")) + "</th>" +
                 '<th class="actions">' + esc(tr("common.actions")) + "</th>" +
                 "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>" +
 
@@ -102,19 +128,22 @@
                 '<div class="card-body">' +
                 '<p class="note">' + esc(tr("usr.permHint")) + "</p>" +
                 '<div class="field mt-1"><label for="roleSel">' + esc(tr("usr.selectRole")) + "</label>" +
-                '<select id="roleSel">' + ROLES.map((r) =>
+                '<select id="roleSel"' + (canWrite ? "" : " disabled") + ">" + ROLES.map((r) =>
                     '<option value="' + r + '"' + (r === state.role ? " selected" : "") + ">" + esc(Perm.label(r)) + "</option>").join("") +
                 "</select></div>" +
                 '<div class="table-wrap mt-2"><table class="table perm-table"><thead><tr>' +
                 "<th>" + esc(tr("usr.module")) + "</th>" +
                 PERM_ACTIONS.map((a) => '<th class="num">' + esc(tr("usr." + a)) + "</th>").join("") +
                 "</tr></thead><tbody id=\"permRows\"></tbody></table></div>" +
-                '<div class="btn-row mt-2"><button class="btn" id="resetBtn">' + esc(tr("usr.permReset")) + "</button>" +
-                '<button class="btn btn-primary" id="savePermBtn">' + esc(tr("common.save")) + "</button></div>" +
+                '<div class="btn-row mt-2"><button class="btn" id="resetBtn"' + (canWrite ? "" : " disabled") + ">" +
+                esc(tr("usr.permReset")) + "</button>" +
+                '<button class="btn btn-primary" id="savePermBtn"' + (canWrite ? "" : " disabled") + ">" +
+                esc(tr("common.save")) + "</button></div>" +
                 "</div></div></div>"
             );
             applyLang();
-            $("newBtn").onclick = () => openForm(null);
+            const newBtn = $("newBtn");
+            if (newBtn) newBtn.onclick = () => openForm(null);
             $("search").oninput = debounce((e) => {
                 state.search = e.target.value.trim().toLowerCase();
                 renderRows();
@@ -143,33 +172,52 @@
             const tb = $("rows");
             if (!tb) return;
             const rows = rowsVisible();
+            const canWrite = canManage();
             $("count").textContent = tr("common.showing", { n: rows.length, total: state.users.length });
             if (!rows.length) {
-                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("usr.noMatch")) + "</td></tr>";
+                tb.innerHTML = '<tr><td class="empty" colspan="6">' + esc(tr("usr.noMatch")) + "</td></tr>";
                 return;
             }
             tb.innerHTML = rows
                 .map((u) => {
                     const emp = state.employees.find((e) => String(e.id) === String(u.employee_id));
+                    const self = u.id === state.me;
+                    // the role can be changed inline; an admin's own row stays read-only here
+                    const roleCell = canWrite && !self
+                        ? '<select class="role-select" data-role-for="' + esc(u.id) + '" data-old="' + esc(u.role) + '"' +
+                          ' title="' + esc(tr("usr.quickRole")) + '" aria-label="' + esc(tr("usr.roleFor", { name: u.email || "" })) + '">' +
+                          ROLES.map((r) => '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" +
+                              esc(Perm.label(r)) + "</option>").join("") + "</select>"
+                        : roleBadge(u.role);
                     return "<tr>" +
-                        "<td>" + esc(u.email || "—") + (u.id === state.me ? ' <span class="badge info">' + esc(tr("usr.yourRole")) + "</span>" : "") + "</td>" +
+                        "<td>" + esc(u.email || "—") + (self ? ' <span class="badge info">' + esc(tr("usr.yourRole")) + "</span>" : "") + "</td>" +
                         "<td>" + esc(u.full_name || "—") + (emp ? '<div class="note">' + esc(emp.name) + "</div>" : "") + "</td>" +
-                        "<td><span class=\"badge " + (u.role === "admin" ? "ok" : "info") + "\">" + esc(Perm.label(u.role)) + "</span></td>" +
+                        "<td>" + roleCell + "</td>" +
                         "<td>" + (u.is_active === false
                             ? '<span class="badge bad">' + esc(tr("common.inactive")) + "</span>"
                             : '<span class="badge ok">' + esc(tr("common.active")) + "</span>") + "</td>" +
+                        '<td class="note">' + esc(u.last_login_at ? fmtDate(u.last_login_at, true) : tr("usr.never")) + "</td>" +
                         '<td class="actions">' +
-                        '<button class="icon-btn" data-edit="' + esc(u.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" +
-                        (u.id === state.me ? "" :
-                            '<button class="icon-btn danger" data-del="' + esc(u.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>") +
+                        (canWrite ? '<button class="icon-btn" data-edit="' + esc(u.id) + '" title="' + esc(tr("common.edit")) + '">' + SVG.edit + "</button>" : "") +
+                        (canWrite ? '<button class="icon-btn" data-pw="' + esc(u.id) + '" title="' + esc(tr("usr.resetPw")) + '">' + SVG.shield + "</button>" : "") +
+                        (canWrite && !self
+                            ? '<button class="icon-btn danger" data-del="' + esc(u.id) + '" title="' + esc(tr("common.delete")) + '">' + SVG.trash + "</button>"
+                            : "") +
                         "</td></tr>";
                 })
                 .join("");
+
             tb.querySelectorAll("[data-edit]").forEach((b) => {
                 b.onclick = () => openForm(state.users.find((u) => u.id === b.getAttribute("data-edit")));
             });
+            tb.querySelectorAll("[data-pw]").forEach((b) => {
+                b.onclick = () => openPassword(state.users.find((u) => u.id === b.getAttribute("data-pw")));
+            });
             tb.querySelectorAll("[data-del]").forEach((b) => {
                 b.onclick = () => remove(b.getAttribute("data-del"));
+            });
+            tb.querySelectorAll("[data-role-for]").forEach((sel) => {
+                sel.onchange = () => changeRole(sel);
             });
             Perm.apply(tb);
         }
@@ -178,23 +226,22 @@
             const tb = $("permRows");
             if (!tb) return;
             const p = permsOf(state.role);
-            const isAdmin = state.role === "admin";
+            const isAdminRole = state.role === "admin";
             const isViewer = state.role === "viewer";
             tb.innerHTML = MODULES.map((m) => {
                 const cells = PERM_ACTIONS.map((a) => {
-                    const on = isAdmin ? true : isViewer ? a === "view" : !!(p[m] && p[m][a]);
-                    const locked = isAdmin || isViewer;
+                    const on = isAdminRole ? true : isViewer ? a === "view" : !!(p[m] && p[m][a]);
+                    const locked = isAdminRole || isViewer;
                     return '<td class="num">' +
                         '<input type="checkbox" data-m="' + m + '" data-a="' + a + '" style="width:auto"' +
                         (on ? " checked" : "") + (locked ? " disabled" : "") + "></td>";
                 }).join("");
                 return "<tr><td>" + esc(tr("perm.m." + m)) + "</td>" + cells + "</tr>";
             }).join("");
-            const hint = $("permHint");
-            if (hint) hint.textContent = isAdmin ? tr("usr.permHint") : "";
         }
 
         async function savePerms() {
+            if (!canManage()) return toast(tr("usr.adminOnly"), "warn");
             if (state.role === "admin" || state.role === "viewer") {
                 return toast(tr("usr.permHint"), "info");
             }
@@ -214,24 +261,63 @@
             }
         }
 
-        function roleOptions(selected) {
-            return ROLES.map((r) => '<option value="' + r + '"' + (r === selected ? " selected" : "") + ">" + esc(Perm.label(r)) + "</option>").join("");
+        /* ------------------------------------------------------- role change */
+        async function changeRole(select) {
+            const id = select.getAttribute("data-role-for");
+            const old = select.getAttribute("data-old");
+            const next = select.value;
+            if (next === old) return;
+            const user = state.users.find((u) => u.id === id);
+            try {
+                must(await db.rpc("set_user_role", { p_user_id: id, p_role: next }));
+                toast(tr("usr.roleChanged", { from: Perm.label(old), to: Perm.label(next) }), "ok");
+                await reload();
+            } catch (err) {
+                select.value = old;       // put the select back where it was
+                reportError(err);
+            }
+        }
+
+        /* ------------------------------------------------------------ form */
+        function roleOptions(selected, withAdmin) {
+            return ROLES.filter((r) => withAdmin || r !== "admin" || selected === "admin")
+                .map((r) => '<option value="' + r + '"' + (r === selected ? " selected" : "") + ">" +
+                    esc(Perm.label(r)) + "</option>").join("");
+        }
+
+        function randomPassword() {
+            const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            let out = "";
+            for (let i = 0; i < 10; i++) out += chars[Math.floor(Math.random() * chars.length)];
+            return out;
         }
 
         function openForm(u) {
             const editing = !!u;
             const isSelf = editing && u.id === state.me;
+            if (!canManage()) return toast(tr("usr.adminOnly"), "warn");
             const form = document.createElement("form");
             form.className = "form-grid";
             form.innerHTML =
-                '<div class="field"><label for="uemail">' + esc(tr("usr.email")) + ' <span class="req">*</span></label>' +
-                '<input id="uemail" type="email" required maxlength="160" value="' + esc(u ? u.email || "" : "") + '"' + (editing ? " readonly" : "") + "></div>" +
+                '<div class="field" style="grid-column:1/-1"><label for="uemail">' + esc(tr("usr.email")) +
+                ' <span class="req">*</span></label>' +
+                '<input id="uemail" type="email" required maxlength="160" autocomplete="off" value="' +
+                esc(u ? u.email || "" : "") + '"' + (editing ? " readonly" : "") + "></div>" +
                 '<div class="field"><label for="uname">' + esc(tr("usr.fullName")) + "</label>" +
                 '<input id="uname" maxlength="120" value="' + esc(u ? u.full_name || "" : "") + '"></div>' +
                 '<div class="field"><label for="uphone">' + esc(tr("usr.phone")) + "</label>" +
                 '<input id="uphone" maxlength="30" value="' + esc(u ? u.phone || "" : "") + '"></div>' +
-                '<div class="field"><label for="urole">' + esc(tr("usr.role")) + "</label>" +
-                '<select id="urole"' + (isSelf ? " disabled" : "") + ">" + roleOptions(u ? u.role : "cashier") + "</select></div>" +
+
+                '<div class="field"><label for="urole">' + esc(tr("usr.role")) + '</label>' +
+                '<select id="urole"' + (isSelf ? " disabled" : "") + ">" + roleOptions(u ? u.role : "cashier", isAdmin()) +
+                "</select>" + (isSelf ? '<small>' + esc(tr("usr.cannotChangeSelf")) + "</small>" : "") + "</div>" +
+
+                '<div class="field"><label for="uactive">' + esc(tr("common.status")) + "</label>" +
+                '<select id="uactive"' + (isSelf ? " disabled" : "") + ">" +
+                '<option value="1"' + (!u || u.is_active !== false ? " selected" : "") + ">" + esc(tr("common.active")) + "</option>" +
+                '<option value="0"' + (u && u.is_active === false ? " selected" : "") + ">" + esc(tr("common.inactive")) + "</option>" +
+                "</select><small>" + esc(tr("usr.activeHint")) + "</small></div>" +
+
                 '<div class="field"><label for="uemp">' + esc(tr("usr.employee")) + "</label>" +
                 '<select id="uemp"><option value="">—</option>' +
                 state.employees
@@ -239,75 +325,202 @@
                         (u && String(u.employee_id) === String(e.id) ? " selected" : "") + ">" + esc(e.name) + "</option>")
                     .join("") +
                 "</select></div>" +
-                '<div class="field"><label for="uactive">' + esc(tr("common.status")) + "</label>" +
-                '<select id="uactive"' + (isSelf ? " disabled" : "") + ">" +
-                '<option value="1"' + (!u || u.is_active !== false ? " selected" : "") + ">" + esc(tr("common.active")) + "</option>" +
-                '<option value="0"' + (u && u.is_active === false ? " selected" : "") + ">" + esc(tr("common.inactive")) + "</option></select></div>" +
+
+                '<div class="field" style="grid-column:1/-1"><label for="upw">' + esc(tr("usr.password")) +
+                "</label>" +
+                '<div style="display:flex;gap:8px">' +
+                '<input id="upw" type="password" minlength="6" maxlength="72" autocomplete="new-password" ' +
+                'style="flex:1 1 auto" placeholder="' + esc(editing ? tr("usr.passwordKeep") : tr("usr.passwordMin")) + '">' +
+                '<button class="btn" type="button" id="genPw">' + esc(tr("usr.generate")) + "</button>" +
+                "</div>" +
+                "<small>" + esc(editing ? tr("usr.passwordKeep") : tr("usr.passwordHint")) + "</small></div>" +
+
+                (!editing
+                    ? '<label class="field" style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1">' +
+                      '<input id="umust" type="checkbox" style="width:auto"><span>' + esc(tr("usr.mustChange")) + "</span></label>"
+                    : "") +
+
                 '<p class="note" style="grid-column:1/-1">' + esc(tr("usr.inviteHint")) + "</p>" +
                 '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
-                esc(editing ? tr("common.update") : tr("common.save")) + "</button></div>";
+                esc(editing ? tr("common.update") : tr("usr.createBtn")) + "</button></div>";
 
-            const m = openModal({ title: editing ? tr("common.edit") : tr("usr.invite"), body: form, size: "lg" });
+            const m = openModal({
+                title: editing ? tr("usr.editTitle") : tr("usr.createTitle"),
+                body: form,
+                size: "lg"
+            });
+
+            form.querySelector("#genPw").onclick = () => {
+                const input = form.querySelector("#upw");
+                input.value = randomPassword();
+                input.type = "text";
+                form.querySelector("#genPw").textContent = tr("usr.generate");
+            };
+
             form.onsubmit = async (e) => {
                 e.preventDefault();
+                if (state.busy) return;
                 const email = form.querySelector("#uemail").value.trim().toLowerCase();
                 if (!email) return toast(tr("usr.noEmail"), "warn");
                 const role = form.querySelector("#urole").value;
-                const payload = {
-                    email,
-                    full_name: form.querySelector("#uname").value.trim() || null,
-                    phone: form.querySelector("#uphone").value.trim() || null,
-                    role,
-                    employee_id: form.querySelector("#uemp").value || null,
-                    is_active: form.querySelector("#uactive").value === "1"
-                };
-                // never let the last admin demote himself
+                const password = form.querySelector("#upw").value;
+                const active = form.querySelector("#uactive").value === "1";
+
+                // an existing user can be edited without the create RPC
                 if (editing) {
-                    const admins = state.users.filter((x) => x.role === "admin" && x.is_active !== false);
-                    if (u.role === "admin" && role !== "admin" && admins.length <= 1) {
+                    if (u.role === "admin" && role !== "admin" && !isAdmin()) {
                         return toast(tr("usr.lastAdmin"), "warn");
                     }
-                }
-                try {
-                    if (editing) {
-                        must(await db.from("profiles").update(payload).eq("id", u.id).select("id"));
-                        toast(tr("usr.updated"), "ok");
-                    } else {
-                        const existing = await db.from("profiles").select("id").eq("email", email).maybeSingle();
-                        if (existing.data) {
-                            must(await db.from("profiles").update(payload).eq("id", existing.data.id).select("id"));
+                    try {
+                        if (password && password.length < 6) return toast(tr("usr.passwordMin"), "warn");
+                        const payload = {
+                            full_name: form.querySelector("#uname").value.trim() || null,
+                            phone: form.querySelector("#uphone").value.trim() || null,
+                            role: isSelf ? u.role : role,
+                            employee_id: form.querySelector("#uemp").value || null,
+                            is_active: isSelf ? u.is_active !== false : active
+                        };
+                        if (!isSelf && role !== u.role) {
+                            must(await db.rpc("set_user_role", { p_user_id: u.id, p_role: role, p_active: active }));
+                            must(await db.from("profiles").update({ full_name: payload.full_name, phone: payload.phone,
+                                employee_id: payload.employee_id }).eq("id", u.id).select("id"));
                         } else {
-                            // a profile row must belong to a real auth user; linking by email
-                            const rpc = await db.rpc("profile_for_email", { p_email: email });
-                            if (rpc.error) throw rpc.error;
-                            must(await db.from("profiles").update(payload).eq("id", rpc.data).select("id"));
+                            const rows = must(await db.from("profiles").update(payload).eq("id", u.id).select("id"));
+                            if (!rows || !rows.length) throw new Error(tr("err.rls"));
                         }
-                        toast(tr("usr.saved"), "ok");
+                        if (password) {
+                            must(await db.rpc("set_user_password", { p_user_id: u.id, p_password: password, p_must_change: false }));
+                        }
+                        m.close();
+                        toast(tr("usr.updated"), "ok");
+                        await reload();
+                    } catch (err) {
+                        reportError(err);
                     }
+                    return;
+                }
+
+                if (password && password.length < 6) {
+                    return toast(tr("usr.passwordMin"), "warn");
+                }
+                state.busy = true;
+                const submit = form.querySelector('button[type="submit"]');
+                submit.disabled = true;
+                try {
+                    const res = must(await db.rpc("create_user", {
+                        p_user: {
+                            email,
+                            password: password || null,
+                            full_name: form.querySelector("#uname").value.trim() || null,
+                            phone: form.querySelector("#uphone").value.trim() || null,
+                            role,
+                            employee_id: form.querySelector("#uemp").value || null,
+                            is_active: active,
+                            must_change_pw: !!(form.querySelector("#umust") && form.querySelector("#umust").checked)
+                        }
+                    }));
+                    const out = Array.isArray(res) ? res[0] : res;
                     m.close();
-                    await load();
-                    Perm.loaded = false;
-                    await Perm.load(true);
-                    renderRows();
+                    toast(out && out.created === false ? tr("usr.emailTaken") : tr("usr.created"), "ok", 6000);
+                    // show the password once, so the admin can hand it over
+                    if (password) showCredentials(out && out.email ? out.email : email, password);
+                    await reload();
+                } catch (err) {
+                    reportError(err);
+                } finally {
+                    state.busy = false;
+                    submit.disabled = false;
+                }
+            };
+            const nameInput = form.querySelector("#uname");
+            if (nameInput && !editing) nameInput.focus();
+            else form.querySelector("#uemail").focus();
+        }
+
+        function openPassword(u) {
+            if (!u) return;
+            if (!canManage()) return toast(tr("usr.adminOnly"), "warn");
+            const form = document.createElement("form");
+            form.className = "form-grid";
+            form.innerHTML =
+                '<p class="note" style="grid-column:1/-1">' + esc(u.email || "") + " — " + esc(tr("usr.resetPwQ")) + "</p>" +
+                '<div class="field" style="grid-column:1/-1"><label for="npw">' + esc(tr("usr.password")) + "</label>" +
+                '<div style="display:flex;gap:8px"><input id="npw" type="text" minlength="6" maxlength="72" style="flex:1 1 auto">' +
+                '<button class="btn" type="button" id="gen2">' + esc(tr("usr.generate")) + "</button></div>" +
+                "<small>" + esc(tr("usr.passwordMin")) + "</small></div>" +
+                '<label class="field" style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1">' +
+                '<input id="must" type="checkbox" style="width:auto"><span>' + esc(tr("usr.mustChange")) + "</span></label>" +
+                '<div class="btn-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">' +
+                esc(tr("usr.resetPw")) + "</button></div>";
+            const m = openModal({ title: tr("usr.resetPwTitle"), body: form, size: "lg" });
+            form.querySelector("#npw").value = randomPassword();
+            form.querySelector("#gen2").onclick = () => {
+                form.querySelector("#npw").value = randomPassword();
+            };
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const pw = form.querySelector("#npw").value;
+                if (pw.length < 6) return toast(tr("usr.passwordMin"), "warn");
+                try {
+                    must(await db.rpc("set_user_password", {
+                        p_user_id: u.id, p_password: pw, p_must_change: form.querySelector("#must").checked
+                    }));
+                    m.close();
+                    toast(tr("usr.passwordSet"), "ok");
+                    showCredentials(u.email, pw);
                 } catch (err) {
                     reportError(err);
                 }
             };
-            form.querySelector("#uname") && form.querySelector("#uname").focus();
+        }
+
+        /** Show a password once, with a copy button. */
+        function showCredentials(email, password) {
+            const box = document.createElement("div");
+            box.innerHTML =
+                '<p class="note">' + esc(email || "") + "</p>" +
+                '<div class="field"><label for="shownPw">' + esc(tr("usr.password")) + "</label>" +
+                '<input id="shownPw" readonly value="' + esc(password) + '"></div>' +
+                '<div class="btn-row mt-1"><button class="btn" type="button" id="copyPw">' +
+                esc(tr("usr.copyPw")) + "</button></div>";
+            openModal({ title: tr("usr.created"), body: box });
+            const btn = document.getElementById("copyPw");
+            if (btn) {
+                btn.onclick = async () => {
+                    try {
+                        await navigator.clipboard.writeText(password);
+                    } catch (e) {
+                        const input = document.getElementById("shownPw");
+                        input.select();
+                        document.execCommand && document.execCommand("copy");
+                    }
+                    toast(tr("usr.copied"), "ok");
+                };
+            }
         }
 
         async function remove(id) {
             const u = state.users.find((x) => x.id === id);
             if (!u) return;
-            if (u.role === "admin" && state.users.filter((x) => x.role === "admin").length <= 1) {
+            if (!canManage()) return toast(tr("usr.adminOnly"), "warn");
+            const admins = state.users.filter((x) => x.role === "admin" && x.is_active !== false);
+            if (u.role === "admin" && admins.length <= 1) {
                 return toast(tr("usr.lastAdmin"), "warn");
             }
             if (!(await confirmDialog(tr("usr.deleteConfirm")))) return;
             try {
                 must(await db.from("profiles").delete().eq("id", id));
                 toast(tr("usr.deleted"), "ok");
+                await reload();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        async function reload() {
+            try {
                 await load();
-                renderRows();
+                renderShell();
             } catch (err) {
                 reportError(err);
             }

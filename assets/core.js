@@ -206,6 +206,10 @@ const SQL_FILES = {
     "shop_settings", "shop_orders", "shop_order_items", "shop_messages", "shop_wishlist",
     "v_shop_products", "v_shop_categories", "v_shop_stats",
     "place_order", "track_order", "send_message", "toggle_wishlist", "confirm_order"
+  ],
+  "07-users.sql": [
+    "create_user", "set_user_role", "set_user_password", "auth_login",
+    "is_admin", "can_manage_users", "user_hash_password", "backup_json"
   ]
 };
 

@@ -63,8 +63,23 @@
             return "dashboard.html";
         };
 
-        db.auth.getSession().then(({ data }) => {
-            if (data.session) location.replace(nextPage());
+        /* an admin can ask a new user to change the password at first sign-in */
+        async function mustChangePassword() {
+            try {
+                const { data } = await db.from("profiles").select("must_change_pw").eq("id", (await getSession()).user.id).maybeSingle();
+                return !!(data && data.must_change_pw);
+            } catch (e) {
+                return false; // older database without the column
+            }
+        }
+
+        db.auth.getSession().then(async ({ data }) => {
+            if (!data.session) return;
+            if (await mustChangePassword()) {
+                location.replace("settings.html?pw=1&next=" + encodeURIComponent(nextPage()));
+                return;
+            }
+            location.replace(nextPage());
         });
 
         $("loginForm").addEventListener("submit", async (e) => {
