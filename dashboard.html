@@ -26,6 +26,9 @@
             accounts: [],
             expenses: [],
             loans: [],
+            staff: [],
+            attToday: [],
+            salariesDue: [],
             low: []
         };
 
@@ -35,7 +38,7 @@
             const monthStart = firstOfMonthISO();
             const today = todayISO();
 
-            const [products, customers, suppliers, sales, purchases, accounts, expenses, loans] = await Promise.all([
+            const [products, customers, suppliers, sales, purchases, accounts, expenses, loans, staff, attToday, salariesDue] = await Promise.all([
                 db.from("products").select("id,name,sku,quantity,reorder_level,price,cost").eq("is_active", true),
                 db.from("customers").select("id,name,phone,type").order("name"),
                 db.from("suppliers").select("id,name,phone"),
@@ -44,7 +47,10 @@
                 db.from("purchases").select("id,bill_no,total,paid,date").gte("date", monthStart),
                 db.from("v_account_balance").select("id,name,type,balance"),
                 db.from("expenses").select("id,date,amount").gte("date", monthStart),
-                db.from("v_loan_balance").select("id,type,balance")
+                db.from("v_loan_balance").select("id,type,balance"),
+                db.from("employees").select("id,name,is_active").eq("is_active", true),
+                db.from("attendance").select("id,status").eq("date", todayISO()),
+                db.from("v_employee_status").select("id,salary_due").gt("salary_due", 0)
             ]);
 
             state.products = must(products) || [];
@@ -55,6 +61,9 @@
             state.accounts = must(accounts) || [];
             state.expenses = must(expenses) || [];
             state.loans = must(loans) || [];
+            state.staff = must(staff) || [];
+            state.attToday = must(attToday) || [];
+            state.salariesDue = must(salariesDue) || [];
 
             state.low = state.products
                 .filter((p) => num(p.quantity) <= num(p.reorder_level))
@@ -76,7 +85,10 @@
                 cash: state.accounts.reduce((a, x) => a + num(x.balance), 0),
                 monthExpense: state.expenses.reduce((a, x) => a + num(x.amount), 0),
                 loanGiven: state.loans.filter((l) => l.type === "given").reduce((a, l) => a + num(l.balance), 0),
-                loanTaken: state.loans.filter((l) => l.type === "taken").reduce((a, l) => a + num(l.balance), 0)
+                loanTaken: state.loans.filter((l) => l.type === "taken").reduce((a, l) => a + num(l.balance), 0),
+                staff: state.staff.length,
+                presentToday: state.attToday.filter((a) => ["present", "late", "half_day"].includes(a.status)).length,
+                salaryDue: state.salariesDue.reduce((a, r) => a + num(r.salary_due), 0)
             };
 
             return { stats, recent };
@@ -149,6 +161,12 @@
                 statCard("warn", "users", tr("loan.payable"), Cur.money(stats.loanTaken), tr("loan.title")) +
                 "</div>" +
 
+                (stats.staff ? '<div class="grid cols-3 mb-2">' +
+                statCard("ok", "users", tr("common.employee"), String(stats.staff), tr("att.title")) +
+                statCard("info", "check", tr("att.present"), stats.presentToday + " / " + stats.staff, tr("att.title")) +
+                statCard(stats.salaryDue > 0 ? "bad" : "ok", "wallet", tr("emp.salaryDue"), Cur.money(stats.salaryDue), tr("pay.title")) +
+                "</div>" : "") +
+
                 '<div class="grid cols-4 mb-2">' +
                 statCard("", "box", tr("dash.products"), String(state.products.length), tr("dash.stockValue") + ": " + Cur.money(stats.stockCost)) +
                 statCard("", "users", tr("dash.customers"), String(state.customers.length), "") +
@@ -182,6 +200,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
             if (!s) return;
+            if (!(await requirePermission("dashboard", "view"))) return;
             Shell.set('<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>");
             try {
                 const data = await loadAll();

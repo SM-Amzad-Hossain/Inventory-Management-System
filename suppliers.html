@@ -38,7 +38,7 @@
                 '<div class="page-head"><div><h1>' + esc(tr("sup.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("sup.sub")) + "</div></div>" +
                 '<div class="spacer"></div>' +
-                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("sup.new")) + "</button>" +
+                '<button class="btn btn-primary" id="newBtn" data-perm="parties:create">' + (SVG.plus || "") + esc(tr("sup.new")) + "</button>" +
                 "</div>" +
                 '<div class="card"><div class="toolbar">' +
                 '<div class="search">' + (SVG.search || "") +
@@ -273,6 +273,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "suppliers", title: "sup.title" });
             if (!s) return;
+            if (!(await requirePermission("parties", "view"))) return;
             try {
                 await load();
                 renderShell();

@@ -177,6 +177,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "stock-report", title: "strep.title" });
             if (!s) return;
+            if (!(await requirePermission("reports", "view"))) return;
             try {
                 await load();
                 renderShell();

@@ -38,7 +38,7 @@
                 '<div class="page-head"><div><h1>' + esc(tr("cat.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("cat.sub")) + "</div></div>" +
                 '<div class="spacer"></div>' +
-                '<button class="btn btn-primary" id="newBtn">' + (SVG.plus || "") + esc(tr("cat.new")) + "</button>" +
+                '<button class="btn btn-primary" id="newBtn" data-perm="products:create">' + (SVG.plus || "") + esc(tr("cat.new")) + "</button>" +
                 "</div>" +
                 '<div class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
                 "<th>" + esc(tr("cat.name")) + "</th>" +
@@ -142,6 +142,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "categories", title: "cat.title" });
             if (!s) return;
+            if (!(await requirePermission("products", "view"))) return;
             try {
                 await load();
                 renderShell();

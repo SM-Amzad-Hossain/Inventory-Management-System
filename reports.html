@@ -433,6 +433,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "reports", title: "rep.title" });
             if (!s) return;
+            if (!(await requirePermission("reports", "view"))) return;
             try {
                 await load();
             } catch (err) {

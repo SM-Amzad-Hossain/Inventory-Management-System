@@ -27,6 +27,12 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `expenses.html` | Expenses with categories, today / month totals |
 | `loans.html` | Personal loans — given & taken, repayments, overdue badge |
 | `reports.html` | Profit & loss, sales by product, purchases by supplier, expense breakdown |
+| `employees.html` | Employees, departments, designations, advances, performance, documents |
+| `attendance.html` | Daily attendance sheet, present / late / half-day / absent / leave |
+| `leaves.html` | Leave requests with approval; unpaid leave feeds the payroll |
+| `payroll.html` | Monthly payroll — build, review, pay from an account |
+| `users.html` | Users, roles and the permission grid |
+| `backup.html` | JSON / CSV download and the activity log |
 | `settings.html` | Company profile, currency, language, QR toggle, DB health check |
 
 ## Setup (one time)
@@ -38,6 +44,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
    sql/02-stock-trigger.sql stock_movements keeps products.quantity in sync
    sql/03-functions.sql     save_sale / delete_sale / save_purchase / delete_purchase
    sql/04-accounts.sql      accounts, transactions, expenses, loans, money triggers
+   sql/05-hrm.sql           HRM, payroll, roles & permissions, activity, backup
    ```
 
    The settings page shows a live check of what is missing.
@@ -87,6 +94,44 @@ Manual rows (`reference_type = 'manual'`) are yours to add and remove.
 
 `reports.html` computes **cost of goods sold** from each sold line x the product's
 `cost`, so keep product costs up to date for a correct gross profit.
+
+## HRM and payroll
+
+Attendance, leave and salary hang off `employees`. Each employee has a salary and a
+`pay_type`:
+
+* **monthly** — full salary, minus unpaid leave (one day = salary / 30) and minus any
+  advance taken that month.
+* **daily** — salary x the days marked present / late / half-day that month.
+
+`run_payroll(month)` builds the rows in `salaries`; `pay_salary(month, account)` marks
+them paid and writes one **money out** row per employee to `account_transactions`, so
+payroll shows up in the accounts page and the profit & loss report like any expense.
+`pay_advance()` pays an advance and posts the same kind of row. Running payroll twice
+never double-charges: already paid rows are skipped.
+
+Approving leave with `decide_leave()` fills the attendance sheet for paid leave types;
+unpaid leave is only used by the payroll calculation.
+
+## Roles and permissions
+
+Every user has a `profiles.role`. The seven roles are admin, manager, cashier,
+storekeeper, accountant, hrm and viewer. What a role may do per module is stored in
+`role_permissions` as `{ "sales": { "view": true, "create": true } }` and edited in
+**Users & Roles**. Admin is never restricted; viewer may only look. `sql/05-hrm.sql`
+seeds sensible defaults, so a new install works immediately.
+
+The database enforces this through `public.can(module, action)`; the pages call
+`requirePermission(module)` and hide buttons marked `data-perm="module:action"`, so a
+role without rights does not even see the button. A new login is created in Supabase →
+Authentication → Users; then save it once in **Users** with a role.
+
+## Backup
+
+`backup.html` downloads either the whole database as one JSON document (via the
+`backup_json()` function, every table) or a single table as CSV. The same page shows the
+activity log written by `log_activity()`. This is a backup, not a restore button — keep
+the file somewhere safe.
 
 ## Language
 

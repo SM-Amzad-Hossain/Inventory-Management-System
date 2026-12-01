@@ -164,6 +164,7 @@
         (async function main() {
             const s = await Shell.boot({ active: "stock", title: "stock.title" });
             if (!s) return;
+            if (!(await requirePermission("products", "view"))) return;
             try {
                 await Promise.all([loadProducts(), loadMovements()]);
                 renderShell();
