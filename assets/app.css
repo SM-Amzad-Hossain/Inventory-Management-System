@@ -718,3 +718,44 @@ html[dir="rtl"] select,
 html[dir="rtl"] textarea { text-align: right; }
 html[dir="rtl"] input[type="number"],
 html[dir="rtl"] input[type="email"] { direction: ltr; text-align: right; }
+
+/* ------------------------------------------------- shop order desk & chips */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.chip-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: #334155;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip-btn:hover { border-color: var(--brand-600); color: var(--brand-600); }
+.chip-btn.on { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }
+.chip-btn.on .text-muted { color: #e0e7ff; }
+
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 14px; font-size: 13px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 500; }
+
+.modal.wide { max-width: 720px; }
+
+.btn.sm { padding: 5px 10px; font-size: 12.5px; }
+
+.msg-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+}
+.msg-card.unread { border-color: #fcd34d; background: #fffdf5; }
+.msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.msg-head .spacer { flex: 1 1 auto; }
+.msg-sub { font-size: 12.5px; font-weight: 600; color: #475569; }
+.msg-body { font-size: 13px; margin: 4px 0 8px; white-space: pre-wrap; }

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Track order</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <div class="shop-section-head" style="margin-top:22px">
+            <div>
+                <h1 data-i18n="shop.trackTitle">Track your order</h1>
+                <div class="sub" data-i18n="shop.trackSub">Enter your order number and the phone you ordered with.</div>
+            </div>
+        </div>
+
+        <div class="shop-panel" style="max-width:560px">
+            <div class="shop-panel-body">
+                <form class="shop-form" id="trackForm">
+                    <div>
+                        <label for="no" data-i18n="shop.orderNo">Order number</label>
+                        <input id="no" required maxlength="30" placeholder="ORD-00001" data-i18n-ph="shop.trackPh">
+                    </div>
+                    <div>
+                        <label for="phone" data-i18n="shop.phone">Mobile number</label>
+                        <input id="phone" required maxlength="30" inputmode="tel" autocomplete="tel" placeholder="01712345678">
+                    </div>
+                    <button class="shop-btn" id="trackBtn" type="submit" data-i18n="shop.trackBtn">Find my order</button>
+                </form>
+            </div>
+        </div>
+
+        <div id="result" class="mt-2"></div>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        let found = null;
+
+        function paintResult() {
+            const host = $("result");
+            if (!found) {
+                host.innerHTML = "";
+                return;
+            }
+            const cls = Shop.statusClass(found.status);
+            host.innerHTML =
+                '<div class="shop-panel" style="max-width:720px"><div class="shop-panel-head">' +
+                '<h2>' + esc(found.order_no) + "</h2>" +
+                '<span class="badge ' + cls + '">' + esc(tr(Shop.statusKey(found.status))) + "</span>" +
+                '<div class="spacer"></div><strong>' + Cur.money(found.total) + "</strong></div>" +
+                '<div class="shop-panel-body">' +
+                '<dl class="shop-facts"><dt>' + esc(tr("shop.name")) + "</dt><dd>" + esc(found.name) + "</dd>" +
+                "<dt>" + esc(tr("shop.placedOn")) + "</dt><dd>" + esc(fmtDate(found.created_at, true)) + "</dd>" +
+                "<dt>" + esc(tr("shop.payment")) + "</dt><dd>" + esc(tr(Shop.paymentKey(found.payment_method))) + "</dd></dl>" +
+                (found.items || []).map((i) =>
+                    '<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)">' +
+                    "<span>" + esc(i.name) + ' <span class="text-muted">× ' + num(i.qty) + "</span></span>" +
+                    "<span>" + Cur.money(i.total) + "</span></div>").join("") +
+                '<p class="text-muted mt-1" style="font-size:12px">' + esc(tr("shop.agreeNote")) + "</p>" +
+                "</div></div>";
+        }
+
+        async function track() {
+            const no = $("no").value.trim();
+            const phone = $("phone").value.trim();
+            if (!no || !phone) {
+                toast(tr("err.required"), "warn");
+                return;
+            }
+            const btn = $("trackBtn");
+            btn.disabled = true;
+            btn.textContent = tr("shop.loading");
+            try {
+                const res = must(await db.rpc("track_order", { p_order_no: no, p_phone: phone }));
+                found = Array.isArray(res) ? res[0] : res;
+                paintResult();
+            } catch (err) {
+                found = null;
+                paintResult();
+                $("result").innerHTML = '<div class="shop-note-box warn" style="max-width:560px">' +
+                    esc(tr("shop.trackFail")) + " <span class=\"text-muted\">(" + esc(errorMessage(err)) + ")</span></div>";
+            } finally {
+                btn.disabled = false;
+                btn.textContent = tr("shop.trackBtn");
+            }
+        }
+
+        (async function main() {
+            await shopBoot("track");
+            const q = new URLSearchParams(location.search);
+            if (q.get("no")) $("no").value = q.get("no");
+            const saved = Store.address();
+            if (saved && saved.phone) $("phone").value = saved.phone;
+            $("trackForm").onsubmit = (e) => {
+                e.preventDefault();
+                track();
+            };
+            document.addEventListener("shoplang", paintResult);
+        })();
+    </script>
+</body>
+
+</html>

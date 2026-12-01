@@ -33,6 +33,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `payroll.html` | Monthly payroll — build, review, pay from an account |
 | `users.html` | Users, roles and the permission grid |
 | `backup.html` | JSON / CSV download and the activity log |
+| `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
 | `settings.html` | Company profile, currency, language, QR toggle, DB health check |
 
 ## Setup (one time)
@@ -45,6 +46,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
    sql/03-functions.sql     save_sale / delete_sale / save_purchase / delete_purchase
    sql/04-accounts.sql      accounts, transactions, expenses, loans, money triggers
    sql/05-hrm.sql           HRM, payroll, roles & permissions, activity, backup
+   sql/06-shop.sql          public shop: catalogue views, orders, messages, RLS
    ```
 
    The settings page shows a live check of what is missing.
@@ -126,6 +128,46 @@ The database enforces this through `public.can(module, action)`; the pages call
 role without rights does not even see the button. A new login is created in Supabase →
 Authentication → Users; then save it once in **Users** with a role.
 
+## The shop website
+
+`shop.html` is a public storefront for customers — **no login, no sidebar**. It uses
+the same Supabase project, but an anonymous visitor can only reach what
+`sql/06-shop.sql` exposes:
+
+| Page | What the customer sees |
+| --- | --- |
+| `shop.html` | Hero banner, categories, featured products, search, all products |
+| `shop-products.html` | Full catalogue with category chips, search and sorting |
+| `shop-product.html?id=…` | Photo, description, brand, price, stock state, quantity, related items |
+| `shop-cart.html` | Cart with quantity controls and the running total incl. delivery |
+| `shop-checkout.html` | Name, phone, address, payment method → places the order |
+| `shop-order.html?no=…` | Receipt with the order number (printable) |
+| `shop-track.html` | Order status from the order number + phone |
+| `shop-wishlist.html` | Products saved on this device |
+| `shop-contact.html` | Contact form, phone, address, social links |
+
+Cart and wishlist live in `localStorage` (`ims.shop.cart`, `ims.shop.wish`), so they
+survive a reload without an account. Prices are **never** taken from the browser:
+`place_order()` re-reads every price in the database, checks the stock and the minimum
+order, then stores the order. Nothing is charged at that point.
+
+**The order desk.** New orders appear in `shop-orders.html` (sidebar → Sell → Shop
+orders) with a red count of unread messages. *Make invoice* calls `confirm_order()`,
+which writes a normal sales invoice through `save_sale()` — so the stock leaves and the
+money is posted exactly like a counter sale — and links the invoice back to the order.
+Confirming twice is harmless; a cancelled order cannot be invoiced.
+
+**Shop settings.** `settings.html` → *Shop website* edits the shop name, banner, about
+text, phone / WhatsApp / email / address, delivery charge, minimum order, free-delivery
+threshold, social links, theme colour and the "closed" switch. With the switch off the
+shop shows the closed note and refuses new orders.
+
+**Security.** `product` and `category` tables stay closed to anonymous visitors; the shop
+reads two `security definer` views that expose a fixed column list (no cost, no
+quantity). An anonymous visitor can only *read* `shop_settings` and *call* four
+functions: `place_order`, `track_order` (needs the number **and** the phone),
+`send_message` and `toggle_wishlist`. Every write goes through `sql/06-shop.sql`.
+
 ## Backup
 
 `backup.html` downloads either the whole database as one JSON document (via the
@@ -152,7 +194,9 @@ database was created with an older copy of the schema. Re-run `sql/01-schema.sql
 the file now contains an *upgrade* block (`alter table … add column if not exists`)
 that adds every missing column to tables that already exist. It is safe to run again.
 
-**"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`.
+**"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`
+(or `sql/06-shop.sql` for the shop pages: it is the file that creates `shop_orders`,
+`shop_messages` and the `v_shop_*` views — the message names it for you).
 
 The upgrade block is generated from the `create table` statements in the same file:
 it adds **every column of every table** (`add column if not exists`), so a database
@@ -187,6 +231,8 @@ or function), so you can tell which file to run.
 
 ```
 assets/app.css     design system (layout, cards, tables, forms, POS, print)
+assets/shop.css    storefront styles (hero, product cards, cart, checkout, footer)
+assets/shop.js     storefront: shop settings, cart + wishlist storage, product cards
 assets/i18n.js     every English + বাংলা string
 assets/core.js     Supabase client, helpers, toasts, modals, settings, QR drawing
 assets/shell.js    sidebar + topbar shared by all pages

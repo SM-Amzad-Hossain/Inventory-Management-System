@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contact us</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <div class="shop-section-head" style="margin-top:22px">
+            <div>
+                <h1 data-i18n="shop.contactTitle">Contact us</h1>
+                <div class="sub" data-i18n="shop.contactSub">We reply within a day.</div>
+            </div>
+        </div>
+
+        <div class="shop-contact">
+            <div class="shop-panel">
+                <div class="shop-panel-head"><h2 id="infoTitle">Info</h2></div>
+                <div class="shop-panel-body" id="info"></div>
+            </div>
+
+            <div class="shop-panel">
+                <div class="shop-panel-head"><h2 data-i18n="shop.message">Message</h2></div>
+                <div class="shop-panel-body">
+                    <form class="shop-form" id="msgForm">
+                        <div class="row2">
+                            <div><label for="name" data-i18n="shop.name">Full name</label>
+                                <input id="name" required maxlength="120"></div>
+                            <div><label for="phone" data-i18n="shop.phone">Mobile number</label>
+                                <input id="phone" maxlength="30" inputmode="tel"></div>
+                        </div>
+                        <div><label for="email" data-i18n="shop.email">Email</label>
+                            <input id="email" type="email" maxlength="120"></div>
+                        <div><label for="subject" data-i18n="shop.subject">Subject</label>
+                            <input id="subject" maxlength="120"></div>
+                        <div><label for="message" data-i18n="shop.message">Message</label>
+                            <textarea id="message" required maxlength="4000" placeholder="How can we help?"
+                                data-i18n-ph="shop.messagePh"></textarea></div>
+                        <button class="shop-btn" id="sendBtn" type="submit" data-i18n="shop.send">Send message</button>
+                    </form>
+                    <div id="sent" class="hidden mt-1"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        function paintInfo() {
+            const s = Shop.settings || Shop.defaults;
+            $("infoTitle").textContent = Shop.name();
+            const item = (icon, label, value) =>
+                value
+                    ? '<div class="shop-contact-item">' + (SVG[icon] || "") + "<div><strong>" + esc(tr(label)) +
+                      "</strong>" + value + "</div></div>"
+                    : "";
+            const link = (href, text) => '<a href="' + esc(href) + '">' + esc(text) + "</a>";
+
+            $("info").innerHTML =
+                (s.about ? '<p class="text-muted" style="font-size:13px">' + esc(s.about) + "</p>" : "") +
+                item("phone", "shop.callUs", s.phone ? link("tel:" + s.phone, s.phone) : "") +
+                item("mail", "set.email", s.email ? link("mailto:" + s.email, s.email) : "") +
+                item("pin", "shop.visitUs",
+                    s.address
+                        ? esc(s.address) + (s.map_url
+                            ? '<div style="font-size:12.5px;margin-top:3px">' + link(s.map_url, tr("set.mapUrl")) + "</div>"
+                            : "")
+                        : "") +
+                item("truck2", "shop.delivery",
+                    esc(num(s.delivery_charge) ? Cur.money(s.delivery_charge) : tr("shop.free")) +
+                    (num(s.free_delivery_over)
+                        ? ' · <span class="text-muted">' + esc(tr("shop.freeOverNote", { amount: Cur.money(s.free_delivery_over) })) + "</span>"
+                        : "")) +
+                item("check", "shop.hours", esc(s.is_open === false ? (s.closed_note || tr("shop.closedNote")) : tr("shop.hours")));
+
+            const social = [["facebook", s.facebook], ["instagram", s.instagram], ["youtube", s.youtube], ["tiktok", s.tiktok]]
+                .filter(([, url]) => url)
+                .map(([k, url]) => '<a class="shop-btn grey" href="' + esc(url) + '" target="_blank" rel="noopener">' +
+                    esc(tr("set." + k)) + "</a>")
+                .join("");
+            if (social) {
+                $("info").innerHTML += "<h4 style=\"margin:14px 0 0\">" + esc(tr("shop.followUs")) + "</h4>" +
+                    '<div class="shop-socials">' + social + "</div>";
+            }
+        }
+
+        async function send(e) {
+            e.preventDefault();
+            const btn = $("sendBtn");
+            const name = $("name").value.trim();
+            const message = $("message").value.trim();
+            if (!name || !message) {
+                toast(tr("err.required"), "warn");
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = tr("shop.sending");
+            try {
+                must(await db.rpc("send_message", {
+                    p_name: name,
+                    p_phone: $("phone").value.trim() || null,
+                    p_email: $("email").value.trim() || null,
+                    p_subject: $("subject").value.trim() || null,
+                    p_message: message
+                }));
+                $("msgForm").reset();
+                $("sent").classList.remove("hidden");
+                $("sent").innerHTML = '<div class="shop-note-box">' + esc(tr("shop.sent")) + "</div>";
+                toast(tr("shop.sent"), "ok");
+            } catch (err) {
+                toast(errorMessage(err), "bad", 7000);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = tr("shop.send");
+            }
+        }
+
+        (async function main() {
+            await shopBoot("contact");
+            paintInfo();
+            const saved = Store.address();
+            if (saved && saved.phone) $("phone").value = saved.phone;
+            if (saved && saved.name) $("name").value = saved.name;
+            $("msgForm").onsubmit = send;
+            document.addEventListener("shoplang", paintInfo);
+        })();
+    </script>
+</body>
+
+</html>

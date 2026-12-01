@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wishlist</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <div class="shop-section-head" style="margin-top:22px">
+            <div>
+                <h1 data-i18n="shop.wishlistTitle">My wishlist</h1>
+                <div class="sub" data-i18n="shop.wishlistSub">Saved on this device.</div>
+            </div>
+            <div class="spacer"></div>
+            <div class="sub" id="count"></div>
+        </div>
+        <div id="host"></div>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        let saved = [];
+
+        function paint() {
+            const ids = Store.wish().map(String);
+            saved = ids.length ? saved.filter((p) => ids.includes(String(p.id))) : [];
+            $("count").textContent = saved.length ? tr("shop.showing", { n: saved.length }) : "";
+            const host = $("host");
+            if (!saved.length) {
+                host.innerHTML = '<div class="shop-empty"><div class="shop-empty-icon">' + SVG.heart + "</div>" +
+                    "<h3>" + esc(tr("shop.wishlistEmpty")) + "</h3>" +
+                    '<a class="shop-btn" href="shop-products.html">' + esc(tr("shop.shopNow")) + "</a></div>";
+                return;
+            }
+            host.innerHTML = '<div class="shop-grid">' + saved.map(productCard).join("") + "</div>";
+            wireProductCards(host, saved);
+            host.querySelectorAll("[data-wish]").forEach((b) => {
+                // removing it from the wishlist should drop the card straight away
+                const original = b.onclick;
+                b.onclick = () => {
+                    if (original) original();
+                    setTimeout(paint, 60);
+                };
+            });
+        }
+
+        (async function main() {
+            await shopBoot("wish");
+            const ids = Store.wish();
+            if (ids.length) {
+                try {
+                    const data = await Shop.catalogue();
+                    const set = ids.map(String);
+                    // keep the order the customer saved them in
+                    saved = set
+                        .map((id) => data.products.find((p) => String(p.id) === id))
+                        .filter(Boolean);
+                } catch (err) {
+                    shopError($("host"), err);
+                    return;
+                }
+            }
+            paint();
+            document.addEventListener("shoplang", paint);
+        })();
+    </script>
+</body>
+
+</html>

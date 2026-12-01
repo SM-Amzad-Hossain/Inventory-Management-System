@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product</title>
+    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/shop.css">
+</head>
+
+<body class="shop-page">
+    <header id="shopHeader"></header>
+
+    <div class="shop-wrap">
+        <p style="margin:18px 0 0"><a href="shop-products.html" id="backLink">← <span
+                    data-i18n="shop.backToShop">Back to the shop</span></a></p>
+
+        <div id="detail"></div>
+
+        <section id="relatedWrap" class="hidden">
+            <div class="shop-section-head">
+                <div><h2 data-i18n="shop.related">You may also like</h2></div>
+            </div>
+            <div class="shop-grid" id="related"></div>
+        </section>
+    </div>
+
+    <footer id="shopFooter"></footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="assets/i18n.js"></script>
+    <script src="assets/core.js"></script>
+    <script src="assets/shop.js"></script>
+    <script>
+        let product = null;
+        let qty = 1;
+
+        function stockChip(p) {
+            if (p.stock_state === "out") return '<span class="shop-chip bad">' + esc(tr("shop.outOfStock")) + "</span>";
+            if (p.stock_state === "low") return '<span class="shop-chip warn">' + esc(tr("shop.lowStock")) + "</span>";
+            return '<span class="shop-chip ok">' + esc(tr("shop.inStock")) + "</span>";
+        }
+
+        function paintDetail() {
+            const p = product;
+            const host = $("detail");
+            if (!p) {
+                host.innerHTML = '<div class="shop-empty"><div class="shop-empty-icon">' + SVG.search + "</div>" +
+                    "<h3>" + esc(tr("shop.notFound")) + "</h3>" +
+                    '<a class="shop-btn" href="shop-products.html">' + esc(tr("shop.backToShop")) + "</a></div>";
+                return;
+            }
+            const out = p.stock_state === "out";
+            host.innerHTML =
+                '<div class="shop-detail">' +
+                '<div class="shop-detail-media">' + Shop.image(p, "shop-thumb") + "</div>" +
+                "<div>" +
+                (p.category_name ? '<div class="shop-card-cat">' + esc(p.category_name) + "</div>" : "") +
+                "<h1>" + esc(p.name) + "</h1>" +
+                '<div class="' + (out ? "" : "") + '">' + stockChip(p) + "</div>" +
+                '<div class="shop-price">' + Cur.money(p.price) +
+                ' <span class="text-muted" style="font-size:14px;font-weight:400">/ ' + esc(p.unit || "pcs") + "</span></div>" +
+                (Store.inWish(p.id) ? "" : "") +
+                '<div class="shop-buy">' +
+                '<div class="qty-box"><button type="button" id="minus" aria-label="minus">' + SVG.minus + "</button>" +
+                '<input id="qty" type="number" min="1" step="1" value="' + qty + '" aria-label="' + esc(tr("shop.quantity")) + '">' +
+                '<button type="button" id="plus" aria-label="plus">' + SVG.plus + "</button></div>" +
+                '<button class="shop-btn" id="addBtn"' + (out ? " disabled" : "") + ">" + SVG.cart + esc(tr("shop.addToCart")) + "</button>" +
+                '<button class="shop-heart' + (Store.inWish(p.id) ? " on" : "") + '" id="wishBtn" type="button" title="' +
+                esc(tr("shop.wishlist")) + '">' + SVG.heart + "</button>" +
+                "</div>" +
+                '<dl class="shop-facts">' +
+                (p.brand ? "<dt>" + esc(tr("shop.brand")) + "</dt><dd>" + esc(p.brand) + "</dd>" : "") +
+                (p.sku ? "<dt>" + esc(tr("shop.sku")) + "</dt><dd><code>" + esc(p.sku) + "</code></dd>" : "") +
+                (p.category_name ? "<dt>" + esc(tr("shop.category")) + "</dt><dd>" + esc(p.category_name) + "</dd>" : "") +
+                "<dt>" + esc(tr("shop.unit")) + "</dt><dd>" + esc(p.unit || "pcs") + "</dd>" +
+                "</dl>" +
+                '<div class="shop-notes"><strong data-i18n="shop.description">' + esc(tr("shop.description")) + "</strong>" +
+                '<p class="text-muted" style="margin:6px 0 0">' +
+                esc(p.description || tr("shop.noDescription")) + "</p></div>" +
+                '<p class="text-muted mt-1" style="font-size:12.5px">' + esc(paymentNote()) + "</p>" +
+                "</div></div>";
+
+            const setQty = (v) => {
+                qty = Math.max(1, Math.min(999, Math.round(num(v)) || 1));
+                const input = $("qty");
+                if (input) input.value = String(qty);
+            };
+            $("minus").onclick = () => setQty(qty - 1);
+            $("plus").onclick = () => setQty(qty + 1);
+            $("qty").onchange = (e) => setQty(e.target.value);
+            $("addBtn").onclick = () => {
+                if (p.stock_state === "out") return;
+                Store.addToCart(p, qty);
+                toast(tr("shop.added"), "ok");
+            };
+            $("wishBtn").onclick = () => {
+                const on = Store.toggleWish(p.id);
+                $("wishBtn").classList.toggle("on", on);
+                toast(tr(on ? "shop.wishlistAdded" : "shop.wishlistRemoved"), "ok");
+                db.rpc("toggle_wishlist", { p_device: Store.device(), p_product_id: num(p.id) }).then(() => {});
+            };
+        }
+
+        function paymentNote() {
+            const s = Shop.settings || Shop.defaults;
+            const bits = [];
+            if (num(s.delivery_charge) > 0) bits.push(tr("shop.delivery") + ": " + Cur.money(s.delivery_charge));
+            else bits.push(tr("shop.delivery") + ": " + tr("shop.free"));
+            if (num(s.free_delivery_over) > 0) bits.push(tr("shop.freeOverNote", { amount: Cur.money(s.free_delivery_over) }));
+            if (num(s.min_order) > 0) bits.push(tr("shop.minOrderNote", { amount: Cur.money(s.min_order) }));
+            return bits.join(" · ");
+        }
+
+        async function paintRelated(catId) {
+            if (!catId) return;
+            const data = await Shop.catalogue();
+            const rows = data.products
+                .filter((x) => String(x.category_id) === String(catId) && String(x.id) !== String(product.id))
+                .slice(0, 4);
+            if (!rows.length) return;
+            $("relatedWrap").classList.remove("hidden");
+            $("related").innerHTML = rows.map(productCard).join("");
+            wireProductCards($("related"), rows);
+        }
+
+        (async function main() {
+            await shopBoot("shop");
+            const id = new URLSearchParams(location.search).get("id");
+            try {
+                product = id ? await Shop.product(id) : null;
+            } catch (err) {
+                product = null;
+                shopError($("detail"), err);
+            }
+            if (product) document.title = product.name;
+            paintDetail();
+            if (product) paintRelated(product.category_id).catch(() => {});
+
+            document.addEventListener("shoplang", () => {
+                paintDetail();
+                if (product) paintRelated(product.category_id).catch(() => {});
+            });
+        })();
+    </script>
+</body>
+
+</html>
