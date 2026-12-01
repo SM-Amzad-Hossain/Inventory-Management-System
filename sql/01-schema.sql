@@ -214,6 +214,66 @@ create table if not exists public.doc_counters (
   next_no bigint not null default 1
 );
 
+-- ---------------------------------------------------------------- upgrade
+-- IMPORTANT: `create table if not exists` does nothing when the table already
+-- exists. If your database was created before this file, the new columns are
+-- missing and the app fails with "column products.cost does not exist".
+-- The ALTERs below add them. They are safe to run any number of times.
+alter table public.categories      add column if not exists note           text;
+alter table public.categories      add column if not exists created_at     timestamptz not null default now();
+
+alter table public.products        add column if not exists sku            text;
+alter table public.products        add column if not exists category_id    bigint references public.categories (id) on delete set null;
+alter table public.products        add column if not exists unit           text not null default 'pcs';
+alter table public.products        add column if not exists price          numeric(14,2) not null default 0;
+alter table public.products        add column if not exists cost           numeric(14,2) not null default 0;
+alter table public.products        add column if not exists quantity       numeric(14,2) not null default 0;
+alter table public.products        add column if not exists reorder_level  numeric(14,2) not null default 0;
+alter table public.products        add column if not exists is_active      boolean not null default true;
+alter table public.products        add column if not exists created_at     timestamptz not null default now();
+alter table public.products        add column if not exists updated_at     timestamptz not null default now();
+
+alter table public.stock_movements add column if not exists note           text;
+alter table public.stock_movements add column if not exists reference_type text;
+alter table public.stock_movements add column if not exists reference_id   bigint;
+alter table public.stock_movements add column if not exists created_by     uuid references auth.users (id) on delete set null;
+
+alter table public.customers       add column if not exists email          text;
+alter table public.customers       add column if not exists address        text;
+alter table public.customers       add column if not exists type           text not null default 'credit';
+alter table public.customers       add column if not exists opening_balance numeric(14,2) not null default 0;
+alter table public.customers       add column if not exists note           text;
+alter table public.customers       add column if not exists updated_at     timestamptz not null default now();
+
+alter table public.suppliers       add column if not exists company        text;
+alter table public.suppliers       add column if not exists phone          text;
+alter table public.suppliers       add column if not exists email          text;
+alter table public.suppliers       add column if not exists address        text;
+alter table public.suppliers       add column if not exists opening_balance numeric(14,2) not null default 0;
+alter table public.suppliers       add column if not exists note           text;
+alter table public.suppliers       add column if not exists updated_at     timestamptz not null default now();
+
+alter table public.purchases       add column if not exists bill_no        text;
+alter table public.purchases       add column if not exists date           date not null default current_date;
+alter table public.purchases       add column if not exists subtotal       numeric(14,2) not null default 0;
+alter table public.purchases       add column if not exists discount       numeric(14,2) not null default 0;
+alter table public.purchases       add column if not exists total          numeric(14,2) not null default 0;
+alter table public.purchases       add column if not exists paid           numeric(14,2) not null default 0;
+alter table public.purchases       add column if not exists note           text;
+alter table public.purchases       add column if not exists created_by     uuid references auth.users (id) on delete set null;
+
+alter table public.sales           add column if not exists customer_name  text;
+alter table public.sales           add column if not exists date           date not null default current_date;
+alter table public.sales           add column if not exists subtotal       numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists discount       numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists vat            numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists total          numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists paid           numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists due            numeric(14,2) not null default 0;
+alter table public.sales           add column if not exists payment_method text not null default 'cash';
+alter table public.sales           add column if not exists note           text;
+alter table public.sales           add column if not exists created_by     uuid references auth.users (id) on delete set null;
+
 -- --------------------------------------------------------------- views
 -- Supplier wise stock: how much of each product came from which supplier.
 create or replace view public.v_supplier_stock

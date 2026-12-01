@@ -20,16 +20,58 @@
         const TABLES = [
             "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
             "sales", "sale_items", "customer_payments", "supplier_payments", "stock_movements",
-            "app_settings", "doc_counters"
+            "app_settings", "doc_counters", "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
         ];
         const RPCs = ["save_sale", "delete_sale", "save_purchase", "delete_purchase", "next_doc_no"];
+
+        // columns the app selects; a missing one breaks the page that uses it
+        const COLUMNS = {
+            products: ["id", "sku", "name", "category_id", "unit", "price", "cost", "quantity", "reorder_level", "is_active"],
+            categories: ["id", "name", "note", "created_at"],
+            customers: ["id", "name", "phone", "email", "address", "type", "opening_balance", "note"],
+            suppliers: ["id", "name", "company", "phone", "email", "address", "opening_balance", "note"],
+            purchases: ["id", "bill_no", "supplier_id", "date", "subtotal", "discount", "total", "paid", "note"],
+            purchase_items: ["id", "purchase_id", "product_id", "qty", "cost", "total"],
+            sales: ["id", "invoice_no", "customer_id", "customer_name", "date", "subtotal", "discount", "vat", "total", "paid", "due", "payment_method", "note"],
+            sale_items: ["id", "sale_id", "product_id", "sku", "name", "qty", "price", "total"],
+            customer_payments: ["id", "customer_id", "date", "amount", "method", "note"],
+            supplier_payments: ["id", "supplier_id", "date", "amount", "method", "note"],
+            stock_movements: ["id", "product_id", "type", "qty", "note", "reference_type", "reference_id"],
+            app_settings: ["id", "company_name", "currency", "invoice_prefix", "vat_percent", "show_qr"]
+        };
+
+        const isMissing = (msg) => /does not exist|schema cache|Could not find/i.test(msg || "");
+        const columnFromError = (msg) =>
+            (String(msg || "").match(/column (?:[\w.]+\.)?"?([\w]+)"? does not exist/i) || [])[1] ||
+            (String(msg || "").match(/Could not find the '([\w]+)' column/i) || [])[1] ||
+            "";
 
         async function checkDatabase() {
             const missing = [];
             for (const t of TABLES) {
                 const { error } = await db.from(t).select("*", { head: true, count: "exact" }).limit(1);
-                if (error && /does not exist|schema cache|Could not find/i.test(error.message)) missing.push(t);
+                if (error && isMissing(error.message)) missing.push(t);
             }
+
+            // column check: select every column the app needs, all at once.
+            // Postgres names only the first missing column, so once a table fails
+            // we probe its columns one by one to list them all.
+            const missingColumns = [];
+            for (const [table, cols] of Object.entries(COLUMNS)) {
+                if (missing.includes(table)) continue;
+                const { error } = await db.from(table).select(cols.join(","), { head: true, count: "exact" }).limit(1);
+                if (!error) continue;
+                const first = columnFromError(error.message);
+                if (!first) {
+                    if (isMissing(error.message)) missing.push(table);
+                    continue;
+                }
+                for (const col of cols) {
+                    const probe = await db.from(table).select(col, { head: true, count: "exact" }).limit(1);
+                    if (probe.error && columnFromError(probe.error.message)) missingColumns.push(table + "." + col);
+                }
+            }
+
             const missingFns = [];
             for (const fn of RPCs) {
                 const { error } = await db.rpc(fn, fn === "save_sale" || fn === "save_purchase"
@@ -40,7 +82,7 @@
                 const msg = (error && error.message) || "";
                 if (/does not exist|Could not find the function|schema cache/i.test(msg)) missingFns.push(fn);
             }
-            return { missing, missingFns };
+            return { missing, missingColumns, missingFns };
         }
 
         async function load() {
@@ -122,18 +164,22 @@
                 setLang(e.target.value);
                 location.reload();
             };
-            checkDatabase().then(({ missing, missingFns }) => {
+            checkDatabase().then(({ missing, missingColumns, missingFns }) => {
                 const host = $("dbCheck");
                 if (!host) return;
-                const ok = !missing.length && !missingFns.length;
+                const ok = !missing.length && !missingColumns.length && !missingFns.length;
+                const kind = (name) => (name.startsWith("v_") ? "view" : "table");
+                const list = []
+                    .concat(missing.map((t) => kind(t) + ": <code>" + esc(t) + "</code>"))
+                    .concat(missingColumns.map((c) => "column: <code>" + esc(c) + "</code>"))
+                    .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>"));
                 host.innerHTML =
                     '<div class="badge ' + (ok ? "ok" : "bad") + '">' +
                     esc(ok ? tr("set.dbOk") : tr("set.dbMissing")) + "</div>" +
-                    (!ok
-                        ? '<ul class="note mt-1" style="padding-inline-start:18px">' +
-                        missing.map((t) => "<li>table: <code>" + esc(t) + "</code></li>").join("") +
-                        missingFns.map((f) => "<li>function: <code>" + esc(f) + "(…)</code></li>").join("") +
-                        "</ul>"
+                    (list.length
+                        ? (missingColumns.length ? '<div class="hint mt-1">' + esc(tr("err.columnHint")) + "</div>" : "") +
+                          '<ul class="note mt-1" style="padding-inline-start:18px">' +
+                          list.map((l) => "<li>" + l + "</li>").join("") + "</ul>"
                         : "") +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>";
             });

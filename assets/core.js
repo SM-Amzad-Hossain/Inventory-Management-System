@@ -180,7 +180,11 @@ function errorMessage(err) {
   if (!err) return tr("err.generic");
   const raw = err.message || err.error_description || String(err);
   const code = err.code || "";
-  if (code === "42P01" || /does not exist|Could not find the table|schema cache/i.test(raw)) {
+  // a missing COLUMN is the most common upgrade problem, keep it separate
+  if (/column\s+[\w."]+\s+does not exist/i.test(raw) || /Could not find the '[^']+' column/i.test(raw)) {
+    return tr("err.missingColumn") + "\n(" + raw + ")";
+  }
+  if (code === "42P01" || /relation\s+"?[\w.]+"?\s+does not exist/i.test(raw) || /Could not find the table/i.test(raw)) {
     return tr("err.missingTable") + "\n(" + raw + ")";
   }
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
@@ -190,7 +194,10 @@ function errorMessage(err) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return tr("err.network");
   if (/Failed to fetch|NetworkError/i.test(raw)) return tr("err.network");
   if (/function .* does not exist|Could not find the function/i.test(raw)) {
-    return tr("err.missingTable") + "\n(" + raw + ")";
+    return tr("err.missingFunction") + "\n(" + raw + ")";
+  }
+  if (/schema cache/i.test(raw)) {
+    return tr("err.missingColumn") + "\n(" + raw + ")";
   }
   return raw;
 }
