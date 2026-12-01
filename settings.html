@@ -62,7 +62,11 @@
             track_order: { p_order_no: "PROBE", p_phone: "" },
             send_message: { p_name: null, p_phone: null, p_email: null, p_subject: null, p_message: null },
             toggle_wishlist: { p_device: "probe", p_product_id: -1 },
-            confirm_order: { p_order_id: -1, p_account_id: null }
+            confirm_order: { p_order_id: -1, p_account_id: null },
+            create_user: { p_user: {} },
+            set_user_role: { p_user_id: "00000000-0000-0000-0000-000000000000", p_role: "probe" },
+            is_admin: {},
+            can_manage_users: {}
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -96,7 +100,7 @@
             employee_documents: ["id", "employee_id", "title", "url", "note"],
             role_permissions: ["role", "perms", "updated_at"],
             activity_log: ["id", "at", "user_id", "email", "action", "entity", "entity_id", "detail"],
-            profiles: ["id", "email", "full_name", "phone", "role", "employee_id", "is_active"],
+            profiles: ["id", "email", "full_name", "phone", "role", "employee_id", "is_active", "must_change_pw", "last_login_at"],
             loans: ["id", "party_name", "phone", "type", "principal", "interest_percent", "start_date", "due_date", "account_id"],
             shop_settings: ["id", "shop_name", "tagline", "about", "phone", "whatsapp", "email", "address", "map_url", "logo_url", "banner_url", "banner_title", "banner_text", "currency", "delivery_charge", "min_order", "free_delivery_over", "payment_note", "facebook", "instagram", "youtube", "tiktok", "show_stock", "is_open", "closed_note", "theme"],
             shop_orders: ["id", "order_no", "customer_id", "name", "phone", "email", "address", "note", "subtotal", "delivery_charge", "total", "payment_method", "payment_ref", "status", "sale_id", "created_at"],
@@ -319,6 +323,16 @@
                 '<button class="btn btn-danger btn-block" id="signOutBtn">' + (SVG.logout || "") + esc(tr("set.signOut")) + "</button>" +
                 "</div></div>" +
 
+                '<div class="card"><div class="card-head"><h2>' + esc(tr("usr.myPassword")) + "</h2></div>" +
+                '<div class="card-body"><p class="note mb-1">' + esc(tr("usr.myPasswordSub")) + "</p>" +
+                '<form id="pwForm" class="form-grid">' +
+                '<div class="field"><label for="mePw">' + esc(tr("usr.newPw")) + "</label>" +
+                '<input id="mePw" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></div>' +
+                '<div class="field"><label for="mePw2">' + esc(tr("usr.confirmPw")) + "</label>" +
+                '<input id="mePw2" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></div>' +
+                '<div class="btn-row"><button class="btn btn-primary" type="submit">' +
+                (SVG.shield || "") + esc(tr("usr.changePw")) + "</button></div></form></div></div>" +
+
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("common.language")) + "</h2></div>" +
                 '<div class="card-body"><select id="appLang">' +
                 LANGS.map((l) => '<option value="' + l.code + '"' + (l.code === currentLang() ? " selected" : "") + ">" + esc(l.label) + "</option>").join("") +
@@ -333,6 +347,7 @@
             applyLang();
             $("setForm").onsubmit = saveSettings;
             if ($("saveShopBtn")) $("saveShopBtn").onclick = saveShop;
+            $("pwForm").onsubmit = changeMyPassword;
             $("signOutBtn").onclick = () => logout();
             $("myRole").textContent = Perm.label(Perm.role);
             $("appLang").onchange = (e) => {
@@ -404,6 +419,26 @@
             }
         }
 
+        /** The logged-in user changes their own password. */
+        async function changeMyPassword(e) {
+            e.preventDefault();
+            const session = await getSession();
+            if (!session) return toast(tr("usr.signInFirst"), "bad");
+            const a = $("mePw").value;
+            const b = $("mePw2").value;
+            if (a.length < 6) return toast(tr("usr.passwordMin"), "warn");
+            if (a !== b) return toast(tr("usr.pwMismatch"), "warn");
+            try {
+                must(await db.rpc("set_user_password", {
+                    p_user_id: session.user.id, p_password: a, p_must_change: false
+                }));
+                $("pwForm").reset();
+                toast(tr("usr.pwChanged"), "ok");
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
         async function saveShop() {
             if (!Perm.can("settings", "edit")) {
                 toast(tr("err.noPermission"), "bad");
@@ -456,7 +491,16 @@
         }
 
         (async function main() {
+            const wantPw = new URLSearchParams(location.search).get("pw") === "1";
             const s = await Shell.boot({ active: "settings", title: "set.title" });
+            if (wantPw) setTimeout(() => {
+                const box = $("mePw");
+                if (box) {
+                    box.scrollIntoView({ block: "center" });
+                    box.focus();
+                    toast(tr("usr.pwRequiredChange"), "warn", 7000);
+                }
+            }, 400);
             if (!s) return;
             if (!(await requirePermission("settings", "view"))) return;
             try {

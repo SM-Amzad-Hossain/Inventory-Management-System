@@ -31,7 +31,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `attendance.html` | Daily attendance sheet, present / late / half-day / absent / leave |
 | `leaves.html` | Leave requests with approval; unpaid leave feeds the payroll |
 | `payroll.html` | Monthly payroll — build, review, pay from an account |
-| `users.html` | Users, roles and the permission grid |
+| `users.html` | Create users, change roles inline, reset passwords, permission grid |
 | `backup.html` | JSON / CSV download and the activity log |
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
 | `settings.html` | Company profile, currency, language, QR toggle, DB health check |
@@ -47,6 +47,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
    sql/04-accounts.sql      accounts, transactions, expenses, loans, money triggers
    sql/05-hrm.sql           HRM, payroll, roles & permissions, activity, backup
    sql/06-shop.sql          public shop: catalogue views, orders, messages, RLS
+   sql/07-users.sql         admin creates users, roles and passwords
    ```
 
    The settings page shows a live check of what is missing.
@@ -56,6 +57,11 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 
 3. **Company info.** Open `settings.html`, fill the company name, address, currency
    and invoice prefix, then save.
+
+4. **Add your team.** `users.html` → *Create user*: name, email, role and a password.
+   The login is written straight into Supabase Auth, so the person can sign in on
+   `index.html` immediately — no dashboard visit needed. The admin can change a role
+   right in the table, reset a password, or switch the account off.
 
 ## How stock works
 
@@ -114,6 +120,35 @@ never double-charges: already paid rows are skipped.
 
 Approving leave with `decide_leave()` fills the attendance sheet for paid leave types;
 unpaid leave is only used by the payroll calculation.
+
+## Users, roles and passwords
+
+An **admin** creates every login. `users.html`:
+
+| Action | How | What the database does |
+| --- | --- | --- |
+| Create | *Create user* → name, email, role, password | `create_user()` writes `auth.users` + `auth.identities` + `profiles` |
+| Change role | the role dropdown in the row | `set_user_role()` — refuses to demote/disable the last admin |
+| Reset password | the shield button | `set_user_password()` writes the same hash to `auth.users` and `profiles` |
+| Disable | the edit form, status = inactive | sign-in is refused |
+
+Only an admin can do this: `create_user()`, `set_user_role()` and `set_user_password()`
+check `is_admin()` inside the database, so a page (or a hand-made API call) cannot get
+around it. The buttons and the dropdown are hidden for everyone else, and the page tells
+them why.
+
+Passwords are stored as **bcrypt** (`pgcrypto`). `sql/07-users.sql` installs pgcrypto if
+the database has it; without it the file falls back to a salted SHA-256 that the
+project's own `auth_login()` understands — and that only happens on a bare PostgreSQL,
+never on Supabase. The plain password is never written anywhere, and the hash is not
+part of any select list, view or page.
+
+*Must change the password at next sign-in* is a checkbox on the create form: the user is
+sent to the *My password* card on `settings.html` after login. Everyone can change their
+own password there at any time.
+
+An email that already has a login is reused (the role is updated and, when a password is
+given, so is the password), so adding someone twice is harmless.
 
 ## Roles and permissions
 
@@ -197,6 +232,10 @@ that adds every missing column to tables that already exist. It is safe to run a
 **"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`
 (or `sql/06-shop.sql` for the shop pages: it is the file that creates `shop_orders`,
 `shop_messages` and the `v_shop_*` views — the message names it for you).
+
+**"Could not find the function public.create_user"** — run `sql/07-users.sql`. The same
+file adds `password_hash`, `must_change_pw` and `last_login_at` to `profiles`; without
+it `users.html` can only link logins that already exist in Supabase Authentication.
 
 The upgrade block is generated from the `create table` statements in the same file:
 it adds **every column of every table** (`add column if not exists`), so a database
