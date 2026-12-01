@@ -22,7 +22,20 @@
             "sales", "sale_items", "customer_payments", "supplier_payments", "stock_movements",
             "app_settings", "doc_counters", "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
         ];
-        const RPCs = ["save_sale", "delete_sale", "save_purchase", "delete_purchase", "next_doc_no"];
+        // Probing a function means calling it with argument names that match its
+        // real signature. A wrong name makes PostgREST answer
+        //   "Could not find the function public.save_purchase(p_sale, p_items)"
+        // which looks exactly like a missing function. Keep this map in sync with
+        // sql/03-functions.sql. Every probe fails harmlessly:
+        //   empty items -> "needs at least one item", p_id -1 -> "not found",
+        //   p_kind null -> not-null violation, nothing is written.
+        const RPC_PROBE = {
+            save_sale: { p_sale: {}, p_items: [] },
+            save_purchase: { p_purchase: {}, p_items: [] },
+            delete_sale: { p_id: -1 },
+            delete_purchase: { p_id: -1 },
+            next_doc_no: { p_kind: null, p_prefix: null }
+        };
 
         // columns the app selects; a missing one breaks the page that uses it
         const COLUMNS = {
@@ -73,14 +86,14 @@
             }
 
             const missingFns = [];
-            for (const fn of RPCs) {
-                const { error } = await db.rpc(fn, fn === "save_sale" || fn === "save_purchase"
-                    ? { p_sale: {}, p_items: [] }
-                    : fn === "delete_sale" || fn === "delete_purchase"
-                        ? { p_id: -1 }
-                        : { p_kind: "__probe__" });
+            for (const [fn, args] of Object.entries(RPC_PROBE)) {
+                const { error } = await db.rpc(fn, args);
                 const msg = (error && error.message) || "";
-                if (/does not exist|Could not find the function|schema cache/i.test(msg)) missingFns.push(fn);
+                // only a schema-cache miss means the function really is absent;
+                // any other error proves it exists and ran
+                if (/Could not find the function|function .* does not exist/i.test(msg)) {
+                    missingFns.push(fn);
+                }
             }
             return { missing, missingColumns, missingFns };
         }
@@ -168,14 +181,22 @@
                 const host = $("dbCheck");
                 if (!host) return;
                 const ok = !missing.length && !missingColumns.length && !missingFns.length;
+                // say what is actually missing instead of always blaming the tables
+                let badgeText = tr("set.dbOk");
+                if (!ok) {
+                    const which = [missing.length, missingColumns.length, missingFns.length].filter(Boolean).length;
+                    if (which > 1) badgeText = tr("set.dbMixedMissing");
+                    else if (missingColumns.length) badgeText = tr("set.dbColumnsMissing");
+                    else if (missingFns.length) badgeText = tr("set.dbFunctionsMissing");
+                    else badgeText = tr("set.dbMissing");
+                }
                 const kind = (name) => (name.startsWith("v_") ? "view" : "table");
                 const list = []
                     .concat(missing.map((t) => kind(t) + ": <code>" + esc(t) + "</code>"))
                     .concat(missingColumns.map((c) => "column: <code>" + esc(c) + "</code>"))
                     .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>"));
                 host.innerHTML =
-                    '<div class="badge ' + (ok ? "ok" : "bad") + '">' +
-                    esc(ok ? tr("set.dbOk") : tr("set.dbMissing")) + "</div>" +
+                    '<div class="badge ' + (ok ? "ok" : "bad") + '">' + esc(badgeText) + "</div>" +
                     (list.length
                         ? (missingColumns.length ? '<div class="hint mt-1">' + esc(tr("err.columnHint")) + "</div>" : "") +
                           '<ul class="note mt-1" style="padding-inline-start:18px">' +
