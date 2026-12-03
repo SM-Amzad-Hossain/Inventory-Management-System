@@ -282,7 +282,10 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
             }
-            document.addEventListener("langchange", () => location.reload());
+            document.addEventListener("langchange", (e) => {
+                if (e.detail && e.detail.changed === false) return; // re-translation only
+                location.reload();
+            });
         })();
     </script>
 </body>

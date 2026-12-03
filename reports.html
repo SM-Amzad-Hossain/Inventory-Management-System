@@ -443,7 +443,10 @@
                 return;
             }
             renderShell();
-            document.addEventListener("langchange", () => location.reload());
+            document.addEventListener("langchange", (e) => {
+                if (e.detail && e.detail.changed === false) return; // re-translation only
+                location.reload();
+            });
         })();
     </script>
 </body>
