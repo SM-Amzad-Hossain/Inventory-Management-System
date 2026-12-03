@@ -131,6 +131,7 @@ An **admin** creates every login. `users.html`:
 | Change role | the role dropdown in the row | `set_user_role()` — refuses to demote/disable the last admin |
 | Reset password | the shield button | `set_user_password()` writes the same hash to `auth.users` and `profiles` |
 | First login | nothing to do | `ensure_my_profile()` creates your own row; the first one in an empty database is `admin` |
+| Delete | the trash button | `delete_user()` — removes the login, its identity **and** the profile, so the e-mail can be used again; refuses your own account and the last admin |
 | Repair logins | the *Repair logins* button | `repair_user_logins()` fixes auth rows Supabase cannot read (tokens, identity, confirmation) and names accounts whose password must be reset |
 | Disable | the edit form, status = inactive | sign-in is refused |
 
@@ -184,6 +185,21 @@ Two things worth knowing:
   never verify). If the repair reports *passwords to reset*, open the shield button on
   that row and set a new password; it is stored as real bcrypt.
 * `index.html` now prints this explanation instead of the bare Supabase text.
+
+### "This e-mail already exists" when you create a user
+
+Two different situations, and `users.html` now tells them apart:
+
+* the address **is in the list** — open that row and edit it (or reset its password);
+* **nobody in the list has it** — a login an older *Delete* left behind. Deleting used to
+  remove only the `profiles` row, so the `auth.users` row (and its e-mail) stayed. Such
+  rows are now shown above the permission grid as *"Logins without a user"* with a
+  **Free this address** button, and the "already exists" dialog offers the same button.
+  `delete_user()` (the trash button) removes the login, its identity and the profile, so
+  the address is free straight away afterwards.
+
+From SQL: `select * from public.orphan_logins();` lists them and
+`select public.free_orphan_login('someone@example.com');` frees one.
 
 ### "You can see the user list but not change it"
 
