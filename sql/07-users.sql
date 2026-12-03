@@ -307,6 +307,115 @@ begin
   return true;
 end $$;
 
+/* ------------------------------------------------------------ delete user
+   The trash button used to delete only the profiles row. The auth.users row
+   (and its identity) stayed behind, so the address was still taken: the next
+   "Create user" with that e-mail answered "already exists" although nobody was
+   in the list any more. This removes the login too, in one transaction.
+
+   Refuses to remove your own account or the last active admin.               */
+create or replace function public.delete_user(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_role  text;
+  v_email text;
+begin
+  perform public.assert_user_admin('delete a user');
+  if p_user_id = auth.uid() then
+    raise exception 'You cannot delete your own account' using errcode = '42501';
+  end if;
+
+  select role, email into v_role, v_email from public.profiles where id = p_user_id;
+  if v_role is null then
+    raise exception 'User not found' using errcode = 'P0002';
+  end if;
+
+  if v_role = 'admin'
+     and (select count(*) from public.profiles where role = 'admin' and coalesce(is_active, true)) <= 1 then
+    raise exception 'This is the last admin — make someone else an admin first' using errcode = '22023';
+  end if;
+
+  -- identities first: some installs do not cascade from auth.users
+  begin
+    delete from auth.identities where user_id = p_user_id;
+  exception when undefined_table then
+    null;
+  end;
+
+  delete from public.profiles where id = p_user_id;
+  begin
+    delete from auth.users where id = p_user_id;
+  exception when foreign_key_violation then
+    -- something still points at the login; the e-mail is free anyway because
+    -- the profile is gone, and create_user() reuses the orphan row
+    null;
+  end;
+
+  begin
+    perform public.log_activity('user.delete', 'profiles', null, v_email || ' (' || v_role || ')');
+  exception when others then
+    null;
+  end;
+
+  return jsonb_build_object('id', p_user_id, 'email', v_email, 'role', v_role, 'ok', true);
+end $$;
+
+/* ------------------------------------------------- free a taken address
+   For rows an older delete left behind: profiles gone, auth.users kept.
+   Lists them, and removes the login when the e-mail is no longer used by any
+   profile - so the address can be created again from users.html.            */
+create or replace function public.orphan_logins()
+returns table (id uuid, email text, last_sign_in_at timestamptz, has_profile boolean)
+language sql
+security definer
+set search_path = public
+as $$
+  select u.id, u.email, u.last_sign_in_at, exists (select 1 from public.profiles p where p.id = u.id)
+    from auth.users u
+   where not exists (select 1 from public.profiles p where p.id = u.id)
+     and u.email is not null
+   order by u.created_at desc nulls last;
+$$;
+grant execute on function public.orphan_logins() to authenticated;
+
+create or replace function public.free_orphan_login(p_email text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id    uuid;
+  v_email text := lower(trim(coalesce(p_email, '')));
+begin
+  perform public.assert_user_admin('free a login');
+  if v_email = '' then
+    raise exception 'An email is required' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.profiles where lower(email) = v_email) then
+    raise exception 'That e-mail still belongs to a user in the list' using errcode = '22023';
+  end if;
+
+  select u.id into v_id from auth.users u where lower(u.email) = v_email limit 1;
+  if v_id is null then
+    return jsonb_build_object('found', false, 'email', v_email);
+  end if;
+
+  begin
+    delete from auth.identities where user_id = v_id;
+  exception when undefined_table then
+    null;
+  end;
+  delete from auth.users where id = v_id;
+
+  return jsonb_build_object('found', true, 'removed', true, 'email', v_email);
+end $$;
+grant execute on function public.free_orphan_login(text) to authenticated;
+
 /* ------------------------------------------------- every login at once
    The button on users.html calls this; it also fixes rows created before the
    fix was installed. Only an admin may run it.
@@ -669,6 +778,7 @@ grant execute on function public.set_user_role(uuid, text, boolean) to authentic
 grant execute on function public.set_user_password(uuid, text, boolean) to authenticated;
 grant execute on function public.ensure_my_profile() to authenticated;
 grant execute on function public.repair_auth_user(uuid) to authenticated;
+grant execute on function public.delete_user(uuid) to authenticated;
 grant execute on function public.repair_user_logins() to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.can_manage_users() to authenticated;
