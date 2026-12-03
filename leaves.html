@@ -246,7 +246,10 @@
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
             }
-            document.addEventListener("langchange", () => location.reload());
+            document.addEventListener("langchange", (e) => {
+                if (e.detail && e.detail.changed === false) return; // re-translation only
+                location.reload();
+            });
         })();
     </script>
 </body>
