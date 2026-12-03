@@ -117,8 +117,20 @@
          */
         function readOnlyCard(me) {
             const role = (me && me.role) || state.myRole || "viewer";
-            const self = me && state.me && me.id === state.me;
             const admins = state.users.filter((u) => u.role === "admin" && u.is_active !== false);
+
+            // No row of my own in profiles at all: my_role() answers 'viewer' no
+            // matter what the account really is, and the update below would touch
+            // nothing. That is a different fix, so say it instead of the SQL.
+            if (!me && state.me) {
+                return (
+                    '<div class="card mb-2" id="readOnlyCard"><div class="card-body">' +
+                    '<div class="badge warn">' + esc(tr("usr.readOnly")) + "</div>" +
+                    '<p class="mt-1 mb-1"><strong>' + esc(tr("usr.noProfile")) + "</strong></p>" +
+                    '<p class="note mb-1">' + esc(tr("usr.noProfileFix")) + "</p>" +
+                    "</div></div>"
+                );
+            }
             const who = admins
                 .map((a) => esc(a.full_name || a.email || "—"))
                 .filter((x) => x)

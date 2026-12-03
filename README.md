@@ -130,6 +130,7 @@ An **admin** creates every login. `users.html`:
 | Create | *Create user* → name, email, role, password | `create_user()` writes `auth.users` + `auth.identities` + `profiles` |
 | Change role | the role dropdown in the row | `set_user_role()` — refuses to demote/disable the last admin |
 | Reset password | the shield button | `set_user_password()` writes the same hash to `auth.users` and `profiles` |
+| First login | nothing to do | `ensure_my_profile()` creates your own row; the first one in an empty database is `admin` |
 | Disable | the edit form, status = inactive | sign-in is refused |
 
 Only an admin can do this: `create_user()`, `set_user_role()` and `set_user_password()`
@@ -144,6 +145,23 @@ Two narrower rules keep the admin role itself in admin hands:
   the dropdown) nor take it away from an existing admin. `set_user_role()` and
   `create_user()` refuse with *"Only an admin can change the admin role"*.
 * the **last active admin** can never be demoted or disabled, by anybody.
+
+### "Your role says Viewer" (the login has no role yet)
+
+The role comes from a row in `profiles`. A login created in the Supabase dashboard —
+or with *Sign up* on `index.html` — has an `auth.users` row but **no `profiles` row**, so
+`my_role()` answers `viewer` and every button is hidden.
+
+`sql/07-users.sql` adds `ensure_my_profile()`, which `Shell.boot()` calls on every page:
+
+* it creates the missing row (e-mail, `is_active`);
+* **the first profile in an empty database becomes `admin`** — otherwise a fresh install
+  would have no way in;
+* everybody who joins later starts as `viewer`;
+* it never changes a row that already exists, so it cannot be used to promote yourself.
+
+So: run `sql/07-users.sql` once, reload the page. If your row already existed and says
+`viewer`, an admin has to change it (or use the SQL in the next section).
 
 ### "You can see the user list but not change it"
 

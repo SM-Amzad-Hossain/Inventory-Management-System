@@ -98,6 +98,81 @@ as $$
   select public.is_admin() or public.can('users', 'create');
 $$;
 
+/* ------------------------------------------------- the signed-in user's row
+   A login created in the Supabase dashboard (or by "Sign up" on index.html)
+   has an auth.users row and NO profiles row. my_role() then falls back to
+   'viewer', which is what the app showed: "Your role: Viewer", every button
+   hidden, and the users.html fix card could not help because there was no row
+   to update. This function creates that row when it is missing:
+
+     * the very first profile in an empty database becomes the admin (there is
+       nobody else who could be, and otherwise the install has no way in);
+     * everyone else starts as a viewer;
+     * it never changes a row that already exists, so it cannot be used to
+       promote yourself;
+     * it needs no admin, unlike create_user().
+
+   Safe to call on every page load. The app calls it from Shell.boot().       */
+create or replace function public.ensure_my_profile()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_email text;
+  v_role  text;
+  v_row   public.profiles;
+  v_new   boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'Sign in first' using errcode = '28000';
+  end if;
+
+  select coalesce(p.email, u.email)
+    into v_email
+    from (select v_uid as id) x
+    left join public.profiles p on p.id = x.id
+    left join auth.users u on u.id = x.id;
+
+  select * into v_row from public.profiles where id = v_uid;
+  if found then
+    -- keep the e-mail in step with the login, but never touch the role
+    if v_email is not null and coalesce(v_row.email, '') = '' then
+      update public.profiles set email = lower(v_email) where id = v_uid returning * into v_row;
+    end if;
+    return jsonb_build_object('id', v_row.id, 'email', v_row.email,
+                              'role', v_row.role, 'created', false);
+  end if;
+
+  v_role := case
+    when not exists (select 1 from public.profiles) then 'admin'
+    else 'viewer'
+  end;
+  v_new := true;
+
+  insert into public.profiles (id, email, role, full_name, is_active)
+  values (v_uid, lower(coalesce(v_email, '')), v_role,
+          nullif(trim(coalesce(v_email, '')), ''), true)
+  on conflict (id) do nothing
+  returning * into v_row;
+
+  if not found then          -- somebody else created it between the two reads
+    select * into v_row from public.profiles where id = v_uid;
+    v_new := false;
+  end if;
+
+  if v_new then
+    -- log_activity's entity_id is a bigint, and a profile id is a uuid
+    perform public.log_activity('user_self_join', 'profiles', null,
+                                v_row.email || ' → ' || v_row.role || ' (' || v_row.id || ')');
+  end if;
+
+  return jsonb_build_object('id', v_row.id, 'email', v_row.email,
+                            'role', v_row.role, 'created', v_new);
+end $$;
+
 -- one place for the rules, so create_user() and set_user_role() agree
 create or replace function public.assert_user_admin(p_action text default 'manage users')
 returns void
@@ -403,6 +478,7 @@ end $$;
 grant execute on function public.create_user(jsonb) to authenticated;
 grant execute on function public.set_user_role(uuid, text, boolean) to authenticated;
 grant execute on function public.set_user_password(uuid, text, boolean) to authenticated;
+grant execute on function public.ensure_my_profile() to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.can_manage_users() to authenticated;
 grant execute on function public.auth_login(text, text) to authenticated;
