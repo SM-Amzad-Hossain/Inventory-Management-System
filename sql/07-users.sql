@@ -143,6 +143,10 @@ declare
 begin
   perform public.assert_user_admin('create a user');
 
+  if coalesce(nullif(trim(p_user->>'role'), ''), 'viewer') = 'admin' and not public.is_admin() then
+    raise exception 'Only an admin can give the admin role' using errcode = '42501';
+  end if;
+
   if v_email = '' or v_email not like '%_@_%._%' then
     raise exception 'A valid email is required' using errcode = '22023';
   end if;
@@ -273,6 +277,13 @@ begin
   select role into v_old from public.profiles where id = p_user_id;
   if v_old is null then
     raise exception 'User not found' using errcode = 'P0002';
+  end if;
+
+  -- the admin role itself is admin-only territory: a manager who was given
+  -- users:create may run this function, but he can neither hand out admin nor
+  -- take it away from somebody else
+  if (v_new = 'admin' or v_old = 'admin') and not public.is_admin() then
+    raise exception 'Only an admin can change the admin role' using errcode = '42501';
   end if;
 
   if v_old = 'admin' and v_new <> 'admin'

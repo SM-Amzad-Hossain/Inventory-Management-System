@@ -137,6 +137,29 @@ check `is_admin()` inside the database, so a page (or a hand-made API call) cann
 around it. The buttons and the dropdown are hidden for everyone else, and the page tells
 them why.
 
+Two narrower rules keep the admin role itself in admin hands:
+
+* a **manager** can be given `Users → Create` in the permission grid, and can then create
+  people and change ordinary roles — but he can neither hand out `admin` (in the form or
+  the dropdown) nor take it away from an existing admin. `set_user_role()` and
+  `create_user()` refuse with *"Only an admin can change the admin role"*.
+* the **last active admin** can never be demoted or disabled, by anybody.
+
+### "You can see the user list but not change it"
+
+That banner means the account you signed in with is **not an admin**. Anyone can flip the
+role in SQL: Supabase dashboard → *SQL editor* →
+
+```sql
+update public.profiles set role = 'admin', is_active = true
+where lower(email) = lower('you@example.com');
+```
+
+(the email of the account you sign in with), then reload the page. `my_role()` reads
+`profiles`, so the *Create user* button and the role dropdowns appear immediately. There
+is no other way in from the UI: only an existing admin can promote somebody, so this
+statement is the bootstrap path when the database has no admin at all.
+
 Passwords are stored as **bcrypt** (`pgcrypto`). `sql/07-users.sql` installs pgcrypto if
 the database has it; without it the file falls back to a salted SHA-256 that the
 project's own `auth_login()` understands — and that only happens on a bare PostgreSQL,
