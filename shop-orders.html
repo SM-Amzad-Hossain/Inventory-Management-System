@@ -310,7 +310,10 @@
             if (!s) return;
             if (!(await requirePermission("sales", "view"))) return;
             await reload();
-            document.addEventListener("langchange", () => location.reload());
+            document.addEventListener("langchange", (e) => {
+                if (e.detail && e.detail.changed === false) return; // re-translation only
+                location.reload();
+            });
         })();
     </script>
 </body>

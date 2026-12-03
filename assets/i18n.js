@@ -1925,9 +1925,16 @@ function tr(key, vars) {
   return s;
 }
 
+const SETLANG_KEY = "ims.lang.announced";
+
 function setLang(lang) {
   if (!I18N[lang]) return;
   localStorage.setItem(LANG_KEY, lang);
+  // only a real change may reload the page. applyLang() alone is called by
+  // openModal(), applyLang() in users.html, Shell.boot() ... and every page
+  // listens for "langchange" with location.reload() - that reload used to hit
+  // the modal the moment it opened, so "Create user" looked dead.
+  sessionStorage.setItem(SETLANG_KEY, lang);
   applyLang();
 }
 
@@ -1947,5 +1954,16 @@ function applyLang() {
   document.querySelectorAll("[data-lang-select]").forEach((sel) => {
     sel.value = lang;
   });
-  document.dispatchEvent(new CustomEvent("langchange", { detail: { lang } }));
+  // detail.changed is true only when the language was switched by the user
+  document.dispatchEvent(new CustomEvent("langchange", { detail: { lang, changed: announceLang(lang) } }));
+}
+
+/** true once per language switch, false for a plain re-translation. */
+function announceLang(lang) {
+  const wanted = sessionStorage.getItem(SETLANG_KEY);
+  if (!wanted || wanted === lang) {
+    sessionStorage.removeItem(SETLANG_KEY);
+    return !!wanted;
+  }
+  return false;
 }
