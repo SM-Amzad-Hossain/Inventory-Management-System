@@ -168,7 +168,9 @@
                 '<span class="badge ' + (isAdmin() ? "ok" : "info") + '" id="myRoleBadge" title="' + esc(tr("usr.yourRole")) + '">' +
                 esc(tr("usr.yourRole")) + ": " + esc(Perm.label(state.myRole || (me && me.role) || "viewer")) + "</span>" +
                 (canWrite
-                    ? '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.createBtn")) + "</button>"
+                    ? '<button class="btn" id="repairBtn" type="button" title="' + esc(tr("usr.repairHint")) + '">' +
+                      (SVG.shield || "") + esc(tr("usr.repair")) + "</button>" +
+                      '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.createBtn")) + "</button>"
                     : "") +
                 "</div>" +
 
@@ -209,6 +211,8 @@
             applyLang();
             const newBtn = $("newBtn");
             if (newBtn) newBtn.onclick = () => openForm(null);
+            const repairBtn = $("repairBtn");
+            if (repairBtn) repairBtn.onclick = repairLogins;
             $("search").oninput = debounce((e) => {
                 state.search = e.target.value.trim().toLowerCase();
                 renderRows();
@@ -575,6 +579,36 @@
                     }
                     toast(tr("usr.copied"), "ok");
                 };
+            }
+        }
+
+        /**
+         * Rewrite every login row the way GoTrue expects (tokens, identity,
+         * confirmation). A malformed auth.users row is what Supabase reports as
+         * "Database error querying schema" — not as a wrong password.
+         */
+        async function repairLogins() {
+            if (!canManage()) return toast(tr("usr.adminOnly"), "warn");
+            const ok = await confirmDialog(tr("usr.repairConfirm"), { danger: false, okText: tr("usr.repair") });
+            if (!ok) return;
+            const btn = $("repairBtn");
+            if (btn) btn.disabled = true;
+            try {
+                const res = must(await db.rpc("repair_user_logins"));
+                const out = Array.isArray(res) ? res[0] : res;
+                const reset = (out && out.passwords_to_reset) || [];
+                toast(tr("usr.repaired", { n: (out && out.repaired) || 0 }), "ok", 6000);
+                if (reset.length) {
+                    // nothing can be recovered from an old sha256 hash: the admin
+                    // has to set a fresh password (which is now real bcrypt)
+                    setTimeout(() => {
+                        toast(tr("usr.repairReset", { list: reset.join(", ") }), "warn", 12000);
+                    }, 400);
+                }
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         }
 
