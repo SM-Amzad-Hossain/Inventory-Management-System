@@ -133,6 +133,7 @@ An **admin** creates every login. `users.html`:
 | First login | nothing to do | `ensure_my_profile()` creates your own row; the first one in an empty database is `admin` |
 | Delete | the trash button | `delete_user()` — removes the login, its identity **and** the profile, so the e-mail can be used again; refuses your own account and the last admin |
 | Repair logins | the *Repair logins* button | `repair_user_logins()` fixes auth rows Supabase cannot read (tokens, identity, confirmation) and names accounts whose password must be reset |
+| Fix "This record already exists" | nothing to click | `create_user()` calls `fix_auth_tokens()`, which gives every `auth.users` row still on `''` its own token. Needed on older projects where `confirmation_token` / `recovery_token` / `email_change_token_new` are UNIQUE — two rows on `''` make the next insert a duplicate key |
 | Disable | the edit form, status = inactive | sign-in is refused |
 
 Only an admin can do this: `create_user()`, `set_user_role()` and `set_user_password()`
@@ -200,6 +201,29 @@ Two different situations, and `users.html` now tells them apart:
 
 From SQL: `select * from public.orphan_logins();` lists them and
 `select public.free_orphan_login('someone@example.com');` frees one.
+
+### "This record already exists" when you create the *second* user
+
+Not the e-mail — the e-mail is new. On older Supabase projects the token columns of
+`auth.users` (`confirmation_token`, `recovery_token`, `email_change_token_new`) carry a
+UNIQUE constraint, and `repair_auth_user()` used to fill them with `''`. The first row may
+hold `''`, the second one then collides and the insert fails with
+
+```
+duplicate key value violates unique constraint "users_confirmation_token_key"
+```
+
+which `users.html` shows as *"This record already exists"*. Fixed in `sql/07-users.sql`:
+
+* `auth_token_value(column, prefix)` returns `''` when the column is not unique, and
+  otherwise a random token (`gen_random_uuid()`, no pgcrypto needed);
+* `repair_auth_user()` fills tokens through it;
+* `fix_auth_tokens()` repairs rows that are already stuck on `''`, and `create_user()`
+  calls it before inserting — so the collision cannot come back. Admin-only, and
+  `errorMessage()` now appends the duplicated key to the message, e.g.
+  `(users_confirmation_token_key)`, so the next surprise names its column.
+
+Re-run `sql/07-users.sql` once and reload `users.html`; nothing else is needed.
 
 ### "You can see the user list but not change it"
 

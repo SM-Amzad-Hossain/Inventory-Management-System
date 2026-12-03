@@ -210,6 +210,45 @@ begin
   end if;
 end $$;
 
+/* ---------------------------------------------------- a unique e-mail token
+   GoTrue keeps tokens in auth.users. On older Supabase projects
+   confirmation_token / recovery_token / email_change_token_new are UNIQUE, so
+   writing '' into two rows (or NULL into two rows) breaks the sign-up of the
+   second person with "duplicate key value violates unique constraint" - which
+   the app shows as "This record already exists."
+
+   So the token columns get a per-user value instead: empty when the column
+   allows it, a short random string when it is unique.                    */
+create or replace function public.auth_token_value(p_column text, p_prefix text default '')
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_is_unique boolean;
+begin
+  -- is there a unique constraint / unique index on this column?
+  select exists (
+    select 1 from pg_constraint c
+      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+     where c.conrelid = 'auth.users'::regclass and c.contype = 'u' and a.attname = p_column
+  ) or exists (
+    select 1 from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+     where i.indrelid = 'auth.users'::regclass and i.indisunique and a.attname = p_column
+  ) into v_is_unique;
+
+  if not v_is_unique then
+    return '';
+  end if;
+
+  -- random text, no extension needed (gen_random_bytes needs pgcrypto, which a
+  -- Supabase project may keep in another schema)
+  return p_prefix || replace(gen_random_uuid()::text, '-', '');
+end $$;
+
 /* -------------------------------------------------- the auth row GoTrue reads
    GoTrue answers "Database error querying schema" (HTTP 500) - not "invalid
    login credentials" - when the auth.users row it reads is malformed. The usual
@@ -219,8 +258,10 @@ end $$;
 
    A row written by an old copy of create_user() could have them, and the column
    set differs between Supabase versions, so this repairs whatever exists:
-   every token column is set to '' where it is NULL, the status to 0, and the
-   e-mail identity is created when it is missing. Safe to run on any row.       */
+   every token column is set where it is NULL, the status to 0, and the e-mail
+   identity is created when it is missing. A token column that is UNIQUE on
+   older projects cannot take '' twice, so it gets a random value instead
+   (auth_token_value). Safe to run on any row.                              */
 create or replace function public.repair_auth_user(p_id uuid)
 returns boolean
 language plpgsql
@@ -240,7 +281,9 @@ begin
     from auth.users u left join public.profiles p on p.id = u.id
    where u.id = p_id;
 
-  -- every NOT NULL text column GoTrue scans: NULL breaks sign-in
+  -- every NOT NULL text column GoTrue scans (NULL breaks sign-in). A column
+  -- that is UNIQUE as well gets a random value, otherwise the second user
+  -- would collide with the first one's '' - see auth_token_value().
   foreach v_col in array array[
       'confirmation_token', 'recovery_token', 'email_change_token_new', 'email_change',
       'email_change_token_current', 'phone_change', 'phone_change_token',
@@ -248,8 +291,10 @@ begin
   ] loop
     if exists (select 1 from information_schema.columns
                 where table_schema = 'auth' and table_name = 'users' and column_name = v_col) then
-      execute format('update auth.users set %I = '''' where id = $1 and %I is null', v_col, v_col)
-        using p_id;
+      execute format(
+        'update auth.users set %1$I = public.auth_token_value(%1$L, %1$L || ''-'')
+          where id = $1 and (%1$I is null or (%1$I = '''' and public.auth_token_value(%1$L, %1$L || ''-'') is not null))',
+        v_col) using p_id;
     end if;
   end loop;
 
@@ -306,6 +351,58 @@ begin
 
   return true;
 end $$;
+
+/* fix the unique tokens
+   Repairs the state that makes the NEXT create_user() fail with
+   "duplicate key value violates unique constraint users_..._token_key":
+   auth.users has UNIQUE token columns and rows that still share ''.
+   Only the rows sitting on ''/NULL are touched, so a real token is kept.
+   Safe to run any number of times.                                          */
+create or replace function public.fix_auth_tokens()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row   record;
+  v_col   text;
+  v_val   text;
+  v_cur   text;
+  v_fixed integer := 0;
+begin
+  perform public.assert_user_admin('repair login tokens');
+
+  foreach v_col in array array[
+      'confirmation_token', 'recovery_token', 'email_change', 'email_change_token_new',
+      'email_change_token_current', 'phone_change', 'phone_change_token',
+      'reauthentication_token'
+  ] loop
+    continue when not exists (select 1 from information_schema.columns
+                               where table_schema = 'auth' and table_name = 'users'
+                                 and column_name = v_col);
+    -- '' back means the column is not unique: sharing '' is legal there
+    v_val := public.auth_token_value(v_col, v_col || '-');
+    continue when coalesce(v_val, '') = '';
+
+    for v_row in select u.id from auth.users u loop
+      execute format('select %I::text from auth.users where id = $1', v_col)
+        into v_cur using v_row.id;
+      continue when coalesce(v_cur, '') <> '';
+
+      begin
+        execute format('update auth.users set %I = $2 where id = $1', v_col)
+          using v_row.id, v_val;
+        v_fixed := v_fixed + 1;
+      exception when unique_violation then
+        null;   -- a later call gets a fresh value anyway
+      end;
+    end loop;
+  end loop;
+
+  return jsonb_build_object('tokens_repaired', v_fixed);
+end $$;
+grant execute on function public.fix_auth_tokens() to authenticated;
 
 /* ------------------------------------------------------------ delete user
    The trash button used to delete only the profiles row. The auth.users row
@@ -532,6 +629,12 @@ begin
     if v_password is null then
       raise exception 'A password is required for a new user' using errcode = '22023';
     end if;
+
+    -- the INSERT below leaves the token columns to their default (usually '')
+    -- and on an older project those columns are UNIQUE: a row that still holds
+    -- '' would make this insert fail with "duplicate key". Give the rows still
+    -- on '' their own token first, so a create never collides.
+    perform public.fix_auth_tokens();
     v_hash := public.user_hash_password(v_password);
     v_id := gen_random_uuid();
     v_created := true;
@@ -778,6 +881,7 @@ grant execute on function public.set_user_role(uuid, text, boolean) to authentic
 grant execute on function public.set_user_password(uuid, text, boolean) to authenticated;
 grant execute on function public.ensure_my_profile() to authenticated;
 grant execute on function public.repair_auth_user(uuid) to authenticated;
+grant execute on function public.auth_token_value(text, text) to authenticated;
 grant execute on function public.delete_user(uuid) to authenticated;
 grant execute on function public.repair_user_logins() to authenticated;
 grant execute on function public.is_admin() to authenticated;
