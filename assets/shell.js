@@ -76,6 +76,18 @@ const Shell = {
   async boot(options = {}) {
     this.session = await requireLogin();
     if (!this.session) return null;
+    // A login made in the Supabase dashboard has no profiles row, and my_role()
+    // then answers 'viewer' — every button hidden, with nothing to fix. This RPC
+    // creates the row (the first one in an empty database becomes the admin) and
+    // never changes a row that already exists. Silently ignored on a database
+    // where sql/07-users.sql has not been run.
+    let joined = null;
+    try {
+      const { data } = await db.rpc("ensure_my_profile");
+      if (data && data.created) joined = data;
+    } catch (e) {
+      /* older database */
+    }
     try {
       await Settings.load();
     } catch (e) {
@@ -90,6 +102,10 @@ const Shell = {
     await this.loadProfile();
     applyLang();
     this.wireChrome();
+    if (joined) {
+      // say it once, so nobody wonders where the role came from
+      toast(tr(joined.role === "admin" ? "usr.joinedAdmin" : "usr.joinedViewer"));
+    }
     return this.session;
   },
 
