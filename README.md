@@ -131,6 +131,7 @@ An **admin** creates every login. `users.html`:
 | Change role | the role dropdown in the row | `set_user_role()` — refuses to demote/disable the last admin |
 | Reset password | the shield button | `set_user_password()` writes the same hash to `auth.users` and `profiles` |
 | First login | nothing to do | `ensure_my_profile()` creates your own row; the first one in an empty database is `admin` |
+| Repair logins | the *Repair logins* button | `repair_user_logins()` fixes auth rows Supabase cannot read (tokens, identity, confirmation) and names accounts whose password must be reset |
 | Disable | the edit form, status = inactive | sign-in is refused |
 
 Only an admin can do this: `create_user()`, `set_user_role()` and `set_user_password()`
@@ -162,6 +163,27 @@ or with *Sign up* on `index.html` — has an `auth.users` row but **no `profiles
 
 So: run `sql/07-users.sql` once, reload the page. If your row already existed and says
 `viewer`, an admin has to change it (or use the SQL in the next section).
+
+### "Database error querying schema" on sign-in
+
+That message comes from Supabase's auth service (GoTrue), not from this app, and it does
+**not** mean a wrong password: GoTrue could not read the `auth.users` row of that account.
+Cause: a login written by an older copy of `create_user()` left a `NULL` in one of the
+`NOT NULL` token columns GoTrue scans (`confirmation_token`, `recovery_token`,
+`email_change*`, …) or had no `auth.identities` row.
+
+Fix: run `sql/07-users.sql`, then `users.html` → **Repair logins**. It rewrites every
+auth row the way GoTrue expects (empty tokens instead of `NULL`, a confirmation date,
+the project's `instance_id`, and the e-mail identity) and keeps every role and profile.
+
+Two things worth knowing:
+
+* GoTrue only understands **bcrypt**. `user_hash_password()` now finds `pgcrypto`
+  wherever it is installed (Supabase puts it in the `extensions` schema — the old code
+  looked in `public`, silently fell back to SHA-256, and wrote a password Supabase could
+  never verify). If the repair reports *passwords to reset*, open the shield button on
+  that row and set a new password; it is stored as real bcrypt.
+* `index.html` now prints this explanation instead of the bare Supabase text.
 
 ### "You can see the user list but not change it"
 

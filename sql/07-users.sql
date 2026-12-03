@@ -33,6 +33,17 @@ begin
   end;
 end $$;
 
+-- where is pgcrypto? Supabase: extensions. A plain install: public.
+create or replace function public.pgcrypto_schemas()
+returns text[]
+language sql
+stable
+as $$
+  select coalesce(array_agg(n.nspname order by (n.nspname = 'extensions') desc, n.nspname), array[]::text[])
+    from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+   where e.extname = 'pgcrypto';
+$$;
+
 -- the two hash helpers, so the function body never guesses a schema
 create or replace function public.user_hash_password(p_password text)
 returns text
@@ -41,7 +52,8 @@ security definer
 set search_path = public
 as $$
 declare
-  v_hash text;
+  v_hash   text;
+  v_schema text;
 begin
   if coalesce(p_password, '') = '' then
     raise exception 'A password is required' using errcode = '22023';
@@ -52,11 +64,20 @@ begin
 
   -- bcrypt when the database has pgcrypto (Supabase always does). Written as
   -- dynamic SQL on purpose: the function must also compile without it.
-  begin
-    execute 'select crypt($1, gen_salt(''bf''))' into v_hash using p_password;
-  exception when undefined_function or invalid_schema_name or feature_not_supported then
-    v_hash := null;
-  end;
+  -- Supabase installs pgcrypto into the `extensions` schema and this function
+  -- runs with search_path = public, so crypt() has to be qualified - otherwise
+  -- the call fails, the SHA-256 fallback is stored, and GoTrue (which only
+  -- understands bcrypt) can never verify that password. That is what made a
+  -- user created from users.html fail to sign in.
+  foreach v_schema in array public.pgcrypto_schemas() loop
+    begin
+      execute format('select %I.crypt($1, %I.gen_salt(''bf''))', v_schema, v_schema)
+        into v_hash using p_password;
+    exception when undefined_function or invalid_schema_name or feature_not_supported or others then
+      v_hash := null;
+    end;
+    exit when v_hash is not null;
+  end loop;
 
   if v_hash is not null and v_hash like '$2%' then
     return v_hash;
@@ -189,6 +210,147 @@ begin
   end if;
 end $$;
 
+/* -------------------------------------------------- the auth row GoTrue reads
+   GoTrue answers "Database error querying schema" (HTTP 500) - not "invalid
+   login credentials" - when the auth.users row it reads is malformed. The usual
+   culprits are a NULL in one of the NOT NULL token columns it scans
+   (confirmation_token, recovery_token, email_change*, reauthentication_token),
+   a NULL email_change_confirm_status, or a missing auth.identities row.
+
+   A row written by an old copy of create_user() could have them, and the column
+   set differs between Supabase versions, so this repairs whatever exists:
+   every token column is set to '' where it is NULL, the status to 0, and the
+   e-mail identity is created when it is missing. Safe to run on any row.       */
+create or replace function public.repair_auth_user(p_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_col   text;
+  v_email text;
+  v_row   record;
+begin
+  if p_id is null then
+    return false;
+  end if;
+
+  select coalesce(u.email, p.email) into v_email
+    from auth.users u left join public.profiles p on p.id = u.id
+   where u.id = p_id;
+
+  -- every NOT NULL text column GoTrue scans: NULL breaks sign-in
+  foreach v_col in array array[
+      'confirmation_token', 'recovery_token', 'email_change_token_new', 'email_change',
+      'email_change_token_current', 'phone_change', 'phone_change_token',
+      'reauthentication_token'
+  ] loop
+    if exists (select 1 from information_schema.columns
+                where table_schema = 'auth' and table_name = 'users' and column_name = v_col) then
+      execute format('update auth.users set %I = '''' where id = $1 and %I is null', v_col, v_col)
+        using p_id;
+    end if;
+  end loop;
+
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'auth' and table_name = 'users' and column_name = 'email_change_confirm_status') then
+    execute 'update auth.users set email_change_confirm_status = 0 where id = $1 and email_change_confirm_status is null'
+      using p_id;
+  end if;
+
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'auth' and table_name = 'users' and column_name = 'banned_until') then
+    execute 'update auth.users set banned_until = null where id = $1 and banned_until > now() and deleted_at is null'
+      using p_id;
+  end if;
+
+  -- GoTrue always writes the project's instance id; copy the one an existing
+  -- row already has (the admin who signed up) so the new row looks native
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'auth' and table_name = 'users' and column_name = 'instance_id') then
+    execute 'update auth.users set instance_id = coalesce(
+                (select u2.instance_id from auth.users u2
+                  where u2.instance_id is not null and u2.id <> $1
+                  order by u2.created_at nulls last limit 1),
+                ''00000000-0000-0000-0000-000000000000''::uuid)
+              where id = $1 and (instance_id is null
+                                 or instance_id = ''00000000-0000-0000-0000-000000000000''::uuid)' using p_id;
+  end if;
+
+  -- a confirmed address, or GoTrue refuses the password grant
+  update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now())
+   where id = p_id and email is not null;
+
+  -- the password grant looks the user up through an e-mail identity
+  if v_email is not null and not exists (
+      select 1 from auth.identities where user_id = p_id and provider = 'email') then
+    begin
+      insert into auth.identities
+        (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
+      values
+        (gen_random_uuid(), p_id, p_id::text, 'email',
+         jsonb_build_object('sub', p_id::text, 'email', lower(v_email), 'email_verified', true),
+         now(), now(), now());
+    exception when others then
+      begin
+        insert into auth.identities (id, user_id, provider, identity_data, created_at, updated_at)
+        values (gen_random_uuid(), p_id, 'email',
+                jsonb_build_object('sub', p_id::text, 'email', lower(v_email), 'email_verified', true),
+                now(), now());
+      exception when others then
+        raise notice 'auth.identities could not be repaired for %', v_email;
+      end;
+    end;
+  end if;
+
+  return true;
+end $$;
+
+/* ------------------------------------------------- every login at once
+   The button on users.html calls this; it also fixes rows created before the
+   fix was installed. Only an admin may run it.
+
+   Two things are repaired:
+     * the auth.users row: tokens, status, instance_id, confirmation, identity
+       (a NULL there is what GoTrue reports as "Database error querying schema")
+     * a password stored by the broken version as sha256$...: GoTrue only
+       understands bcrypt, so the admin is handed the e-mail to reset. Nothing
+       can be recovered from a hash, so those are counted, not guessed.       */
+create or replace function public.repair_user_logins()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row      record;
+  v_count    integer := 0;
+  v_reset    text[] := array[]::text[];
+  v_needs_pw text[];
+begin
+  perform public.assert_user_admin('repair user logins');
+  for v_row in select p.id, p.email, p.password_hash from public.profiles p
+                join auth.users u on u.id = p.id
+               order by p.created_at nulls last loop
+    perform public.repair_auth_user(v_row.id);
+    v_count := v_count + 1;
+    if coalesce(v_row.password_hash, '') like 'sha256$%' then
+      v_reset := v_reset || coalesce(v_row.email, v_row.id::text);
+    end if;
+  end loop;
+
+  -- rows with no login at all cannot sign in; name them too
+  v_needs_pw := array(select coalesce(p.email, p.id::text) from public.profiles p
+                       where not exists (select 1 from auth.users u where u.id = p.id));
+
+  return jsonb_build_object(
+    'repaired', v_count,
+    'passwords_to_reset', to_jsonb(v_reset),
+    'without_login', to_jsonb(v_needs_pw)
+  );
+end $$;
+
 /* ------------------------------------------------------------ create user
    p_user = { email, password, full_name, phone, role, employee_id,
               is_active, must_change_pw }
@@ -250,6 +412,13 @@ begin
     v_hash := null;
   end if;
 
+  -- an existing row is repaired (tokens, identity, confirmation) before we
+  -- touch it: a malformed one is what makes GoTrue answer
+  -- "Database error querying schema" instead of signing in
+  if v_id is not null then
+    perform public.repair_auth_user(v_id);
+  end if;
+
   if v_id is null then
     if v_password is null then
       raise exception 'A password is required for a new user' using errcode = '22023';
@@ -267,6 +436,12 @@ begin
        v_email, v_hash, now(), now(), now(),
        '{"provider":"email","providers":["email"]}'::jsonb,
        jsonb_build_object('full_name', v_name), false, false, false);
+
+    -- GoTrue scans these and errors out on a NULL ("Database error querying
+    -- schema"). They have defaults on a real Supabase, but not on every
+    -- version, and a column list that names a missing column fails outright -
+    -- so they are filled in by the helper below, which checks what exists.
+    perform public.repair_auth_user(v_id);
 
     -- GoTrue expects one identity row for the password provider
     begin
@@ -420,8 +595,12 @@ begin
 
   update auth.users
      set encrypted_password = v_hash,
-         updated_at = now()
+         updated_at = now(),
+         email_confirmed_at = coalesce(email_confirmed_at, now())
    where id = p_user_id;
+
+  -- a password reset should also repair a row GoTrue cannot read
+  perform public.repair_auth_user(p_user_id);
 
   begin
     perform public.log_activity('user.password', 'profiles', null,
@@ -444,8 +623,9 @@ security definer
 set search_path = public
 as $$
 declare
-  v_row public.profiles;
-  v_ok  boolean := false;
+  v_row    public.profiles;
+  v_ok     boolean := false;
+  v_schema text;
 begin
   select * into v_row from public.profiles
    where lower(email) = lower(trim(coalesce(p_email, ''))) limit 1;
@@ -455,12 +635,21 @@ begin
   end if;
 
   if v_row.password_hash like '$2%' then
-    begin
-      v_ok := crypt(p_password, v_row.password_hash) = v_row.password_hash;
-    exception when others then
+    -- same schema hunt as user_hash_password(): Supabase keeps pgcrypto in
+    -- `extensions`, not in public
+    foreach v_schema in array public.pgcrypto_schemas() loop
+      begin
+        execute format('select %I.crypt($1, $2) = $2', v_schema) into v_ok
+          using p_password, v_row.password_hash;
+      exception when others then
+        v_ok := null;
+      end;
+      exit when v_ok is not null;
+    end loop;
+    if v_ok is null then
       raise exception 'bcrypt is not available in this database; reset the password from the Supabase dashboard'
         using errcode = '0A000';
-    end;
+    end if;
   elsif v_row.password_hash like 'sha256$%' then
     v_ok := v_row.password_hash =
             'sha256$' || encode(sha256(('ims-salt:' || p_password)::bytea), 'hex');
@@ -479,6 +668,8 @@ grant execute on function public.create_user(jsonb) to authenticated;
 grant execute on function public.set_user_role(uuid, text, boolean) to authenticated;
 grant execute on function public.set_user_password(uuid, text, boolean) to authenticated;
 grant execute on function public.ensure_my_profile() to authenticated;
+grant execute on function public.repair_auth_user(uuid) to authenticated;
+grant execute on function public.repair_user_logins() to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.can_manage_users() to authenticated;
 grant execute on function public.auth_login(text, text) to authenticated;

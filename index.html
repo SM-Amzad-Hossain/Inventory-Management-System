@@ -96,7 +96,13 @@
             btn.disabled = false;
             btn.textContent = tr("login.btn");
             if (error) {
-                msg.textContent = error.message;
+                // "Database error querying schema" is not a wrong password: the
+                // auth.users row Supabase reads is malformed. Say which file fixes it.
+                const raw = error.message || "";
+                msg.textContent = /database error|querying schema|500/i.test(raw)
+                    ? tr("usr.loginDbError") + " (" + raw + ")"
+                    : raw;
+                msg.classList.add("bad");
             } else {
                 location.replace(nextPage());
             }
