@@ -60,9 +60,14 @@
            the same rule inside create_user() / set_user_role(); this copy just
            hides what the user may not do. */
         function isAdmin() {
-            return state.myRole === "admin" || Perm.role === "admin";
+            // state.myRole is the signed-in user's own profile row once load() ran
+            return (state.myRole || Perm.role) === "admin";
         }
+        /** set from can_manage_users() during load(); null until then */
+        let canManageDb = null;
+
         function canManage() {
+            if (canManageDb !== null) return canManageDb;
             return isAdmin() || Perm.can("users", "create");
         }
 
@@ -78,7 +83,20 @@
             state.perms = {};
             (must(perms) || []).forEach((r) => (state.perms[r.role] = r.perms || {}));
             state.me = session && session.user ? session.user.id : null;
-            state.myRole = await Perm.fetchRole();
+            // the real role comes from the signed-in user's own profile row.
+            // Perm.fetchRole() is only a fallback: it can still hold the fallback
+            // "admin" from a page loaded before the profile was read, and that
+            // made the role badge and the buttons disagree.
+            const mine = state.users.find((u) => u.id === state.me);
+            state.myRole = (mine && mine.role) || (await Perm.fetchRole());
+            // the database is the last word on who may manage users; sql/07-users.sql
+            // may not be installed yet, in which case the role check above stands
+            try {
+                const { data, error } = await db.rpc("can_manage_users");
+                canManageDb = error ? null : !!data;
+            } catch (e) {
+                canManageDb = null;
+            }
         }
 
         function permsOf(role) {
@@ -92,6 +110,42 @@
             return '<span class="badge ' + cls + '">' + esc(Perm.label(role)) + "</span>";
         }
 
+        /**
+         * Why the page is read-only, and who can unlock it. A user can never
+         * promote himself: the database refuses it (set_user_role checks that
+         * the caller is an admin), so the card only says what to ask for.
+         */
+        function readOnlyCard(me) {
+            const role = (me && me.role) || state.myRole || "viewer";
+            const self = me && state.me && me.id === state.me;
+            const admins = state.users.filter((u) => u.role === "admin" && u.is_active !== false);
+            const who = admins
+                .map((a) => esc(a.full_name || a.email || "—"))
+                .filter((x) => x)
+                .join(", ");
+            return (
+                '<div class="card mb-2" id="readOnlyCard"><div class="card-body">' +
+                '<div class="badge warn">' + esc(tr("usr.readOnly")) + "</div>" +
+                '<p class="mt-1 mb-1"><strong>' + esc(tr("usr.readOnlyRole", { role: Perm.label(role) })) + "</strong></p>" +
+                '<p class="note mb-1">' + esc(tr("usr.readOnlyFix")) + "</p>" +
+                (admins.length
+                    ? '<p class="note mb-1">' + esc(tr("usr.admins")) + ": " + who + "</p>"
+                    : "") +
+                (role === "admin"
+                    ? '<p class="note mb-1">' + esc(tr("usr.readOnlySelf")) + "</p>"
+                    : "") +
+                // the bootstrap path: a copyable statement to run in the Supabase SQL
+                // editor. It is shown, not run — the page cannot promote itself.
+                '<details class="mt-1"><summary class="note">' + esc(tr("usr.sqlHow")) + "</summary>" +
+                '<pre class="note" id="promoteSql" style="white-space:pre-wrap">' +
+                esc("update public.profiles set role = 'admin', is_active = true\nwhere lower(email) = lower('" +
+                    ((me && me.email) || "you@example.com") + "');") + "</pre>" +
+                '<div class="btn-row"><button class="btn btn-sm" type="button" id="copySql">' +
+                esc(tr("usr.copySql")) + "</button></div></details>" +
+                "</div></div>"
+            );
+        }
+
         function renderShell() {
             const me = state.users.find((u) => u.id === state.me);
             const canWrite = canManage();
@@ -99,15 +153,14 @@
                 '<div class="page-head"><div><h1>' + esc(tr("usr.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("usr.sub")) + "</div></div>" +
                 '<div class="spacer"></div>' +
-                (me ? '<span class="badge ok">' + esc(tr("usr.yourRole")) + ": " + esc(Perm.label(me.role)) + "</span>" : "") +
+                '<span class="badge ' + (isAdmin() ? "ok" : "info") + '" id="myRoleBadge" title="' + esc(tr("usr.yourRole")) + '">' +
+                esc(tr("usr.yourRole")) + ": " + esc(Perm.label(state.myRole || (me && me.role) || "viewer")) + "</span>" +
                 (canWrite
                     ? '<button class="btn btn-primary" id="newBtn" data-perm="users:create">' + (SVG.plus || "") + esc(tr("usr.createBtn")) + "</button>"
                     : "") +
                 "</div>" +
 
-                (canWrite
-                    ? ""
-                    : '<div class="card mb-2"><div class="card-body"><div class="badge warn">' + esc(tr("usr.readOnly")) + "</div></div></div>") +
+                (canWrite ? "" : readOnlyCard(me)) +
 
                 '<div class="grid side">' +
 
@@ -183,11 +236,21 @@
                     const emp = state.employees.find((e) => String(e.id) === String(u.employee_id));
                     const self = u.id === state.me;
                     // the role can be changed inline; an admin's own row stays read-only here
+                    // "admin" is never offered to a non-admin. When an existing admin is
+                    // shown to a non-admin the select starts on a harmless value and is
+                    // marked read-only, so the row cannot be saved with admin selected.
+                    const assignable = ROLES.filter((r) => r !== "admin" || isAdmin());
+                    const locked = u.role === "admin" && !isAdmin();
+                    const shown = assignable.includes(u.role) ? u.role : assignable[assignable.length - 1];
                     const roleCell = canWrite && !self
-                        ? '<select class="role-select" data-role-for="' + esc(u.id) + '" data-old="' + esc(u.role) + '"' +
-                          ' title="' + esc(tr("usr.quickRole")) + '" aria-label="' + esc(tr("usr.roleFor", { name: u.email || "" })) + '">' +
-                          ROLES.map((r) => '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" +
-                              esc(Perm.label(r)) + "</option>").join("") + "</select>"
+                        ? '<select class="role-select" data-role-for="' + esc(u.id) + '" data-old="' + esc(shown) + '"' +
+                          (locked ? ' data-locked="1" title="' + esc(tr("usr.needAdmin")) + '"' : ' title="' + esc(tr("usr.quickRole")) + '"') +
+                          ' aria-label="' + esc(tr("usr.roleFor", { name: u.email || "" })) + '">' +
+                          (locked ? '<option value="' + esc(shown) + '">' + esc(Perm.label("admin")) + "</option>" : "") +
+                          assignable.filter((r) => !locked || r === shown)
+                              .map((r) => '<option value="' + r + '"' + (r === shown ? " selected" : "") + ">" +
+                                  esc(Perm.label(r)) + "</option>").join("") +
+                          "</select>"
                         : roleBadge(u.role);
                     return "<tr>" +
                         "<td>" + esc(u.email || "—") + (self ? ' <span class="badge info">' + esc(tr("usr.yourRole")) + "</span>" : "") + "</td>" +
@@ -217,6 +280,10 @@
                 b.onclick = () => remove(b.getAttribute("data-del"));
             });
             tb.querySelectorAll("[data-role-for]").forEach((sel) => {
+                if (sel.hasAttribute("data-locked")) {
+                    sel.disabled = true;
+                    return;
+                }
                 sel.onchange = () => changeRole(sel);
             });
             Perm.apply(tb);
@@ -537,6 +604,17 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
+            }
+            const copyBtn = document.getElementById("copySql");
+            if (copyBtn) {
+                copyBtn.onclick = async () => {
+                    try {
+                        await navigator.clipboard.writeText(document.getElementById("promoteSql").textContent);
+                        toast(tr("usr.copied"));
+                    } catch (e) {
+                        toast(tr("usr.copyPw"), "warn");
+                    }
+                };
             }
             document.addEventListener("langchange", () => location.reload());
         })();
