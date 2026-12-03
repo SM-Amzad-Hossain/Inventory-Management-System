@@ -292,6 +292,24 @@ database was created with an older copy of the schema. Re-run `sql/01-schema.sql
 the file now contains an *upgrade* block (`alter table … add column if not exists`)
 that adds every missing column to tables that already exist. It is safe to run again.
 
+**\"null value in column \"qty\" of relation \"stock_movements\" violates not-null
+constraint\"** (on *New purchase*, *New invoice*, or a POS sale) — a line was sent with a
+blank quantity. Since this fix the page catches it first: *"Every line needs a product and
+a quantity greater than zero (line 3)"*, and `save_purchase()` / `save_sale()` refuse the
+same thing in SQL with a readable message instead of a null insert. Nothing was saved, so
+just fill the quantity in and press Save again.
+
+If it still happens with a quantity filled in, the database has an extra `NOT NULL`
+column on `stock_movements` that this schema does not know about (an older install):
+
+```sql
+select * from public.stock_columns();      -- the real columns of your stock tables
+```
+
+Re-run `sql/01-schema.sql` (it adds every column of the current schema) or give that
+column a default. `select public.add_stock_movement(<product_id>, 'IN', <qty>);` writes one
+movement and, if a NOT NULL column is still missing, names it in the error.
+
 **"A database table is missing"** — a whole table is absent. Run `sql/01-schema.sql`
 (or `sql/06-shop.sql` for the shop pages: it is the file that creates `shop_orders`,
 `shop_messages` and the `v_shop_*` views — the message names it for you).

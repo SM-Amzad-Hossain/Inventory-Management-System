@@ -44,12 +44,13 @@ declare
   v_id bigint;
   v_item jsonb;
   v_subtotal numeric(14,2) := 0;
-  v_discount numeric(14,2) := coalesce((p_sale->>'discount')::numeric, 0);
-  v_vat      numeric(14,2) := coalesce((p_sale->>'vat')::numeric, 0);
-  v_total    numeric(14,2) := coalesce((p_sale->>'total')::numeric, 0);
-  v_paid     numeric(14,2) := coalesce((p_sale->>'paid')::numeric, 0);
+  v_discount numeric(14,2) := coalesce(public.json_number(p_sale->'discount', 'Discount', 0), 0);
+  v_vat      numeric(14,2) := coalesce(public.json_number(p_sale->'vat', 'VAT', 0), 0);
+  v_total    numeric(14,2) := coalesce(public.json_number(p_sale->'total', 'Total', 0), 0);
+  v_paid     numeric(14,2) := coalesce(public.json_number(p_sale->'paid', 'Paid', 0), 0);
   v_qty      numeric(14,2);
   v_stock    numeric(14,2);
+  v_rownum   integer := 0;
 begin
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Invoice needs at least one item' using errcode = '22023';
@@ -61,10 +62,13 @@ begin
   v_invoice := public.next_doc_no('sale', v_prefix);
 
   for v_item in select * from jsonb_array_elements(p_items) loop
-    v_qty := coalesce((v_item->>'qty')::numeric, 0);
+    -- a null or half-typed qty gets a readable message instead of 22P02
+    v_qty := public.json_number(v_item->'qty', 'Quantity');
     if v_qty <= 0 then
-      raise exception 'Quantity must be greater than zero' using errcode = '22023';
+      raise exception 'Quantity must be greater than zero (item %, product %)',
+        v_rownum, v_item->>'product_id' using errcode = '22023';
     end if;
+    v_rownum := v_rownum + 1;
     select quantity into v_stock from public.products where id = (v_item->>'product_id')::bigint for update;
     if v_stock is null then
       raise exception 'Product % not found', v_item->>'product_id' using errcode = 'P0002';
@@ -73,7 +77,7 @@ begin
       raise exception 'Not enough stock for "%": have %, need %',
         coalesce(v_item->>'name', v_item->>'product_id'), v_stock, v_qty using errcode = 'P0001';
     end if;
-    v_subtotal := v_subtotal + coalesce((v_item->>'total')::numeric, 0);
+    v_subtotal := v_subtotal + coalesce(public.json_number(v_item->'total', 'Line total', 0), 0);
   end loop;
 
   -- account_id only exists after sql/04-accounts.sql, so it is added on the fly
@@ -122,13 +126,13 @@ begin
       (v_item->>'product_id')::bigint,
       nullif(v_item->>'sku', ''),
       coalesce(nullif(v_item->>'name', ''), 'Item'),
-      coalesce((v_item->>'qty')::numeric, 0),
-      coalesce((v_item->>'price')::numeric, 0),
-      coalesce((v_item->>'total')::numeric, 0)
+      v_qty,
+      coalesce(public.json_number(v_item->'price', 'Price', 0), 0),
+      coalesce(public.json_number(v_item->'total', 'Line total', 0), 0)
     );
 
     insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id, created_by)
-    values ((v_item->>'product_id')::bigint, 'OUT', coalesce((v_item->>'qty')::numeric, 0),
+    values ((v_item->>'product_id')::bigint, 'OUT', (v_item->>'qty')::numeric,
             'Sale ' || v_invoice, 'sale', v_id, auth.uid());
   end loop;
 
@@ -157,6 +161,40 @@ begin
   return jsonb_build_object('id', p_id, 'invoice_no', v_invoice);
 end $$;
 
+-- ------------------------------------------------- a number from JSON, safely
+-- A blank box in the form arrives as null, "" or NaN: all three must become a
+-- readable message, not a 22P02 from the cast.
+create or replace function public.json_number(p_val jsonb, p_field text default 'value',
+                                             p_default numeric default null)
+returns numeric
+language plpgsql
+immutable
+as $$
+declare v_num numeric;
+begin
+  if p_val is null or jsonb_typeof(p_val) = 'null' then
+    if p_default is not null then
+      return p_default;
+    end if;
+    raise exception '% is required', p_field using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_val) not in ('number', 'string') then
+    if p_default is not null then
+      return p_default;
+    end if;
+    raise exception '% must be a number', p_field using errcode = '22023';
+  end if;
+  begin
+    v_num := (p_val #>> '{}')::numeric;
+  exception when others then
+    if p_default is not null then
+      return p_default;
+    end if;
+    raise exception '% must be a number', p_field using errcode = '22023';
+  end;
+  return v_num;
+end $$;
+
 -- ------------------------------------------------------------ save purchase
 create or replace function public.save_purchase(p_purchase jsonb, p_items jsonb)
 returns jsonb
@@ -168,10 +206,11 @@ declare
   v_id bigint;
   v_bill text;
   v_item jsonb;
+  v_rownum integer := 0;
   v_subtotal numeric(14,2) := 0;
-  v_discount numeric(14,2) := coalesce((p_purchase->>'discount')::numeric, 0);
-  v_total    numeric(14,2) := coalesce((p_purchase->>'total')::numeric, 0);
-  v_paid     numeric(14,2) := coalesce((p_purchase->>'paid')::numeric, 0);
+  v_discount numeric(14,2) := coalesce(public.json_number(p_purchase->'discount', 'Discount', 0), 0);
+  v_total    numeric(14,2) := coalesce(public.json_number(p_purchase->'total', 'Total', 0), 0);
+  v_paid     numeric(14,2) := coalesce(public.json_number(p_purchase->'paid', 'Paid', 0), 0);
   v_cost     numeric(14,2);
 begin
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
@@ -179,10 +218,17 @@ begin
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
-    if coalesce((v_item->>'qty')::numeric, 0) <= 0 then
-      raise exception 'Quantity must be greater than zero' using errcode = '22023';
+    -- "is it a number?" first: a JSON null (what a blank input turns into) or a
+    -- half-typed value throws 22P02 at the cast before a null check could run
+    if coalesce(public.json_number(v_item->'qty', 'Quantity'), 0) <= 0 then
+      raise exception 'Quantity must be greater than zero (item %, product %)',
+        v_rownum, v_item->>'product_id' using errcode = '22023';
     end if;
-    v_subtotal := v_subtotal + coalesce((v_item->>'total')::numeric, 0);
+    if v_item->>'product_id' is null or (v_item->>'product_id') !~ '^[0-9]+$' then
+      raise exception 'Choose a product for every line' using errcode = '22023';
+    end if;
+    v_subtotal := v_subtotal + coalesce(public.json_number(v_item->'total', 'Line total', 0), 0);
+    v_rownum := v_rownum + 1;
   end loop;
 
   v_bill := nullif(p_purchase->>'bill_no', '');
@@ -221,14 +267,14 @@ begin
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
-    v_cost := coalesce((v_item->>'cost')::numeric, 0);
+    v_cost := coalesce(public.json_number(v_item->'cost', 'Cost', 0), 0);
     insert into public.purchase_items (purchase_id, product_id, qty, cost, total)
     values (v_id, (v_item->>'product_id')::bigint,
-            coalesce((v_item->>'qty')::numeric, 0), v_cost,
-            coalesce((v_item->>'total')::numeric, 0));
+            public.json_number(v_item->'qty', 'Quantity'), v_cost,
+            coalesce(public.json_number(v_item->'total', 'Line total', 0), 0));
 
     insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id, created_by)
-    values ((v_item->>'product_id')::bigint, 'IN', coalesce((v_item->>'qty')::numeric, 0),
+    values ((v_item->>'product_id')::bigint, 'IN', (v_item->>'qty')::numeric,
             'Purchase ' || v_bill, 'purchase', v_id, auth.uid());
 
     -- latest cost price wins, useful for profit reporting

@@ -23,6 +23,12 @@ function num(v, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/** num() for a value read off a form: a blank box is NaN, not 0. */
+function numOrNaN(v) {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/,/g, ""));
+  return Number.isFinite(n) ? n : NaN;
+}
+
 /** Round to 2 decimals without float noise. */
 function r2(n) {
   return Math.round((num(n) + Number.EPSILON) * 100) / 100;
@@ -186,8 +192,10 @@ const SQL_FILES = {
     "app_settings", "doc_counters", "profiles",
     "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
   ],
-  "02-stock-trigger.sql": ["recalc_all_stock", "fix_legacy_movements"],
-  "03-functions.sql": ["save_sale", "save_purchase", "delete_sale", "delete_purchase", "next_doc_no"],
+  "02-stock-trigger.sql": ["recalc_all_stock", "fix_legacy_movements", "stock_columns",
+    "add_stock_movement"],
+  "03-functions.sql": ["save_sale", "save_purchase", "delete_sale", "delete_purchase", "next_doc_no",
+    "json_number"],
   "04-accounts.sql": [
     "accounts", "account_transactions", "account_transfers",
     "expense_categories", "expenses", "loans", "loan_payments",
