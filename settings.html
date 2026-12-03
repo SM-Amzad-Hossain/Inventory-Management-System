@@ -70,7 +70,9 @@
             // harmless: it only creates the caller's own row, and Shell.boot()
             // has already done exactly that by the time this page runs
             ensure_my_profile: {},
-            pgcrypto_schemas: {}
+            pgcrypto_schemas: {},
+            json_number: { p_val: 1, p_field: "probe" },
+            stock_columns: {}
         };
 
         // columns the app selects; a missing one breaks the page that uses it

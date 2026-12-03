@@ -19,7 +19,7 @@
     <script>
         const state = { products: [], suppliers: [], accounts: [], lines: [], discount: 0, paid: 0 };
 
-        const subtotal = () => r2(state.lines.reduce((a, l) => a + l.total, 0));
+        const subtotal = () => r2(state.lines.reduce((a, l) => a + (Number.isFinite(l.total) ? l.total : 0), 0));
         const total = () => r2(Math.max(subtotal() - num(state.discount), 0));
 
         async function load() {
@@ -155,14 +155,15 @@
                     renderTotals();
                 };
                 row.querySelector("[data-qty]").oninput = (e) => {
-                    line.qty = num(e.target.value);
-                    line.total = r2(line.qty * line.cost);
+                    line.qty = numOrNaN(e.target.value);   // blank stays NaN, caught on save
+                    line.total = r2(num(line.qty) * num(line.cost));
                     row.querySelector("[data-line-total]").textContent = Cur.format(line.total);
                     renderTotals();
                 };
                 row.querySelector("[data-cost]").oninput = (e) => {
-                    line.cost = num(e.target.value);
-                    line.total = r2(line.qty * line.cost);
+                    line.cost = numOrNaN(e.target.value);
+                    if (!Number.isFinite(line.cost)) line.cost = 0;   // a blank cost is free
+                    line.total = r2(num(line.qty) * line.cost);
                     row.querySelector("[data-line-total]").textContent = Cur.format(line.total);
                     renderTotals();
                 };
@@ -187,11 +188,23 @@
                 esc(Cur.format(Math.max(t - paid, 0))) + "</span></div>";
         }
 
+        /** a line that would send a null/qNaN qty or cost to the database */
+        function lineBroken(l) {
+            const q = numOrNaN(l.qty), c = numOrNaN(l.cost);
+            return !Number.isFinite(q) || q <= 0 || !Number.isFinite(c) || c < 0;
+        }
+
         async function savePurchase() {
             const supplierId = $("supplier").value;
             if (!supplierId) return toast(tr("pur.selectSupplier"), "warn");
-            const items = state.lines.filter((l) => l.product_id && num(l.qty) > 0);
-            if (!items.length) return toast(tr("pur.noLines"), "warn");
+            const picked = state.lines.filter((l) => l.product_id);
+            if (!picked.length) return toast(tr("pur.noLines"), "warn");
+            // name the first line that would send a blank quantity to the database
+            const brokenNo = picked.findIndex((l) => lineBroken(l)) + 1;
+            if (brokenNo) {
+                return toast(tr("pur.badLine") + " (" + tr("pur.lineNo", { n: brokenNo }) + ")", "warn");
+            }
+            const items = picked;
 
             const btn = $("saveBtn");
             btn.disabled = true;
@@ -207,11 +220,19 @@
                     account_id: $("pacc") ? $("pacc").value || null : null,
                     note: $("note").value.trim() || null
                 };
+                // a blank qty/cost box reads as 0 in JS but arrives at the RPC as
+                // NaN (a number), which a JSON round-trip turns into null - that is
+                // the "null value in column qty of stock_movements" error. Send only
+                // finite numbers, and say which row is wrong instead of failing in SQL.
+                const badNo = items.reduce((hit, l, i) => (hit ? hit : (lineBroken(l) ? i + 1 : 0)), 0);
+                if (badNo) {
+                    return toast(tr("pur.badLine") + " (" + tr("pur.lineNo", { n: badNo }) + ")", "warn");
+                }
                 const rows = items.map((l) => ({
-                    product_id: l.product_id,
-                    qty: num(l.qty),
-                    cost: num(l.cost),
-                    total: r2(num(l.qty) * num(l.cost))
+                    product_id: Number(l.product_id),
+                    qty: numOrNaN(l.qty),
+                    cost: numOrNaN(l.cost),
+                    total: r2(numOrNaN(l.qty) * numOrNaN(l.cost))
                 }));
                 const res = must(await db.rpc("save_purchase", { p_purchase: payload, p_items: rows }));
                 toast(tr("pur.saved") + " · " + (res && res.bill_no ? res.bill_no : ""), "ok");
