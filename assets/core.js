@@ -258,7 +258,13 @@ function errorMessage(err) {
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
     return tr("err.rls") + "\n(" + raw + ")";
   }
-  if (code === "23505" || /duplicate key/i.test(raw)) return tr("err.duplicate");
+  if (code === "23505" || /duplicate key/i.test(raw)) {
+    // name the thing that is duplicated: "duplicate key … sales_invoice_no_key"
+    const m = raw.match(/Key \(([^)]+)\)=\(([^)]*)\) already exists/) ||
+              raw.match(/duplicate key value violates unique constraint "([^"]+)"/i);
+    const what = m ? (m[2] ? m[1] + " = " + m[2] : m[1]) : "";
+    return tr("err.duplicate") + (what ? "\n(" + what + ")" : "\n(" + raw + ")");
+  }
   if (typeof navigator !== "undefined" && navigator.onLine === false) return tr("err.network");
   if (/Failed to fetch|NetworkError/i.test(raw)) return tr("err.network");
   if (/function .* does not exist|Could not find the function/i.test(raw)) {
