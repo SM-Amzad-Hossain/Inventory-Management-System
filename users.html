@@ -194,6 +194,9 @@
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("usr.permTitle")) + "</h2></div>" +
                 '<div class="card-body">' +
                 '<p class="note">' + esc(tr("usr.permHint")) + "</p>" +
+                // logins with no profile row: an old delete left them, and they keep
+                // their address taken. Normally empty, so the card takes one line.
+                '<div id="orphanBox" class="note mb-1"></div>' +
                 '<div class="field mt-1"><label for="roleSel">' + esc(tr("usr.selectRole")) + "</label>" +
                 '<select id="roleSel"' + (canWrite ? "" : " disabled") + ">" + ROLES.map((r) =>
                     '<option value="' + r + '"' + (r === state.role ? " selected" : "") + ">" + esc(Perm.label(r)) + "</option>").join("") +
@@ -230,11 +233,48 @@
             Perm.apply($("view"));
             renderRows();
             renderPerms();
+            renderOrphans();
         }
 
         function rowsVisible() {
             if (!state.search) return state.users;
             return state.users.filter((u) => ((u.email || "") + " " + (u.full_name || "")).toLowerCase().includes(state.search));
+        }
+
+        /**
+         * A login whose profile row is gone still holds its e-mail address, so
+         * "Create user" says "already exists" with nobody in the list. This shows
+         * them (usually none) with a button that frees the address.
+         */
+        async function renderOrphans() {
+            const box = $("orphanBox");
+            if (!box || !canManage()) return;
+            box.innerHTML = "";
+            try {
+                const { data, error } = await db.rpc("orphan_logins");
+                if (error || !data || !data.length) return;
+                box.className = "note mb-1";
+                box.innerHTML =
+                    '<span class="badge warn">' + esc(tr("usr.orphanTitle", { n: data.length })) + "</span> " +
+                    data.map((o) => '<button class="btn btn-sm" type="button" data-orphan="' + esc(o.email || "") + '">' +
+                        esc(o.email || "—") + " · " + esc(tr("usr.freeAddress")) + "</button>").join(" ");
+                box.querySelectorAll("[data-orphan]").forEach((b) => {
+                    b.onclick = () => freeOrphan(b.getAttribute("data-orphan"));
+                });
+            } catch (e) {
+                box.innerHTML = "";   // older database: nothing to show
+            }
+        }
+
+        async function freeOrphan(email) {
+            if (!(await confirmDialog(tr("usr.freeConfirm", { email })))) return;
+            try {
+                must(await db.rpc("free_orphan_login", { p_email: email }));
+                toast(tr("usr.freed", { email }), "ok", 6000);
+                await reload();
+            } catch (err) {
+                reportError(err);
+            }
         }
 
         function renderRows() {
@@ -503,10 +543,17 @@
                         }
                     }));
                     const out = Array.isArray(res) ? res[0] : res;
+                    const existed = out && out.created === false;
                     m.close();
-                    toast(out && out.created === false ? tr("usr.emailTaken") : tr("usr.created"), "ok", 6000);
-                    // show the password once, so the admin can hand it over
-                    if (password) showCredentials(out && out.email ? out.email : email, password);
+                    if (existed) {
+                        // there was already a login with this address: either a user
+                        // of the list, or a login an older delete left behind
+                        await showAddressTaken(out && out.email ? out.email : email, out && out.role);
+                    } else {
+                        toast(tr("usr.created"), "ok", 6000);
+                        // show the password once, so the admin can hand it over
+                        if (password) showCredentials(out && out.email ? out.email : email, password);
+                    }
                     await reload();
                 } catch (err) {
                     reportError(err);
@@ -583,6 +630,48 @@
         }
 
         /**
+         * "This address already exists" — explain which of the two cases it is,
+         * and fix the one that has no user in the list: a login row an older
+         * delete left behind. Nothing is deleted without a second confirmation.
+         */
+        async function showAddressTaken(email, role) {
+            const inList = state.users.some((u) => (u.email || "").toLowerCase() === String(email).toLowerCase());
+            const box = document.createElement("div");
+            box.innerHTML =
+                '<p class="mb-1"><strong>' + esc(tr("usr.emailTaken")) + "</strong></p>" +
+                '<p class="note mb-1">' + esc(email) + "</p>" +
+                (inList
+                    ? '<p class="note mb-1">' + esc(tr("usr.takenInList")) + "</p>" +
+                      '<div class="btn-row"><button class="btn btn-primary" type="button" id="takenOpen">' +
+                      esc(tr("usr.openThatUser")) + "</button></div>"
+                    : '<p class="note mb-1">' + esc(tr("usr.takenOrphan", { role: Perm.label(role || "viewer") })) + "</p>" +
+                      '<div class="btn-row"><button class="btn" type="button" id="takenFree">' +
+                      esc(tr("usr.freeAddress")) + "</button></div>");
+            openModal({ title: tr("usr.createTitle"), body: box });
+            const free = document.getElementById("takenFree");
+            if (free) {
+                free.onclick = async () => {
+                    if (!(await confirmDialog(tr("usr.freeConfirm", { email }))) ) return;
+                    try {
+                        must(await db.rpc("free_orphan_login", { p_email: email }));
+                        toast(tr("usr.freed", { email }), "ok", 6000);
+                        await reload();
+                    } catch (err) {
+                        reportError(err);
+                    }
+                };
+            }
+            const openIt = document.getElementById("takenOpen");
+            if (openIt) {
+                openIt.onclick = () => {
+                    const u = state.users.find((x) => (x.email || "").toLowerCase() === String(email).toLowerCase());
+                    document.querySelectorAll(".modal-backdrop").forEach((n) => n.remove());
+                    if (u) openForm(u);
+                };
+            }
+        }
+
+        /**
          * Rewrite every login row the way GoTrue expects (tokens, identity,
          * confirmation). A malformed auth.users row is what Supabase reports as
          * "Database error querying schema" — not as a wrong password.
@@ -622,7 +711,19 @@
             }
             if (!(await confirmDialog(tr("usr.deleteConfirm")))) return;
             try {
-                must(await db.from("profiles").delete().eq("id", id));
+                // delete_user() removes the auth.users row and its identity as well.
+                // Deleting only the profiles row (what this used to do) left the
+                // login behind, so the address still said "already exists" while
+                // nobody was in the list. Falls back for a database without 07.
+                if (typeof db.rpc === "function") {
+                    const { error } = await db.rpc("delete_user", { p_user_id: id });
+                    if (error && !/Could not find the function|does not exist/i.test(error.message || "")) {
+                        throw error;
+                    }
+                    if (error) must(await db.from("profiles").delete().eq("id", id));
+                } else {
+                    must(await db.from("profiles").delete().eq("id", id));
+                }
                 toast(tr("usr.deleted"), "ok");
                 await reload();
             } catch (err) {

@@ -218,7 +218,8 @@ const SQL_FILES = {
   "07-users.sql": [
     "create_user", "set_user_role", "set_user_password", "auth_login",
     "is_admin", "can_manage_users", "ensure_my_profile", "user_hash_password",
-    "repair_auth_user", "repair_user_logins", "pgcrypto_schemas", "backup_json"
+    "repair_auth_user", "repair_user_logins", "pgcrypto_schemas",
+    "delete_user", "orphan_logins", "free_orphan_login", "backup_json"
   ]
 };
 
