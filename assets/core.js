@@ -209,7 +209,7 @@ const SQL_FILES = {
   ],
   "07-users.sql": [
     "create_user", "set_user_role", "set_user_password", "auth_login",
-    "is_admin", "can_manage_users", "user_hash_password", "backup_json"
+    "is_admin", "can_manage_users", "ensure_my_profile", "user_hash_password", "backup_json"
   ]
 };
 
