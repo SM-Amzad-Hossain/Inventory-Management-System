@@ -180,14 +180,28 @@ p { margin: 0 0 10px; }
   color: var(--text);
 }
 
-.select-inline, .topbar select {
+/* one language button everywhere: the top bar after sign-in and the corner of
+   the login page. width:auto keeps it compact (the base select rule is 100%
+   wide, which made the login one look like a full form field). */
+.select-inline, .topbar select, .lang-select {
+  width: auto;
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   font: inherit;
   font-size: 13px;
+  line-height: 1.35;
   color: var(--text);
+  cursor: pointer;
+  min-width: 92px;
+  max-width: 140px;
+}
+.select-inline:hover, .topbar select:hover, .lang-select:hover { border-color: var(--line-strong); }
+.select-inline:focus-visible, .topbar select:focus-visible, .lang-select:focus-visible {
+  outline: none;
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .15);
 }
 
 .user-chip {
@@ -476,7 +490,8 @@ td.empty {
 .login-box .btn { margin-top: 6px; }
 .login-box .msg { min-height: 20px; margin: 10px 0 0; font-size: 13px; }
 .login-box .error { color: var(--bad); }
-.login-lang { position: absolute; top: 16px; inset-inline-end: 16px; }
+.login-lang { position: absolute; top: 16px; inset-inline-end: 16px; display: flex; }
+.login-lang .lang-select { box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
 
 /* ---------------------------------------------------------------- toast */
 .toasts {
@@ -702,6 +717,10 @@ td.empty {
   .toolbar .search { max-width: none; flex: 1 1 100%; }
   .toolbar .count { margin-inline-start: 0; }
   .page-head { align-items: flex-start; }
+  /* the top bar runs out of room: the language button stays, tighter */
+  .topbar { gap: 8px; padding: 0 12px; }
+  .topbar select, .lang-select { min-width: 0; max-width: 104px; padding: 5px 6px; font-size: 12.5px; }
+  .login-lang { top: 12px; inset-inline-end: 12px; }
 }
 
 /* ----------------------------------------------------------------- RTL */

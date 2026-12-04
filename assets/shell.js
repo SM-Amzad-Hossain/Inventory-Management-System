@@ -146,7 +146,7 @@ const Shell = {
       '<button class="menu-btn" id="menuBtn" type="button" aria-label="menu">' + SVG.menu + "</button>" +
       '<div class="page-title" id="topTitle">' + esc(title ? tr(title) : "") + "</div>" +
       '<div class="spacer"></div>' +
-      '<select id="langSelect" data-lang-select aria-label="' + esc(tr("common.language")) + '">' + langs + "</select>" +
+      '<select id="langSelect" class="lang-select" data-lang-select aria-label="' + esc(tr("common.language")) + '">' + langs + "</select>" +
       '<div class="user-chip"><div class="avatar" id="avatar">?</div><span id="userEmail"></span>' +
       '<span class="badge" id="roleBadge"></span></div>' +
       '<button class="icon-btn" id="logoutBtn" type="button" title="' + esc(tr("nav.logout")) + '">' + SVG.logout + "</button>" +
