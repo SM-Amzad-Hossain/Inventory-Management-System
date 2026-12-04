@@ -255,6 +255,14 @@ function errorMessage(err) {
     const file = sqlFileFor(objectFromError(raw));
     return file ? tr("err.missingTableFile", { file }) + "\n(" + raw + ")" : tr("err.missingTable") + "\n(" + raw + ")";
   }
+  if (code === "23514" || /violates check constraint/i.test(raw)) {
+    // a stock CHECK written as `quantity > 0` refuses the sale that empties the
+    // shelf (0 left is a normal state). Run sql/01-schema.sql: it relaxes that
+    // one bound to `>= 0` and keeps the rest of the CHECK.
+    const con = (raw.match(/check constraint \"([^\"]+)\"/i) || [])[1] || "";
+    if (/quantity|stock/i.test(raw)) return tr("err.stockCheck", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+    return tr("err.check", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+  }
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
     return tr("err.rls") + "\n(" + raw + ")";
   }
