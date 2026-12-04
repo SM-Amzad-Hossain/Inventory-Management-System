@@ -73,7 +73,11 @@
             pgcrypto_schemas: {},
             orphan_logins: {},
             json_number: { p_val: 1, p_field: "probe" },
-            stock_columns: {}
+            stock_columns: {},
+            // reports the products CHECKs on quantity; [] = the stock can reach 0
+            relax_stock_check: {},
+            stock_check_report: {},
+            negative_stock: {}
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -161,7 +165,43 @@
                     missingFns.push(fn);
                 }
             }
-            return { missing, missingColumns, missingFns };
+            // Is a stock CHECK refusing 0? Then the sale that takes the last
+            // unit (or the shop order that does) fails with
+            //   new row for relation "products" violates check constraint ...
+            // stock_check_report() is read-only: it lists the constraints that
+            // still forbid 0. An empty list means the stock can reach 0 (good),
+            // and opening this page never changes the database.
+            let stockCheck = { known: false, fixed: [], negative: [] };
+            try {
+                const { data, error } = await db.rpc("stock_check_report");
+                if (!error) {
+                    stockCheck.known = true;
+                    stockCheck.fixed = (Array.isArray(data) ? data : data ? [data] : []).filter(Boolean);
+                }
+                const neg = await db.rpc("negative_stock");
+                if (!neg.error && Array.isArray(neg.data)) stockCheck.negative = neg.data;
+            } catch (e) {
+                /* 02-stock-trigger.sql not run yet: nothing to say */
+            }
+            return { missing, missingColumns, missingFns, stockCheck };
+        }
+
+        /** One click: rewrite the strict CHECK, then re-check the database. */
+        async function fixStockCheck() {
+            const btn = $("fixStockBtn");
+            if (btn) btn.disabled = true;
+            try {
+                const changed = must(await db.rpc("relax_stock_check"));
+                const list = (Array.isArray(changed) ? changed : []).filter(Boolean);
+                toast(list.length ? tr("set.stockCheckFixed", { n: list.length }) : tr("set.stockCheckOk"), "ok", 6000);
+                clearCache();
+                const result = await checkDatabase();
+                remember("dbcheck", result);
+                renderDbCheck(result);
+            } catch (err) {
+                reportError(err);
+                if (btn) btn.disabled = false;
+            }
         }
 
         const SHOP_DEFAULTS = {
@@ -385,15 +425,21 @@
                 });
             })();
 
-            function renderDbCheck({ missing, missingColumns, missingFns }) {
+            function renderDbCheck({ missing, missingColumns, missingFns, stockCheck }) {
                 const host = $("dbCheck");
                 if (!host) return;
-                const ok = !missing.length && !missingColumns.length && !missingFns.length;
+                const badStock = !!(stockCheck && (stockCheck.fixed.length || stockCheck.negative.length));
+                const ok = !missing.length && !missingColumns.length && !missingFns.length && !badStock;
                 // say what is actually missing instead of always blaming the tables
                 let badgeText = tr("set.dbOk");
                 if (!ok) {
                     const which = [missing.length, missingColumns.length, missingFns.length].filter(Boolean).length;
-                    if (which > 1) badgeText = tr("set.dbMixedMissing");
+                    if (!which) {
+                        // a strict rule is the bigger problem: nothing can be sold
+                        badgeText = (stockCheck && stockCheck.fixed.length)
+                            ? tr("set.dbStockCheck") : tr("set.dbNegativeStock");
+                    }
+                    else if (which > 1) badgeText = tr("set.dbMixedMissing");
                     else if (missingColumns.length) badgeText = tr("set.dbColumnsMissing");
                     else if (missingFns.length) {
                         const files = [...new Set(missingFns.map((f) => sqlFileFor(f)).filter(Boolean))];
@@ -412,7 +458,10 @@
                 const list = []
                     .concat(missing.map((t) => kind(t) + ": <code>" + esc(t) + "</code>" + fileTag(t)))
                     .concat(missingColumns.map((c) => "column: <code>" + esc(c) + "</code>" + fileTag("01-schema.sql")))
-                    .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>" + fileTag(f)));
+                    .concat(missingFns.map((f) => "function: <code>" + esc(f) + "(…)</code>" + fileTag(f)))
+                    .concat((stockCheck && stockCheck.fixed || []).map((c) => tr("set.stockCheckRule") + ": <code>" + esc(c) + "</code>" + fileTag("02-stock-trigger.sql")))
+                    .concat((stockCheck && stockCheck.negative || []).map((n) =>
+                        tr("set.negativeStock") + ": <code>" + esc((n && (n.name || n.product_id)) || "?") + "</code> " + esc(Cur.format(n && n.quantity))))
                 host.innerHTML =
                     '<div class="badge ' + (ok ? "ok" : "bad") + '">' + esc(badgeText) + "</div>" +
                     (list.length
@@ -420,9 +469,22 @@
                           '<ul class="note mt-1" style="padding-inline-start:18px">' +
                           list.map((l) => "<li>" + l + "</li>").join("") + "</ul>"
                         : "") +
+                    (stockCheck && stockCheck.fixed.length
+                        ? '<div class="hint mt-1">' + esc(tr("set.stockCheckWhat")) + "</div>" +
+                          '<div class="btn-row mt-1"><button class="btn btn-primary btn-sm" type="button" id="fixStockBtn">' +
+                          (SVG.shield || "") + esc(tr("set.stockCheckFix")) + "</button></div>"
+                        : "") +
+                    (stockCheck && stockCheck.negative.length
+                        ? '<div class="hint mt-1">' + esc(tr("set.negativeStockWhat")) + "</div>"
+                        : "") +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>" +
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="recheckBtn">' +
                     esc(tr("set.recheck")) + "</button></div>";
+
+                const fixBtn = $("fixStockBtn");
+                if (fixBtn) fixBtn.onclick = fixStockCheck;
+                const again2 = $("recheckBtn");
+                if (again2) again2.onclick = () => { clearCache(); location.reload(); };
             }
         }
 

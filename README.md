@@ -413,13 +413,25 @@ below 0 because `save_sale()` refuses to sell more than there is. The upgrade bl
 bound in the same CHECK (e.g. `quantity < 1000`) is kept, and a healthy database is left
 untouched.
 
-Run `sql/01-schema.sql` once, then save the sale again. The toast now says the same thing
+Two ways to fix it:
+
+* **Settings → Database health** shows *"Stock rule blocks the last unit"* with a
+  **Allow 0 (out of stock)** button — one click, it calls `relax_stock_check()` and
+  re-checks the page. Opening Settings itself only *reads* (`stock_check_report()`),
+  it never writes.
+* **SQL editor:** run `sql/02-stock-trigger.sql` (it relaxes the CHECK itself at the end)
+  or just `select public.relax_stock_check();`.
+
+The same rule is what stops a **shop order** from being confirmed: `confirm_order()` →
+`save_sale()` has to bring the stock down, so the last unit of anything fails there too
+(and the shop order page shows the same message). Since this fix the toast says the same
 in the app language instead of showing the raw Postgres text. To see what the constraint
 currently says:
 
 ```sql
 select conname, pg_get_constraintdef(oid) from pg_constraint
  where conrelid = 'public.products'::regclass and contype = 'c';
+-- or: select public.stock_check_report();   -- [] / {} means all good
 ```
 
 **\"null value in column \"qty\" of relation \"stock_movements\" violates not-null
