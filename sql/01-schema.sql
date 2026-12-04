@@ -236,42 +236,12 @@ alter table public.products add column if not exists updated_at    timestamptz N
 --   new row for relation "products" violates check constraint "products_quantity_check"
 -- The app allows 0 (out of stock, but still a product you can buy again) and it
 -- never goes below 0 - save_sale()/save_purchase() refuse to move more than
--- there is. So a strict `> 0` is relaxed to `>= 0`, keeping any other bound the
--- same CHECK carries (e.g. `quantity < 1000`). Postgres prints the number in
--- pg_get_constraintdef as `(0)::numeric`, `0` or `'0'::numeric`, so the rewrite
--- accepts all three, and also the reversed `0 < quantity`.
-do $$
-declare
-  v_con    record;
-  v_clause text;
-begin
-  for v_con in
-    select c.conname, pg_get_constraintdef(c.oid) as def
-      from pg_constraint c
-      join pg_class t on t.oid = c.conrelid
-      join pg_namespace n on n.oid = t.relnamespace
-     where n.nspname = 'public' and t.relname = 'products'
-       and c.contype = 'c'
-       and pg_get_constraintdef(c.oid) ilike '%quantity%'
-  loop
-    -- quantity > 0   ->   quantity >= 0
-    v_clause := regexp_replace(
-      v_con.def,
-      '(quantity\s*)>\s*\(?\s*(?:''0''|0(?:\.0+)?)\s*\)?\s*(?:::\s*[\w ]+(?:\(\s*\d+\s*,\s*\d+\s*\))?)?',
-      '\1>= 0', 'gi');
-    -- 0 < quantity   ->   0 <= quantity
-    v_clause := regexp_replace(
-      v_clause,
-      '\(?\s*(?:''0''|0(?:\.0+)?)\s*\)?\s*(?:::\s*[\w ]+(?:\(\s*\d+\s*,\s*\d+\s*\))?)?\s*<\s*(quantity)',
-      '0 <= \1', 'gi');
-
-    if v_clause is distinct from v_con.def then
-      execute format('alter table public.products drop constraint %I', v_con.conname);
-      execute format('alter table public.products add constraint %I %s', v_con.conname, v_clause);
-      raise notice 'products.% said quantity > 0 (0 units left was rejected): relaxed to >= 0', v_con.conname;
-    end if;
-  end loop;
-end $$;
+-- there is.
+--
+-- The relaxation itself lives in sql/02-stock-trigger.sql (relax_stock_check()),
+-- together with the trigger that changes the number, so it also runs on a
+-- database that only re-runs 02 - and the Settings -> DB health check can show
+-- it, because PostgREST can call a function but not run a DO block.
 
 -- customers
 alter table public.customers add column if not exists name            text NOT NULL DEFAULT '';
