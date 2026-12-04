@@ -59,13 +59,14 @@
                 '<div class="invoice-sheet" id="sheet">' +
                 '<div class="inv-head">' +
                 "<div>" +
+                (docHeading() ? '<div class="doc-heading">' + esc(docHeading()) + "</div>" : "") +
                 '<div class="co-name">' + esc(st.trade_name || st.company_name) + "</div>" +
                 (st.address ? '<div class="muted">' + esc(st.address) + "</div>" : "") +
                 (st.mobile ? '<div class="muted">' + esc(st.mobile) + "</div>" : "") +
                 (st.website ? '<div class="muted">' + esc(st.website) + "</div>" : "") +
                 "</div>" +
                 '<div class="inv-meta">' +
-                "<div><strong>" + esc(tr("sell.view")) + "</strong></div>" +
+                "<div><strong>" + esc(docTitle()) + "</strong></div>" +
                 "<div>" + esc(tr("common.invoiceNo")) + ": <strong>" + esc(s.invoice_no) + "</strong></div>" +
                 "<div>" + esc(tr("common.date")) + ": " + esc(fmtDate(createdOrDate())) + "</div>" +
                 "<div>" + esc(tr("common.paymentMethod")) + ": " + esc(tr("common." + (s.payment_method || "cash"))) + "</div>" +

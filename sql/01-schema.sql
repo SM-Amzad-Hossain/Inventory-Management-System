@@ -176,6 +176,11 @@ create table if not exists public.app_settings (
   invoice_prefix text not null default 'INV',
   vat_percent    numeric(6,2) not null default 0,
   show_qr        boolean not null default true,
+  -- what the invoice itself says at the top (Settings → Company profile):
+  -- a blank invoice_title means "Invoice" / "ইনভয়েস" in the app language,
+  -- doc_heading is printed above the company name on an invoice and a report
+  invoice_title  text,
+  doc_heading    text,
   updated_at     timestamptz not null default now()
 );
 insert into public.app_settings (id) values (1) on conflict (id) do nothing;
@@ -359,6 +364,8 @@ alter table public.app_settings add column if not exists locale         text NOT
 alter table public.app_settings add column if not exists invoice_prefix text NOT NULL DEFAULT 'INV';
 alter table public.app_settings add column if not exists vat_percent    numeric(6, 2) NOT NULL DEFAULT 0;
 alter table public.app_settings add column if not exists show_qr        boolean NOT NULL DEFAULT TRUE;
+alter table public.app_settings add column if not exists invoice_title  text;
+alter table public.app_settings add column if not exists doc_heading    text;
 alter table public.app_settings add column if not exists updated_at     timestamptz NOT NULL DEFAULT now();
 
 -- profiles
