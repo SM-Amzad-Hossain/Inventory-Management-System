@@ -380,6 +380,21 @@ a quantity greater than zero (line 3)"*, and `save_purchase()` / `save_sale()` r
 same thing in SQL with a readable message instead of a null insert. Nothing was saved, so
 just fill the quantity in and press Save again.
 
+**"null value in column \"quantity\" of relation \"stock_movements\" violates not-null
+constraint"** (on *Complete sale order*, *New sale* or POS) — not a blank box. An older
+copy of the schema wrote the movement quantity into a `quantity` column, the app writes
+`qty`; that old column is `NOT NULL` **without a default**, so every insert failed.
+Fixed in three places, all safe to re-run:
+
+* `sql/01-schema.sql` gives such a `quantity` column `DEFAULT 0` (and fills the old rows);
+* `sql/03-functions.sql` adds `stock_move()`, the one function that writes a movement for
+  a sale, a purchase and a manual entry — it fills both `qty` and `quantity`;
+* `sql/02-stock-trigger.sql` keeps the two columns equal in the trigger and in
+  `fix_legacy_movements()`.
+
+Run `sql/01-schema.sql`, `sql/02-stock-trigger.sql` and `sql/03-functions.sql`, then save
+the sale again.
+
 If it still happens with a quantity filled in, the database has an extra `NOT NULL`
 column on `stock_movements` that this schema does not know about (an older install):
 
