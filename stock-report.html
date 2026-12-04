@@ -17,7 +17,7 @@
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
     <script>
-        const state = { products: [], supplierStock: [], tab: "product", search: "", lowOnly: false, outOnly: false };
+        var state = { products: [], supplierStock: [], tab: "product", search: "", lowOnly: false, outOnly: false };
 
         async function load() {
             const [products, supplierStock] = await Promise.all([
@@ -49,7 +49,9 @@
                 '<div class="table-wrap" id="tableHost"></div></div>'
             );
             applyLang();
-            $("printBtn").onclick = () => window.print();
+            // the printout is a sale-invoice style sheet (company header, the rows
+            // on screen, totals, signature), not a screenshot of the page
+            $("printBtn").onclick = () => printReport();
             $("search").oninput = debounce((e) => {
                 state.search = e.target.value.trim().toLowerCase();
                 renderTable();
@@ -172,6 +174,80 @@
                 "<th></th>" +
                 '<th class="num">' + esc(Cur.format(sale)) + "</th>" +
                 "</tr></tfoot></table>";
+        }
+
+        /** The rows currently on screen, as the printable table. */
+        function visibleRows() {
+            const q = state.search;
+            if (state.tab === "supplier") {
+                return state.supplierStock.filter((r) => !q ||
+                    ((r.product_name || "") + " " + (r.supplier_name || "")).toLowerCase().includes(q));
+            }
+            return state.products.filter((p) => {
+                if (state.lowOnly && !(num(p.quantity) <= num(p.reorder_level))) return false;
+                if (state.outOnly && num(p.quantity) !== 0) return false;
+                if (q && !((p.sku || "") + " " + (p.name || "")).toLowerCase().includes(q)) return false;
+                return true;
+            });
+        }
+
+        function filtersLabel() {
+            const parts = [];
+            if (state.search) parts.push('"' + state.search + '"');
+            if (state.lowOnly) parts.push(tr("strep.lowOnly"));
+            if (state.outOnly) parts.push(tr("strep.outOfStock"));
+            return parts.join(" · ");
+        }
+
+        /** Print on the same sheet as a sale invoice. */
+        function printReport() {
+            const rows = visibleRows();
+            let columns, right, body, foot, summary;
+            if (state.tab === "supplier") {
+                columns = [tr("common.supplier"), tr("common.product"), tr("sup.purchased"), tr("common.total"), tr("common.qty")];
+                right = [false, false, true, true, true];
+                body = rows.map((r) => [
+                    r.supplier_name || "—",
+                    (r.product_name || "—") + (r.sku ? " · " + r.sku : ""),
+                    Cur.format(r.purchased_qty), Cur.format(r.purchased_value), Cur.format(r.stock_now)
+                ]);
+                summary = [
+                    [tr("common.product"), String(rows.length)],
+                    [tr("strep.totalUnits"), Cur.format(rows.reduce((a, r) => a + num(r.stock_now), 0))],
+                    [tr("strep.totalValueCost"), Cur.money(rows.reduce((a, r) => a + num(r.purchased_value), 0))]
+                ];
+            } else {
+                columns = [tr("common.sku"), tr("common.product"), tr("common.category"), tr("common.qty"),
+                    tr("common.cost"), tr("strep.totalValueCost"), tr("common.price"), tr("strep.totalValueSale")];
+                right = [false, false, false, true, true, true, true, true];
+                body = rows.map((p) => [
+                    p.sku || "—", p.name || "—", (p.categories && p.categories.name) || "—",
+                    Cur.format(p.quantity) + " " + (p.unit || ""),
+                    Cur.format(p.cost), Cur.format(num(p.quantity) * num(p.cost)),
+                    Cur.format(p.price), Cur.format(num(p.quantity) * num(p.price))
+                ]);
+                const units = rows.reduce((a, p) => a + num(p.quantity), 0);
+                const cost = rows.reduce((a, p) => a + num(p.quantity) * num(p.cost), 0);
+                const sale = rows.reduce((a, p) => a + num(p.quantity) * num(p.price), 0);
+                foot = ["", "", "", "", "", Cur.format(cost), "", Cur.format(sale)];
+                summary = [
+                    [tr("common.product"), String(rows.length)],
+                    [tr("strep.totalUnits"), Cur.format(units)],
+                    [tr("strep.totalValueCost"), Cur.money(cost)],
+                    [tr("strep.totalValueSale"), Cur.money(sale)]
+                ];
+            }
+
+            const html = reportSheet({
+                title: tr("strep.title"),
+                subtitle: tr(state.tab === "supplier" ? "strep.bySupplier" : "strep.byProduct") +
+                    (filtersLabel() ? " · " + filtersLabel() : ""),
+                meta: [[tr("common.date"), fmtDate(new Date())]],
+                sections: [{ columns, right, rows: body, foot, empty: tr("strep.noMatch") }],
+                summary,
+                signLabel: tr("common.print")
+            });
+            printHTML(html, tr("strep.title"));
         }
 
         (async function main() {
