@@ -34,7 +34,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `users.html` | Create users, change roles inline, reset passwords, permission grid |
 | `backup.html` | JSON / CSV download and the activity log |
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
-| `settings.html` | Company profile, currency, language, QR toggle, DB health check |
+| `settings.html` | Company profile, invoice heading + title, currency, language, QR toggle, DB health check |
 
 ## Setup (one time)
 
@@ -350,6 +350,21 @@ table — a page still reads its own data fresh.
 * `logout()` calls `clearCache()` — the next person must not inherit the previous role;
 * the settings page's database health check (dozens of probes) runs once per tab and its
   answer is kept too; **Check again** starts over.
+
+## The invoice heading
+
+Two texts on the printed invoice/report come from **Settings → Company profile**
+(`app_settings.invoice_title` and `app_settings.doc_heading`):
+
+| Field | Where it appears | Blank means |
+| --- | --- | --- |
+| **Invoice title** (`invoice_title`) | top right of the invoice, where it says *Invoice* | *Invoice* / *ইনভয়েস* in the app language |
+| **Heading above the name** (`doc_heading`) | a small uppercase line above the company name on an invoice **and** on a printed report (`reportSheet()`), e.g. *Sales Invoice* | nothing is printed |
+
+The page `<h1>` in `invoice.html` (screen only, never printed) keeps the translated
+*Invoice* and the invoice number. `Settings.save()` retries without a column the database
+does not know yet, so the rest of the form still saves on a database that has not run
+`sql/01-schema.sql` — run it once to add the two columns.
 
 ## Printing
 

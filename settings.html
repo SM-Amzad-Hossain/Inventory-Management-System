@@ -286,6 +286,12 @@
                 '<input id="company_name" required maxlength="120" value="' + esc(s.company_name) + '"></div>' +
                 '<div class="field"><label for="trade_name">' + esc(tr("set.tradeName")) + "</label>" +
                 '<input id="trade_name" maxlength="120" value="' + esc(s.trade_name || "") + '"></div>' +
+                '<div class="field"><label for="doc_heading">' + esc(tr("set.docHeading")) + "</label>" +
+                '<input id="doc_heading" maxlength="80" placeholder="' + esc(tr("set.docHeadingPh")) + '" value="' + esc(s.doc_heading || "") + '">' +
+                '<div class="note">' + esc(tr("set.docHeadingHint")) + "</div></div>" +
+                '<div class="field"><label for="invoice_title">' + esc(tr("set.invoiceTitle")) + "</label>" +
+                '<input id="invoice_title" maxlength="40" placeholder="' + esc(tr("sell.view")) + '" value="' + esc(s.invoice_title || "") + '">' +
+                '<div class="note">' + esc(tr("set.invoiceTitleHint")) + "</div></div>" +
                 '<div class="field"><label for="mobile">' + esc(tr("set.mobile")) + "</label>" +
                 '<input id="mobile" maxlength="40" value="' + esc(s.mobile || "") + '"></div>' +
                 '<div class="field"><label for="website">' + esc(tr("set.website")) + "</label>" +
@@ -430,6 +436,8 @@
                 address: $("s_address").value.trim() || null,
                 slogan: $("slogan").value.trim() || null,
                 footer: $("footer").value.trim() || null,
+                doc_heading: $("doc_heading").value.trim() || null,
+                invoice_title: $("invoice_title").value.trim() || null,
                 currency: $("currency").value.trim() || "৳",
                 invoice_prefix: $("invoice_prefix").value.trim() || "INV",
                 vat_percent: num($("vat_percent").value),
