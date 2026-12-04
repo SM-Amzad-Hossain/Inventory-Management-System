@@ -272,6 +272,7 @@ declare
   v_col   text;
   v_email text;
   v_row   record;
+  v_data  jsonb;
 begin
   if p_id is null then
     return false;
@@ -330,22 +331,34 @@ begin
   -- the password grant looks the user up through an e-mail identity
   if v_email is not null and not exists (
       select 1 from auth.identities where user_id = p_id and provider = 'email') then
+    v_data := jsonb_build_object('sub', p_id::text, 'email', lower(v_email), 'email_verified', true);
     begin
       insert into auth.identities
         (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
       values
-        (gen_random_uuid(), p_id, p_id::text, 'email',
-         jsonb_build_object('sub', p_id::text, 'email', lower(v_email), 'email_verified', true),
-         now(), now(), now());
-    exception when others then
-      begin
-        insert into auth.identities (id, user_id, provider, identity_data, created_at, updated_at)
-        values (gen_random_uuid(), p_id, 'email',
-                jsonb_build_object('sub', p_id::text, 'email', lower(v_email), 'email_verified', true),
-                now(), now());
-      exception when others then
-        raise notice 'auth.identities could not be repaired for %', v_email;
-      end;
+        (gen_random_uuid(), p_id, p_id::text, 'email', v_data, now(), now(), now());
+    exception
+      when unique_violation then
+        -- (provider_id, provider) is UNIQUE on a real project: an identity left
+        -- behind by an older delete still points at this id. Re-point it.
+        begin
+          execute 'update auth.identities set user_id = $1, identity_data = $2, updated_at = now()
+                    where provider = ''email'' and provider_id::text = $1::text'
+            using p_id, v_data;
+        exception when others then
+          raise notice 'auth.identities already holds this provider id (%)', v_email;
+        end;
+      when others then
+        -- an older layout without provider_id: an e-mail identity without it is
+        -- enough for the password grant
+        begin
+          insert into auth.identities (id, user_id, provider, identity_data, created_at, updated_at)
+          values (gen_random_uuid(), p_id, 'email', v_data, now(), now());
+        exception when unique_violation then
+          null;   -- already there
+        when others then
+          raise notice 'auth.identities could not be repaired for %', v_email;
+        end;
     end;
   end if;
 
@@ -655,17 +668,10 @@ begin
     -- so they are filled in by the helper below, which checks what exists.
     perform public.repair_auth_user(v_id);
 
-    -- GoTrue expects one identity row for the password provider
-    begin
-      insert into auth.identities
-        (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
-      values
-        (gen_random_uuid(), v_id, v_id, 'email',
-         jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true),
-         now(), now(), now());
-    exception when undefined_column or undefined_table or not_null_violation then
-      raise notice 'auth.identities layout differs; the login still works through auth.users';
-    end;
+    -- GoTrue expects one identity row for the password provider. The call to
+    -- repair_auth_user() above already writes it - and re-points a row that an
+    -- older delete left behind. Inserting a second identity here is what used
+    -- to fail the whole create with identities_provider_id_provider_unique.
   elsif v_password is not null then
     v_hash := public.user_hash_password(v_password);
     update auth.users u
