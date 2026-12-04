@@ -331,6 +331,26 @@ functions: `place_order`, `track_order` (needs the number **and** the phone),
 activity log written by `log_activity()`. This is a backup, not a restore button — keep
 the file somewhere safe.
 
+## Page loads and the per-tab cache
+
+Every page is a separate document, so nothing survives a click on a menu link unless it
+is kept. The login, the role and its permissions, the company settings and the profile in
+the top bar do not change between two pages of one session, and they used to be fetched
+again on **every** page load — three round trips before a single product was shown.
+
+They are now kept in `sessionStorage` for the tab, with a 5 minute expiry
+(`CACHE_TTL` in `core.js`), and `Shell.boot()` starts them together instead of one after
+the other. What is **not** cached: products, sales, purchases and every other business
+table — a page still reads its own data fresh.
+
+* the header (name, avatar, role badge) is painted from the cache at once, so it never
+  appears empty while a request runs;
+* `Settings.save()`, a role change (`Perm.load(true)`) and `clearCache()` write the new
+  value back / drop it, so a stale copy cannot survive;
+* `logout()` calls `clearCache()` — the next person must not inherit the previous role;
+* the settings page's database health check (dozens of probes) runs once per tab and its
+  answer is kept too; **Check again** starts over.
+
 ## Language
 
 The whole interface is available in **English** and **বাংলা**. The language switch is

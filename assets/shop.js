@@ -148,6 +148,17 @@ const Shop = {
 
   async load(force = false) {
     if (this.settings && !force) return this.settings;
+    // the shop settings do not change between two pages of one visit: keep the
+    // copy for the tab (5 minutes) instead of asking again on every page.
+    if (!force) {
+      const kept = cached("shop");
+      if (kept) {
+        this.settings = Object.assign({}, this.defaults, kept);
+        if (this.settings.currency) Cur.symbol = this.settings.currency;
+        this.applyTheme();
+        return this.settings;
+      }
+    }
     let row = null;
     try {
       const { data, error } = await db.from("shop_settings").select("*").eq("id", 1).maybeSingle();
@@ -160,6 +171,7 @@ const Shop = {
     this.settings = Object.assign({}, this.defaults, row || {});
     if (this.settings.currency) Cur.symbol = this.settings.currency;
     this.applyTheme();
+    if (row) remember("shop", row);
     return this.settings;
   },
 
