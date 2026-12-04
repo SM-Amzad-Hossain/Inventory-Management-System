@@ -334,8 +334,11 @@ the file somewhere safe.
 ## Language
 
 The whole interface is available in **English** and **বাংলা**. The language switch is
-in the top bar (and on the login page). The choice is stored in `localStorage`
-(`ims.lang`) and the company default is in settings.
+in the top bar (and on the login page). Both are the same control — `.lang-select`, one
+shared rule in `app.css` — so the button looks identical before and after signing in: a
+compact dropdown, `width: auto` (the base `select` rule is 100% wide, which used to make
+the login one look like a form field), and in English + বাংলা only. The choice is stored in
+`localStorage` (`ims.lang`) and the company default is in settings.
 
 ## QR invoice
 

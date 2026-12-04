@@ -252,7 +252,7 @@ function paintCounts() {
 
 function shopLangSelect() {
   return (
-    '<select class="shop-lang" data-lang-select aria-label="' + esc(tr("common.language")) + '">' +
+    '<select class="shop-lang lang-select" data-lang-select aria-label="' + esc(tr("common.language")) + '">' +
     LANGS.map(
       (l) =>
         '<option value="' + l.code + '"' + (l.code === currentLang() ? " selected" : "") + ">" +
