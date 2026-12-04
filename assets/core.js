@@ -195,7 +195,7 @@ const SQL_FILES = {
   "02-stock-trigger.sql": ["recalc_all_stock", "fix_legacy_movements", "stock_columns",
     "add_stock_movement"],
   "03-functions.sql": ["save_sale", "save_purchase", "delete_sale", "delete_purchase", "next_doc_no",
-    "json_number"],
+    "json_number", "stock_move"],
   "04-accounts.sql": [
     "accounts", "account_transactions", "account_transfers",
     "expense_categories", "expenses", "loans", "loan_payments",

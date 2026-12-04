@@ -329,6 +329,23 @@ alter table public.stock_movements add column if not exists reference_id   bigin
 alter table public.stock_movements add column if not exists created_by     uuid REFERENCES auth.users (id) ON DELETE SET NULL;
 alter table public.stock_movements add column if not exists created_at     timestamptz NOT NULL DEFAULT now();
 
+-- Older copies of this file wrote the movement quantity into a `quantity`
+-- column, the app writes `qty`. When such a table still has `quantity` and it
+-- is NOT NULL without a default, every insert fails with
+--   null value in column "quantity" of relation "stock_movements"
+-- (a sale, a purchase, or a manual stock entry). Give it a default that mirrors
+-- qty through the trigger below, so no insert can fail again.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'stock_movements'
+                and column_name = 'quantity' and is_nullable = 'NO' and column_default is null) then
+    execute 'alter table public.stock_movements alter column quantity set default 0';
+    execute 'update public.stock_movements set quantity = qty where quantity is null';
+    raise notice 'stock_movements.quantity was NOT NULL without a default: fixed';
+  end if;
+end $$;
+
 -- app_settings
 alter table public.app_settings add column if not exists company_name   text NOT NULL DEFAULT 'My Company';
 alter table public.app_settings add column if not exists trade_name     text;

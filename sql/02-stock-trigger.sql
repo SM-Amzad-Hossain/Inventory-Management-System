@@ -16,7 +16,23 @@ set search_path = public
 as $$
 declare
   v_delta numeric(14,2);
+  v_legacy boolean := exists (select 1 from information_schema.columns
+                               where table_schema = 'public' and table_name = 'stock_movements'
+                                 and column_name = 'quantity');
 begin
+  -- an older table also has `quantity`: keep it equal to qty, so its NOT NULL
+  -- constraint can never reject a movement (the app only knows `qty`)
+  if v_legacy and tg_op in ('INSERT', 'UPDATE') then
+    if new.qty is not null and (to_jsonb(new) ->> 'quantity') is null then
+      begin
+        execute 'update public.stock_movements set quantity = $2 where id = $1'
+          using new.id, new.qty;
+      exception when others then
+        null;  -- never lose the movement over the legacy column
+      end;
+    end if;
+  end if;
+
   if tg_op = 'INSERT' then
     v_delta := case when new.type = 'IN' then new.qty else -new.qty end;
     update public.products
@@ -137,6 +153,12 @@ begin
     raise exception 'Movement type must be IN or OUT' using errcode = '22023';
   end if;
 
+  -- stock_move() (03-functions.sql) also fills a legacy NOT NULL `quantity`
+  -- column, so this path cannot fail on an older table either
+  if to_regprocedure('public.stock_move(bigint,text,numeric,text,text,bigint)') is not null then
+    return public.stock_move(p_product_id, p_type, p_qty, p_note, p_ref_type, p_ref_id);
+  end if;
+
   insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id, created_by)
   values (p_product_id, p_type, p_qty, p_note, p_ref_type, p_ref_id, auth.uid())
   returning id into v_id;
@@ -180,6 +202,13 @@ begin
   update public.stock_movements
      set type = 'IN'
    where type is null or type not in ('IN', 'OUT');
+
+  -- an older table's own `quantity` column: same value as qty
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'stock_movements'
+                and column_name = 'quantity') then
+    execute 'update public.stock_movements set quantity = qty where quantity is null or quantity <> qty';
+  end if;
 
   return v_fixed;
 end $$;
