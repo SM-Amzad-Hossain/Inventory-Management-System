@@ -176,6 +176,11 @@ create table if not exists public.app_settings (
   invoice_prefix text not null default 'INV',
   vat_percent    numeric(6,2) not null default 0,
   show_qr        boolean not null default true,
+  -- what the invoice itself says at the top (Settings → Company profile):
+  -- a blank invoice_title means "Invoice" / "ইনভয়েস" in the app language,
+  -- doc_heading is printed above the company name on an invoice and a report
+  invoice_title  text,
+  doc_heading    text,
   updated_at     timestamptz not null default now()
 );
 insert into public.app_settings (id) values (1) on conflict (id) do nothing;
@@ -224,6 +229,49 @@ alter table public.products add column if not exists reorder_level numeric(14, 2
 alter table public.products add column if not exists is_active     boolean NOT NULL DEFAULT TRUE;
 alter table public.products add column if not exists created_at    timestamptz NOT NULL DEFAULT now();
 alter table public.products add column if not exists updated_at    timestamptz NOT NULL DEFAULT now();
+
+-- A stock CHECK that an older table has, written as `quantity > 0` instead of
+-- `quantity >= 0`: the very first sale that takes the last unit down to 0
+-- fails with
+--   new row for relation "products" violates check constraint "products_quantity_check"
+-- The app allows 0 (out of stock, but still a product you can buy again) and it
+-- never goes below 0 - save_sale()/save_purchase() refuse to move more than
+-- there is. So a strict `> 0` is relaxed to `>= 0`, keeping any other bound the
+-- same CHECK carries (e.g. `quantity < 1000`). Postgres prints the number in
+-- pg_get_constraintdef as `(0)::numeric`, `0` or `'0'::numeric`, so the rewrite
+-- accepts all three, and also the reversed `0 < quantity`.
+do $$
+declare
+  v_con    record;
+  v_clause text;
+begin
+  for v_con in
+    select c.conname, pg_get_constraintdef(c.oid) as def
+      from pg_constraint c
+      join pg_class t on t.oid = c.conrelid
+      join pg_namespace n on n.oid = t.relnamespace
+     where n.nspname = 'public' and t.relname = 'products'
+       and c.contype = 'c'
+       and pg_get_constraintdef(c.oid) ilike '%quantity%'
+  loop
+    -- quantity > 0   ->   quantity >= 0
+    v_clause := regexp_replace(
+      v_con.def,
+      '(quantity\s*)>\s*\(?\s*(?:''0''|0(?:\.0+)?)\s*\)?\s*(?:::\s*[\w ]+(?:\(\s*\d+\s*,\s*\d+\s*\))?)?',
+      '\1>= 0', 'gi');
+    -- 0 < quantity   ->   0 <= quantity
+    v_clause := regexp_replace(
+      v_clause,
+      '\(?\s*(?:''0''|0(?:\.0+)?)\s*\)?\s*(?:::\s*[\w ]+(?:\(\s*\d+\s*,\s*\d+\s*\))?)?\s*<\s*(quantity)',
+      '0 <= \1', 'gi');
+
+    if v_clause is distinct from v_con.def then
+      execute format('alter table public.products drop constraint %I', v_con.conname);
+      execute format('alter table public.products add constraint %I %s', v_con.conname, v_clause);
+      raise notice 'products.% said quantity > 0 (0 units left was rejected): relaxed to >= 0', v_con.conname;
+    end if;
+  end loop;
+end $$;
 
 -- customers
 alter table public.customers add column if not exists name            text NOT NULL DEFAULT '';
@@ -359,6 +407,8 @@ alter table public.app_settings add column if not exists locale         text NOT
 alter table public.app_settings add column if not exists invoice_prefix text NOT NULL DEFAULT 'INV';
 alter table public.app_settings add column if not exists vat_percent    numeric(6, 2) NOT NULL DEFAULT 0;
 alter table public.app_settings add column if not exists show_qr        boolean NOT NULL DEFAULT TRUE;
+alter table public.app_settings add column if not exists invoice_title  text;
+alter table public.app_settings add column if not exists doc_heading    text;
 alter table public.app_settings add column if not exists updated_at     timestamptz NOT NULL DEFAULT now();
 
 -- profiles

@@ -654,6 +654,15 @@ td.empty {
   flex-wrap: wrap;
 }
 .invoice-sheet .co-name { font-size: 20px; font-weight: 700; }
+/* a line above the company name, set in Settings (e.g. "Sales Invoice") */
+.invoice-sheet .doc-heading {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
 .invoice-sheet .muted { color: var(--muted); font-size: 12.5px; }
 .invoice-sheet .inv-meta { text-align: end; font-size: 13px; }
 .invoice-sheet table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 14px 0; }

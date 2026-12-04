@@ -255,6 +255,14 @@ function errorMessage(err) {
     const file = sqlFileFor(objectFromError(raw));
     return file ? tr("err.missingTableFile", { file }) + "\n(" + raw + ")" : tr("err.missingTable") + "\n(" + raw + ")";
   }
+  if (code === "23514" || /violates check constraint/i.test(raw)) {
+    // a stock CHECK written as `quantity > 0` refuses the sale that empties the
+    // shelf (0 left is a normal state). Run sql/01-schema.sql: it relaxes that
+    // one bound to `>= 0` and keeps the rest of the CHECK.
+    const con = (raw.match(/check constraint \"([^\"]+)\"/i) || [])[1] || "";
+    if (/quantity|stock/i.test(raw)) return tr("err.stockCheck", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+    return tr("err.check", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+  }
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
     return tr("err.rls") + "\n(" + raw + ")";
   }
@@ -350,7 +358,9 @@ const Settings = {
     locale: "bn",
     invoice_prefix: "INV",
     vat_percent: 0,
-    show_qr: true
+    show_qr: true,
+    invoice_title: "",
+    doc_heading: ""
   },
   async load(force = false) {
     if (this.cache && !force) return this.cache;
@@ -384,8 +394,21 @@ const Settings = {
     return (this.cache && this.cache[key]) ?? this.defaults[key];
   },
   async save(patch) {
+    const saveRow = async (row) => {
+      const res = await db.from("app_settings").upsert(row).select("*").single();
+      if (!res.error) return res.data;
+      // a database that has not run sql/01-schema.sql yet: drop the columns it
+      // does not know about, keep everything else saveable
+      const text = String(res.error.message || "");
+      const missingCol = (text.match(/column "(?:[\w.]+\.)?([\w]+)" of relation/i) ||
+        text.match(/Could not find the '([\w]+)' column/i) || [])[1];
+      if (!missingCol || !Object.prototype.hasOwnProperty.call(row, missingCol)) throw res.error;
+      const slim = Object.assign({}, row);
+      delete slim[missingCol];
+      return saveRow(slim);
+    };
     const row = Object.assign({ id: 1 }, patch, { updated_at: new Date().toISOString() });
-    const data = must(await db.from("app_settings").upsert(row).select("*").single());
+    const data = await saveRow(row);
     this.cache = Object.assign({}, this.defaults, data || {});
     if (this.cache.currency) Cur.symbol = this.cache.currency;
     remember("settings", data || {});
@@ -587,6 +610,7 @@ function reportSheet(config) {
   return (
     '<div class="invoice-sheet report-sheet">' +
     '<div class="inv-head"><div>' +
+    (docHeading() ? '<div class="doc-heading">' + esc(docHeading()) + "</div>" : "") +
     '<div class="co-name">' + esc(st.trade_name || st.company_name || tr("app.name")) + "</div>" +
     (st.slogan ? '<div class="muted">' + esc(st.slogan) + "</div>" : "") +
     (st.address ? '<div class="muted">' + esc(st.address) + "</div>" : "") +
@@ -683,6 +707,17 @@ function printHTML(html, title) {
   );
   doc.close();
   if (doc.readyState === "complete") ready();
+}
+
+/** What an invoice is called: the Settings text, else the app language. */
+function docTitle() {
+  const custom = String((Settings.get && Settings.get("invoice_title")) || "").trim();
+  return custom || tr("sell.view");
+}
+
+/** A line printed above the company name on an invoice or a report. */
+function docHeading() {
+  return String((Settings.get && Settings.get("doc_heading")) || "").trim();
 }
 
 function statusBadge(total, paid) {
