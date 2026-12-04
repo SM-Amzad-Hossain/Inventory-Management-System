@@ -404,6 +404,24 @@ database was created with an older copy of the schema. Re-run `sql/01-schema.sql
 the file now contains an *upgrade* block (`alter table … add column if not exists`)
 that adds every missing column to tables that already exist. It is safe to run again.
 
+**"new row for relation "products" violates check constraint "products_quantity_check"**
+(on *New sale* / POS, usually when the last pieces go) — an older install has a `CHECK`
+on `products` written as `quantity > 0`, so the sale that takes the stock to **0** is
+refused. 0 is a normal state (out of stock, you can buy it again), and the app never goes
+below 0 because `save_sale()` refuses to sell more than there is. The upgrade block in
+`sql/01-schema.sql` now relaxes exactly that bound — `> 0` becomes `>= 0`, any other
+bound in the same CHECK (e.g. `quantity < 1000`) is kept, and a healthy database is left
+untouched.
+
+Run `sql/01-schema.sql` once, then save the sale again. The toast now says the same thing
+in the app language instead of showing the raw Postgres text. To see what the constraint
+currently says:
+
+```sql
+select conname, pg_get_constraintdef(oid) from pg_constraint
+ where conrelid = 'public.products'::regclass and contype = 'c';
+```
+
 **\"null value in column \"qty\" of relation \"stock_movements\" violates not-null
 constraint\"** (on *New purchase*, *New invoice*, or a POS sale) — a line was sent with a
 blank quantity. Since this fix the page catches it first: *"Every line needs a product and
