@@ -351,6 +351,22 @@ table — a page still reads its own data fresh.
 * the settings page's database health check (dozens of probes) runs once per tab and its
   answer is kept too; **Check again** starts over.
 
+## Printing
+
+A sale invoice (`invoice.html`) prints on its own sheet: company header, the items, the
+totals, the QR code and the signature line.
+
+**Stock report** (*Stock report* → Print) uses the same sheet. It is not a screenshot of
+the page: the company header comes from Settings, the table is the rows you filtered
+(product-wise or supplier-wise, search, low stock only, out of stock only), the totals and
+the summary (units, stock cost, stock retail) are below it, then the footer note and the
+signature line. Sidebar, toolbar and buttons never reach the paper.
+
+The helpers live in `assets/core.js`: `reportSheet({ title, subtitle, meta, sections,
+summary, note })` builds the sheet from the invoice styles, `printHTML(html, title)` prints
+it in a hidden iframe once the stylesheet and fonts are ready. Any report page can use them
+with three lines — `reports.html` still prints its own page.
+
 ## Language
 
 The whole interface is available in **English** and **বাংলা**. The language switch is

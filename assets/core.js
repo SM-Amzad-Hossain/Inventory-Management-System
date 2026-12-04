@@ -558,6 +558,133 @@ function optionList(items, selected, { emptyLabel } = {}) {
   return html;
 }
 
+/* ---------------------------------------------------------- print a report
+   A stock report, a sales report, anything with a table: printed on the same
+   "sheet" as a sale invoice (company header, the report table, totals, the
+   signature line, the footer note). One document is built and window.print()
+   runs on it, so the printout never contains the sidebar or the toolbar.
+   The sheet reuses the invoice styles: .invoice-sheet / .inv-head / .inv-foot.
+
+   const html = reportSheet({
+     title: "Stock report",                 // already translated
+     subtitle: "1 Nov 2026 - 30 Nov 2026",  // optional second line
+     meta: [["Date", "29 Nov 2026"]],       // rows in the top-right block
+     sections: [{ title: "Product wise", columns: ["SKU", ...], rows: [[...]], foot: [...] }],
+     summary: [["Total stock cost", "৳1,200"]],
+     note: "optional line under the table"
+   });
+   printHTML(html, "Stock report");          // opens the print dialog
+*/
+function reportSheet(config) {
+  const o = config || {};
+  const st = (Settings && (Settings.cache || Settings.defaults)) || {};
+  const sections = o.sections || [];
+  const num = Array.isArray(o.meta) ? o.meta : [];
+  const widths = o.widths || [];
+  const head = o.title || "";
+  const sub = o.subtitle || "";
+
+  return (
+    '<div class="invoice-sheet report-sheet">' +
+    '<div class="inv-head"><div>' +
+    '<div class="co-name">' + esc(st.trade_name || st.company_name || tr("app.name")) + "</div>" +
+    (st.slogan ? '<div class="muted">' + esc(st.slogan) + "</div>" : "") +
+    (st.address ? '<div class="muted">' + esc(st.address) + "</div>" : "") +
+    (st.mobile ? '<div class="muted">' + esc(st.mobile) + "</div>" : "") +
+    (st.website ? '<div class="muted">' + esc(st.website) + "</div>" : "") +
+    '</div><div class="inv-meta">' +
+    "<div><strong>" + esc(head) + "</strong></div>" +
+    (sub ? "<div>" + esc(sub) + "</div>" : "") +
+    num.map(([k, v]) => '<div>' + esc(k) + ': <strong>' + esc(v) + '</strong></div>').join("") +
+    "</div></div>" +
+
+    sections.map((sec) => {
+      const cols = sec.columns || [];
+      const rows = sec.rows || [];
+      const blank = (sec.empty || "—");
+      return (
+        (sec.title ? '<div class="report-sec-title">' + esc(sec.title) + "</div>" : "") +
+        "<table><thead><tr>" +
+        cols.map((c, i) => '<th' + (sec.right && sec.right[i] ? ' class="num"' : "") +
+          (widths[i] ? ' style="width:' + widths[i] + '"' : "") + ">" + esc(c) + "</th>").join("") +
+        "</tr></thead><tbody>" +
+        (rows.length
+          ? rows.map((r) =>
+              "<tr>" + r.map(( cell, i ) => '<td' + (sec.right && sec.right[i] ? ' class="num"' : "") + ">" +
+                esc(cell === null || cell === undefined ? "—" : cell) + "</td>").join("") + "</tr>"
+            ).join("")
+          : '<tr><td class="empty" colspan="' + Math.max(cols.length, 1) + '">' + esc(blank) + "</td></tr>") +
+        "</tbody>" +
+        (sec.foot && sec.foot.length
+          ? "<tfoot><tr>" + sec.foot.map((c, i) => '<th' + (sec.right && sec.right[i] ? ' class="num"' : "") + ">" +
+              esc(c) + "</th>").join("") + "</tr></tfoot>"
+          : "") +
+        "</table>"
+      );
+    }).join("") +
+
+    (Array.isArray(o.summary) && o.summary.length
+      ? '<div class="inv-foot"><div class="muted">' + esc(o.note || "") + "</div>" +
+        '<div style="min-width:250px">' +
+        o.summary.map(([k, v]) => '<div class="row" style="display:flex;justify-content:space-between"><span>' +
+          esc(k) + "</span><span>" + esc(v) + "</span></div>").join("") +
+        "</div></div>"
+      : (o.note ? '<p class="muted" style="margin-top:14px">' + esc(o.note) + "</p>" : "")) +
+
+    '<div class="inv-foot" style="margin-top:26px">' +
+    '<div class="muted" style="max-width:380px">' + esc(st.footer || "") + "</div>" +
+    '<div class="sign">' + esc(o.signLabel || tr("common.actions")) + "</div>" +
+    "</div></div>"
+  );
+}
+
+/** Print the sheet above on its own: sidebar, toolbar and buttons stay out. */
+function printHTML(html, title) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:900px;height:1200px;border:0;";
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    const win = frame.contentWindow;
+    try {
+      if (win && typeof win.print === "function") {
+        win.focus();
+        win.print();
+      } else {
+        window.print();          // no iframe printing: fall back to the page
+      }
+    } finally {
+      setTimeout(() => frame.remove(), 1500);
+    }
+  };
+  // print once the stylesheet and the fonts are in place, never twice
+  const ready = () => {
+    const doc = frame.contentDocument;
+    const fonts = doc && doc.fonts && doc.fonts.ready;
+    if (fonts && fonts.then) fonts.then(() => setTimeout(go, 60), () => setTimeout(go, 60));
+    else setTimeout(go, 200);
+  };
+
+  frame.onload = ready;
+  document.body.appendChild(frame);
+
+  const doc = frame.contentDocument;
+  const css = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+    .map((l) => '<link rel="stylesheet" href="' + l.href + '">')
+    .join("");
+  doc.open();
+  doc.write(
+    '<!DOCTYPE html><html lang="' + esc(document.documentElement.lang || "en") + '"><head><meta charset="utf-8">' +
+    "<title>" + esc(title || document.title) + "</title>" + css +
+    '<style>@page{margin:12mm}body{background:#fff;margin:0;padding:0}' +
+    ".invoice-sheet{border:0;padding:0;max-width:none;margin:0}</style></head><body>" + html + "</body></html>"
+  );
+  doc.close();
+  if (doc.readyState === "complete") ready();
+}
+
 function statusBadge(total, paid) {
   const due = r2(num(total) - num(paid));
   if (due <= 0.009) return '<span class="badge ok">' + esc(tr("cust.paid")) + "</span>";

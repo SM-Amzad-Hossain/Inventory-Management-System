@@ -673,6 +673,24 @@ td.empty {
 .invoice-sheet .qr-box img, .invoice-sheet .qr-box canvas { width: 108px; height: 108px; }
 .invoice-sheet .sign { border-top: 1px solid var(--line-strong); padding-top: 6px; min-width: 150px; text-align: center; font-size: 12px; color: var(--muted); }
 
+/* a report printed on the invoice sheet: same header, same table, same footer */
+.report-sheet .report-sec-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin: 16px 0 4px;
+  color: var(--text);
+}
+.report-sheet table tfoot th {
+  border-top: 2px solid var(--line-strong);
+  border-bottom: 0;
+  background: transparent;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.report-sheet table td { white-space: normal; }
+
 @media print {
   .sidebar, .topbar, .no-print, .toasts { display: none !important; }
   body { background: #fff; }
