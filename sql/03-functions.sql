@@ -32,6 +32,50 @@ end $$;
 --           payment_method, note, date }
 -- p_items: [ { product_id, sku, name, qty, price, total } ]
 -- Stock is reduced by inserting OUT movements (the trigger moves quantity).
+-- --------------------------------------------------- write a stock movement
+-- Every path that changes stock (a sale, a purchase, a manual entry) goes
+-- through this one function, so a column an older database keeps - `quantity`
+-- next to `qty`, NOT NULL without a default - can never fail the transaction:
+-- it is filled with the same number. See sql/02-stock-trigger.sql.
+create or replace function public.stock_move(
+  p_product_id bigint,
+  p_type       text,
+  p_qty        numeric,
+  p_note       text default null,
+  p_ref_type   text default null,
+  p_ref_id     bigint default null
+) returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id     bigint;
+  v_legacy boolean := exists (select 1 from information_schema.columns
+                               where table_schema = 'public' and table_name = 'stock_movements'
+                                 and column_name = 'quantity');
+  v_cols   text := 'product_id, type, qty, note, reference_type, reference_id, created_by';
+  v_vals   text := '$1, $2, $3, $4, $5, $6, auth.uid()';
+begin
+  if p_qty is null or p_qty <= 0 then
+    raise exception 'Quantity must be greater than zero' using errcode = '22023';
+  end if;
+
+  if v_legacy then
+    v_cols := v_cols || ', quantity';
+    v_vals := v_vals || ', $3';
+  end if;
+
+  execute format('insert into public.stock_movements (%s) values (%s) returning id', v_cols, v_vals)
+    into v_id
+    using p_product_id, p_type, p_qty, p_note, p_ref_type, p_ref_id;
+  return v_id;
+exception when not_null_violation then
+  raise exception 'This database has an extra NOT NULL column on stock_movements. Run sql/01-schema.sql (it adds every column of the current schema) or give that column a default.'
+    using errcode = '23502';
+end $$;
+grant execute on function public.stock_move(bigint, text, numeric, text, text, bigint) to authenticated;
+
 create or replace function public.save_sale(p_sale jsonb, p_items jsonb)
 returns jsonb
 language plpgsql
@@ -131,9 +175,11 @@ begin
       coalesce(public.json_number(v_item->'total', 'Line total', 0), 0)
     );
 
-    insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id, created_by)
-    values ((v_item->>'product_id')::bigint, 'OUT', (v_item->>'qty')::numeric,
-            'Sale ' || v_invoice, 'sale', v_id, auth.uid());
+    -- one helper writes the movement for every path (sale, purchase, manual):
+    -- it also fills a legacy NOT NULL `quantity` column of an older table, which
+    -- used to fail the whole sale with "null value in column quantity".
+    perform public.stock_move((v_item->>'product_id')::bigint, 'OUT', (v_item->>'qty')::numeric,
+                              'Sale ' || v_invoice, 'sale', v_id);
   end loop;
 
   return jsonb_build_object('id', v_id, 'invoice_no', v_invoice);
@@ -273,9 +319,9 @@ begin
             public.json_number(v_item->'qty', 'Quantity'), v_cost,
             coalesce(public.json_number(v_item->'total', 'Line total', 0), 0));
 
-    insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id, created_by)
-    values ((v_item->>'product_id')::bigint, 'IN', (v_item->>'qty')::numeric,
-            'Purchase ' || v_bill, 'purchase', v_id, auth.uid());
+    perform public.stock_move((v_item->>'product_id')::bigint, 'IN',
+                              public.json_number(v_item->'qty', 'Quantity'),
+                              'Purchase ' || v_bill, 'purchase', v_id);
 
     -- latest cost price wins, useful for profit reporting
     update public.products
