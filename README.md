@@ -225,6 +225,24 @@ which `users.html` shows as *"This record already exists"*. Fixed in `sql/07-use
 
 Re-run `sql/07-users.sql` once and reload `users.html`; nothing else is needed.
 
+### "This record already exists" — `identities_provider_id_provider_unique`
+
+A different duplicate, this time in `auth.identities` (a real Supabase project makes
+`(provider_id, provider)` unique). `create_user()` wrote the e-mail identity twice: once
+inside `repair_auth_user()`, once again straight after. `provider_id` is `text` there, so
+the second insert was not an "already there" no-op — it was a duplicate key, and the whole
+create rolled back. A leftover identity from an old delete could collide the same way.
+
+Fixed in `sql/07-users.sql`:
+
+* `create_user()` no longer writes a second identity row — `repair_auth_user()` owns it;
+* `repair_auth_user()` catches `unique_violation` and re-points the existing
+  `('email', provider_id)` row at this login instead of failing, so a ghost identity left
+  by an older delete is repaired rather than blocking the create;
+* on an older layout without `provider_id` it still inserts a plain e-mail identity.
+
+Re-run `sql/07-users.sql` once, hard-reload `users.html`, then create the user again.
+
 ### "You can see the user list but not change it"
 
 That banner means the account you signed in with is **not an admin**. Anyone can flip the
