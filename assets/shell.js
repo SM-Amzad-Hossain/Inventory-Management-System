@@ -82,24 +82,29 @@ const Shell = {
     // never changes a row that already exists. Silently ignored on a database
     // where sql/07-users.sql has not been run.
     let joined = null;
-    try {
-      const { data } = await db.rpc("ensure_my_profile");
-      if (data && data.created) joined = data;
-    } catch (e) {
-      /* older database */
-    }
-    try {
-      await Settings.load();
-    } catch (e) {
-      console.warn("settings", e);
-    }
-    try {
-      await Perm.load();
-    } catch (e) {
-      console.warn("permissions", e);
-    }
+    // The company settings, the role/permissions and the profile header are
+    // cached for the tab (core.js), so a second page load needs no request for
+    // any of them. What is left is started together instead of one after the
+    // other: every menu click used to wait for three round trips in a row.
+    const known = !!cached("profile");
+    const settingsDone = Settings.load().catch((e) => console.warn("settings", e));
+    const permDone = Perm.load().catch((e) => console.warn("permissions", e));
+    const profileDone = this.loadProfile();          // fetch only, paints later
+    const joinDone = known
+      ? Promise.resolve()
+      : db
+          .rpc("ensure_my_profile")
+          .then(({ data }) => {
+            if (data && data.created) joined = data;
+          })
+          .catch(() => {
+            /* older database */
+          });
+    await Promise.all([settingsDone, permDone]);
     this.render(options);
-    await this.loadProfile();
+    this.paintProfile();                             // header + role badge
+    await Promise.all([profileDone, joinDone]);
+    this.paintProfile();                             // in case it arrived late
     applyLang();
     this.wireChrome();
     if (joined) {
@@ -156,17 +161,28 @@ const Shell = {
   },
 
   async loadProfile() {
-    const email = (this.session && this.session.user && this.session.user.email) || "";
-    const emailEl = $("userEmail");
-    const avatarEl = $("avatar");
-    let display = email;
+    const kept = cached("profile");
+    if (kept) {
+      this.profile = kept;
+      return;                       // painted by paintProfile(), no request
+    }
     try {
       const { data } = await db.from("profiles").select("full_name, email").eq("id", this.session.user.id).maybeSingle();
-      if (data) display = data.full_name || data.email || email;
-      this.profile = data || null;
+      if (data) {
+        this.profile = data;
+        remember("profile", data);
+      }
     } catch (e) {
       /* profiles table optional */
     }
+  },
+
+  /** Write the header (name, avatar, role badge) - no request, safe to repeat. */
+  paintProfile() {
+    const email = (this.session && this.session.user && this.session.user.email) || "";
+    const display = (this.profile && (this.profile.full_name || this.profile.email)) || email;
+    const emailEl = $("userEmail");
+    const avatarEl = $("avatar");
     if (emailEl) emailEl.textContent = display;
     if (avatarEl) avatarEl.textContent = initials(display);
     const roleBadge = $("roleBadge");

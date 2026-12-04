@@ -298,6 +298,43 @@ function must({ data, error }) {
   return data;
 }
 
+/* ------------------------------------------------------ per-tab cache
+   Every page is a fresh document, so nothing survives a click on a menu link
+   unless it is stored here. The role, the permissions, the company settings
+   and the profile header do not change between two pages of one session, and
+   they used to be fetched again on every single page load. sessionStorage
+   keeps them for the tab, and one short expiry (5 min) makes a stale copy
+   impossible. Anything that may change (products, sales, ...) is NOT cached.*/
+const CACHE_TTL = 5 * 60 * 1000;   // 5 minutes
+const cached = (key) => {
+  try {
+    const raw = sessionStorage.getItem("ims.cache." + key);
+    if (!raw) return null;
+    const box = JSON.parse(raw);
+    if (!box || typeof box.t !== "number" || Date.now() - box.t > CACHE_TTL) return null;
+    return box.v;
+  } catch (e) {
+    return null;
+  }
+};
+const remember = (key, value) => {
+  try {
+    sessionStorage.setItem("ims.cache." + key, JSON.stringify({ t: Date.now(), v: value }));
+  } catch (e) {
+    /* private mode / quota: the next page just fetches it again */
+  }
+};
+/** Forget everything cached here (a role change, a settings save, a logout). */
+function clearCache() {
+  try {
+    Object.keys(sessionStorage)
+      .filter((k) => k.indexOf("ims.cache.") === 0)
+      .forEach((k) => sessionStorage.removeItem(k));
+  } catch (e) {
+    /* nothing to clear */
+  }
+}
+
 /* -------------------------------------------------------------- settings */
 const Settings = {
   cache: null,
@@ -317,10 +354,30 @@ const Settings = {
   },
   async load(force = false) {
     if (this.cache && !force) return this.cache;
+    if (!force) {
+      const kept = cached("settings");
+      if (kept) {
+        this.cache = Object.assign({}, this.defaults, kept);
+        if (this.cache.currency) Cur.symbol = this.cache.currency;
+        return this.cache;
+      }
+    }
     const { data, error } = await db.from("app_settings").select("*").eq("id", 1).maybeSingle();
     if (error && !/does not exist|schema cache/i.test(error.message)) throw error;
     this.cache = Object.assign({}, this.defaults, data || {});
     if (this.cache.currency) Cur.symbol = this.cache.currency;
+    remember("settings", data || {});
+    return this.cache;
+  },
+
+  /** What is known right now, without waiting for anything (may be null). */
+  peek() {
+    if (this.cache) return this.cache;
+    const kept = cached("settings");
+    if (kept) {
+      this.cache = Object.assign({}, this.defaults, kept);
+      if (this.cache.currency) Cur.symbol = this.cache.currency;
+    }
     return this.cache;
   },
   get(key) {
@@ -331,6 +388,7 @@ const Settings = {
     const data = must(await db.from("app_settings").upsert(row).select("*").single());
     this.cache = Object.assign({}, this.defaults, data || {});
     if (this.cache.currency) Cur.symbol = this.cache.currency;
+    remember("settings", data || {});
     return this.cache;
   }
 };
@@ -353,6 +411,7 @@ async function requireLogin() {
 }
 
 async function logout() {
+  clearCache();   // the next person must not inherit this role
   await db.auth.signOut();
   location.replace("index.html");
 }
@@ -375,10 +434,20 @@ const Perm = {
 
   async load(force = false) {
     if (this.loaded && !force) return this;
+    // the role and its permissions are the same on every page of one session:
+    // read them once, then keep them (sessionStorage, 5 minutes).
+    const kept = force ? null : cached("perm");
+    if (kept && kept.role) {
+      this.role = kept.role;
+      this.perms = kept.perms || {};
+      this.loaded = true;
+      return this;
+    }
     this.role = await this.fetchRole();
     if (this.role === "admin") {
       this.perms = {};
       this.loaded = true;
+      remember("perm", { role: this.role, perms: {} });
       return this;
     }
     try {
@@ -388,6 +457,7 @@ const Perm = {
       this.perms = {};
     }
     this.loaded = true;
+    remember("perm", { role: this.role, perms: this.perms });
     return this;
   },
 

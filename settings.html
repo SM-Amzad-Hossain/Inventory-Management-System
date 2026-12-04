@@ -361,7 +361,25 @@
                 setLang(e.target.value);
                 location.reload();
             };
-            checkDatabase().then(({ missing, missingColumns, missingFns }) => {
+            // The health check probes ~40 tables and every function: it is worth
+            // one run per tab, not one per visit to this page. A reload of the
+            // page keeps the answer for 5 minutes (the Clear button below
+            // starts over), so the page opens at once.
+            (function dbCheckCached() {
+                const kept = cached("dbcheck");
+                if (kept) {
+                    renderDbCheck(kept);
+                    const again = $("recheckBtn");
+                    if (again) again.onclick = () => { clearCache(); location.reload(); };
+                    return;
+                }
+                checkDatabase().then((result) => {
+                    remember("dbcheck", result);
+                    renderDbCheck(result);
+                });
+            })();
+
+            function renderDbCheck({ missing, missingColumns, missingFns }) {
                 const host = $("dbCheck");
                 if (!host) return;
                 const ok = !missing.length && !missingColumns.length && !missingFns.length;
@@ -396,8 +414,10 @@
                           '<ul class="note mt-1" style="padding-inline-start:18px">' +
                           list.map((l) => "<li>" + l + "</li>").join("") + "</ul>"
                         : "") +
-                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>";
-            });
+                    '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>" +
+                    '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="recheckBtn">' +
+                    esc(tr("set.recheck")) + "</button></div>";
+            }
         }
 
         async function saveSettings(e) {
