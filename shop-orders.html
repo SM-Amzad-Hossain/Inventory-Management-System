@@ -18,48 +18,112 @@
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
     <script>
+
+        /* Orders come from the public shop as "new". From there the page walks
+           them forward one step (new -> confirmed -> packed -> delivered), and
+           a status can also be set by hand when something happened outside the
+           app (the customer rang, the parcel came back, a wrong click). */
+        const STATUSES = ["new", "confirmed", "packed", "delivered", "cancelled"];
+        const PAGE_SIZE = 10;          // the list draws ten rows, the pager the rest
+        const MSG_SIZE = 5;            // messages show one page of five
+
         const state = {
             orders: [],
             items: {},
             messages: [],
             accounts: [],
             filter: "",
+            search: "",
+            counts: {},       // filter -> how many orders, from the database
+            total: 0,         // how many orders the filter matches
+            page: 1,
+            msgPage: 1,
+            readFilter: "",   // "" | "unread"
             busy: false
         };
 
-        const STATUSES = ["new", "confirmed", "packed", "delivered", "cancelled"];
+        /* --------------------------------------------------------------- load
+           The list is read a page at a time, so a shop with 3000 orders opens
+           as fast as one with 30. The count is asked for at the same time, so
+           the chip numbers and the pager agree with the rows. */
+        function ordersQuery() {
+            let q = db.from("shop_orders").select("*", { count: "exact" });
+            if (state.filter) q = q.eq("status", state.filter);
+            if (state.search) {
+                const s = state.search.replace(/[,()%]/g, " ").trim();
+                if (s) {
+                    const like = "%" + s + "%";
+                    q = q.or("order_no.ilike." + like + ",name.ilike." + like + ",phone.ilike." + like);
+                }
+            }
+            return q.order("id", { ascending: false });
+        }
 
-        async function loadAll() {
-            state.orders = must(
-                await db.from("shop_orders").select("*").order("id", { ascending: false }).limit(300)
-            ) || [];
+        async function loadOrders() {
+            const from = (Math.max(1, state.page) - 1) * PAGE_SIZE;
+            const res = await ordersQuery().range(from, from + PAGE_SIZE - 1);
+            if (res.error) throw res.error;
+            state.orders = res.data || [];
+            state.total = typeof res.count === "number" ? res.count : state.orders.length;
+        }
+
+        /** One row per status, so the chips can show real numbers without
+            loading every order (a head request, no rows travelled). */
+        async function loadCounts() {
+            const res = await db.rpc("order_counts");
+            if (res.error || !res.data) {
+                // older database: the chip numbers become the page's numbers
+                state.counts = {};
+                return;
+            }
+            const counts = {};
+            (Array.isArray(res.data) ? res.data : []).forEach((r) => {
+                counts[r.status] = num(r.n);
+            });
+            state.counts = counts;
+        }
+
+        async function loadItems() {
             const ids = state.orders.map((o) => o.id);
             state.items = {};
-            if (ids.length) {
-                const rows = must(
-                    await db.from("shop_order_items").select("*").in("order_id", ids)
-                ) || [];
-                rows.forEach((r) => {
-                    (state.items[r.order_id] = state.items[r.order_id] || []).push(r);
-                });
+            if (!ids.length) return;
+            const rows = must(await db.from("shop_order_items").select("*").in("order_id", ids)) || [];
+            rows.forEach((r) => {
+                (state.items[r.order_id] = state.items[r.order_id] || []).push(r);
+            });
+        }
+
+        async function loadMessages() {
+            let q = db.from("shop_messages").select("*", { count: "exact" });
+            if (state.readFilter === "unread") q = q.eq("is_read", false);
+            const from = (Math.max(1, state.msgPage) - 1) * MSG_SIZE;
+            const res = await q.order("id", { ascending: false }).range(from, from + MSG_SIZE - 1);
+            if (res.error) {
+                state.messages = [];
+                state.msgTotal = 0;
+                return;
             }
-            const msgs = await db.from("shop_messages").select("*").order("id", { ascending: false }).limit(100);
-            state.messages = msgs.error ? [] : msgs.data || [];
-            const accs = await db.from("accounts").select("id,name,type").eq("is_active", true).order("name");
-            state.accounts = accs.error ? [] : accs.data || [];
+            state.messages = res.data || [];
+            state.msgTotal = typeof res.count === "number" ? res.count : state.messages.length;
+        }
+
+        async function loadAll() {
+            const accounts = await db.from("accounts").select("id,name,type").eq("is_active", true).order("name");
+            state.accounts = accounts.error ? [] : accounts.data || [];
+            await Promise.all([loadOrders(), loadCounts(), loadMessages()]);
+            await loadItems();
         }
 
         /* ------------------------------------------------------------- shell */
         function renderShell() {
-            const unread = state.messages.filter((m) => !m.is_read).length;
-            const chips = [""].concat(STATUSES)
-                .map((key) => {
-                    const label = key ? tr(ShopStatus.key(key)) : tr("shopord.all");
-                    const n = key ? state.orders.filter((o) => o.status === key).length : state.orders.length;
-                    return '<button class="chip-btn' + (state.filter === key ? " on" : "") + '" data-filter="' + key + '">' +
-                        esc(label) + ' <span class="text-muted">' + n + "</span></button>";
-                })
-                .join("");
+            const chip = (key) => {
+                const label = key ? tr(ShopStatus.key(key)) : tr("shopord.all");
+                const n = key ? num(state.counts[key]) : num(state.counts.__all ?? state.total);
+                return '<button class="chip-btn' + (state.filter === key ? " on" : "") + '" data-filter="' + key + '">' +
+                    esc(label) + ' <span class="text-muted">' + n + "</span></button>";
+            };
+            const chips = [""].concat(STATUSES).map(chip).join("");
+            const unread = num(state.counts.__unread);
 
             Shell.set(
                 '<div class="page-head"><div><h1>' + esc(tr("shopord.title")) + "</h1>" +
@@ -69,12 +133,20 @@
                 '<button class="btn" id="reloadBtn">' + (SVG.download || "") + esc(tr("shopord.reload")) + "</button>" +
                 "</div>" +
 
-                '<div class="grid side-r">' +
-                '<div class="card"><div class="card-head"><h2>' + esc(tr("shopord.title")) + "</h2>" +
-                '<div class="spacer"></div><span class="badge">' + esc(tr("shopord.count", { n: state.orders.length })) + "</span></div>" +
-                '<div class="card-body tight"><div class="toolbar" style="padding:10px 12px">' +
-                '<div class="chips">' + chips + "</div></div>" +
-                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                /* one column: the orders get the width, the messages sit under
+                   them instead of in a second scrollable pane */
+                '<div class="card shopord-card"><div class="card-head"><h2>' + esc(tr("shopord.title")) + "</h2>" +
+                '<div class="spacer"></div><span class="badge" id="ordCount">' +
+                esc(tr("shopord.count", { n: state.total })) + "</span></div>" +
+
+                '<div class="toolbar shopord-bar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="ordSearch" type="search" placeholder="' + esc(tr("shopord.search")) + '" value="' + esc(state.search) + '"></div>' +
+                '<div class="chips" id="ordChips">' + chips + "</div>" +
+                '<button class="btn btn-sm" id="manualBtn" data-perm="sales:edit">' + (SVG.edit || "") + esc(tr("shopord.manual")) + "</button>" +
+                "</div>" +
+
+                '<div class="table-wrap"><table class="table shopord-table"><thead><tr>' +
                 "<th>" + esc(tr("shop.orderNo")) + "</th>" +
                 "<th>" + esc(tr("shopord.customer")) + "</th>" +
                 '<th class="num">' + esc(tr("shop.total")) + "</th>" +
@@ -82,66 +154,139 @@
                 "<th>" + esc(tr("shop.orderStatus")) + "</th>" +
                 "<th>" + esc(tr("shopord.source")) + "</th>" +
                 "<th></th></tr></thead><tbody id=\"rows\"></tbody></table></div>" +
-                '<div class="table-note" id="note"></div></div></div>' +
+                pagerHTML() +
+                '<div class="table-note">' + esc(tr("shopord.statusNote")) + "</div></div>" +
 
+                /* messages: five a page, inside the same card flow */
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("shopord.messages")) + "</h2>" +
-                (unread ? '<span class="badge warn">' + unread + "</span>" : "") + "</div>" +
-                '<div class="card-body" id="msgs" style="max-height:520px;overflow:auto"></div></div>' +
-                "</div>"
+                '<div class="spacer"></div>' +
+                '<div class="chips">' +
+                '<button class="chip-btn' + (state.readFilter === "" ? " on" : "") + '" data-readfilter="">' + esc(tr("common.all")) + "</button>" +
+                '<button class="chip-btn' + (state.readFilter === "unread" ? " on" : "") + '" data-readfilter="unread">' +
+                esc(tr("shopord.unread")) + ' <span class="text-muted">' + unread + "</span></button>" +
+                "</div></div>" +
+                '<div class="card-body" id="msgs"></div>' +
+                '<div class="msg-pager" id="msgPager"></div></div>'
             );
 
             applyLang();
             $("reloadBtn").onclick = () => reload();
-            $$("[data-filter]").forEach((b) => {
+            $$("#ordChips [data-filter]").forEach((b) => {
                 b.onclick = () => {
                     state.filter = b.getAttribute("data-filter");
-                    renderShell();
-                    renderRows();
+                    state.page = 1;
+                    refreshList();
+                    paintChips();
                 };
             });
-            Perm.apply(document);
+            $$("[data-readfilter]").forEach((b) => {
+                b.onclick = () => {
+                    state.readFilter = b.getAttribute("data-readfilter");
+                    state.msgPage = 1;
+                    renderShell();
+                };
+            });
+            $("ordSearch").oninput = debounce((e) => {
+                state.search = e.target.value.trim();
+                state.page = 1;
+                refreshList();
+            }, 300);
+            $("manualBtn").onclick = openManualPicker;
+            wirePager($("view").querySelector("[data-pager]"), (dir) => {
+                state.page = Math.max(1, state.page + dir);
+                refreshList();
+                const card = $("view").querySelector(".shopord-card");
+                if (card && card.scrollIntoView) card.scrollIntoView({ block: "start", behavior: "smooth" });
+            });
+            wirePager($("msgPager"), (dir) => {
+                state.msgPage = Math.max(1, state.msgPage + dir);
+                loadMessages().then(() => {
+                    renderMessages();
+                    paintMsgPager();
+                });
+            });
+            Perm.apply($("view"));
             renderRows();
             renderMessages();
+            paintMsgPager();
         }
 
-        function filtered() {
-            return state.orders.filter((o) => !state.filter || o.status === state.filter);
+        /** The chips are redrawn without rebuilding the page (a chip click
+            used to re-render the whole shell and lose the search box). */
+        function paintChips() {
+            const host = $("ordChips");
+            if (!host) return;
+            host.querySelectorAll("[data-filter]").forEach((b) => {
+                b.classList.toggle("on", b.getAttribute("data-filter") === state.filter);
+            });
+            const badge = $("ordCount");
+            if (badge) badge.textContent = tr("shopord.count", { n: state.total });
+        }
+
+        function paintMsgPager() {
+            const host = $("msgPager");
+            if (!host) return;
+            const total = num(state.msgTotal);
+            const pages = Math.max(1, Math.ceil(total / MSG_SIZE));
+            if (state.msgPage > pages) state.msgPage = pages;
+            host.innerHTML = total ? pagerHTML() : "";
+            const pager = host.querySelector("[data-pager]");
+            if (!pager) return;
+            paintPager(pager, state.msgPage, pages);
+            wirePager(pager, (dir) => {
+                state.msgPage = Math.max(1, state.msgPage + dir);
+                loadMessages().then(() => {
+                    renderMessages();
+                    paintMsgPager();
+                });
+            });
         }
 
         function renderRows() {
-            const rows = filtered();
             const tbody = $("rows");
             if (!tbody) return;
-            $("note").textContent = rows.length ? "" : tr("shopord.none");
-            if (!rows.length) {
-                tbody.innerHTML = '<tr><td class="empty" colspan="7">' + esc(tr("shopord.none")) + "</td></tr>";
+            if (!state.orders.length) {
+                const filtered = state.filter || state.search;
+                tbody.innerHTML = '<tr><td class="empty" colspan="7">' +
+                    esc(tr(filtered ? "shopord.emptyFilter" : "shopord.none")) + "</td></tr>";
+                paintPager($("view").querySelector("[data-pager]"), 1, 1);
                 return;
             }
-            tbody.innerHTML = rows
+            tbody.innerHTML = state.orders
                 .map((o) => {
                     const items = state.items[o.id] || [];
                     const count = items.reduce((n, i) => n + num(i.qty), 0);
+                    const next = ShopStatus.next(o.status);
+                    const mayEdit = Perm.can("sales", "edit");
+                    const maySell = Perm.can("sales", "create");
                     return (
                         '<tr data-order="' + o.id + '">' +
-                        "<td><code>" + esc(o.order_no || "-") + "</code>" +
+                        '<td data-label="' + esc(tr("shop.orderNo")) + '"><code>' + esc(o.order_no || "-") + "</code>" +
                         (o.sale_id ? '<div class="note">' + esc(tr("shopord.done", { no: "#" + o.sale_id })) + "</div>" : "") + "</td>" +
-                        "<td><strong>" + esc(o.name) + "</strong><div class=\"note\">" + esc(o.phone) + "</div>" +
+                        '<td data-label="' + esc(tr("shopord.customer")) + '"><strong>' + esc(o.name) + "</strong>" +
+                        '<div class="note">' + esc(o.phone) + "</div>" +
                         (o.address ? '<div class="note">' + esc(o.address) + "</div>" : "") + "</td>" +
-                        '<td class="num">' + Cur.money(o.total) +
+                        '<td class="num" data-label="' + esc(tr("shop.total")) + '">' + Cur.money(o.total) +
                         '<div class="note">' + esc(count) + " × " + esc(tr("shopord.items")) + "</div></td>" +
-                        "<td>" + esc(tr(ShopStatus.pay(o.payment_method))) + "</td>" +
-                        '<td><span class="badge ' + ShopStatus.cls(o.status) + '">' + esc(tr(ShopStatus.key(o.status))) + "</span></td>" +
-                        '<td class="note">' + esc(fmtDate(o.created_at, true)) + "</td>" +
+                        '<td data-label="' + esc(tr("shop.payment")) + '">' + esc(tr(ShopStatus.pay(o.payment_method))) + "</td>" +
+                        '<td data-label="' + esc(tr("shop.orderStatus")) + '"><span class="badge ' + ShopStatus.cls(o.status) + '">' +
+                        esc(tr(ShopStatus.key(o.status))) + "</span>" +
+                        (ShopStatus.locked(o) ? '<div class="note">' + esc(tr("shopord.lockedShort")) + "</div>" : "") + "</td>" +
+                        '<td class="note" data-label="' + esc(tr("shopord.source")) + '">' + esc(fmtDate(o.created_at, true)) + "</td>" +
                         '<td class="actions">' +
-                        '<button class="icon-btn" data-view="' + o.id + '" title="' + esc(tr("shopord.detail")) + '">' + SVG.eye + "</button>" +
+                        '<button class="icon-btn" data-view="' + o.id + '" title="' + esc(tr("shopord.detail")) + '">' + (SVG.eye || "") + "</button>" +
                         (o.sale_id
-                            ? '<a class="icon-btn" href="invoice.html?id=' + esc(o.sale_id) + '" title="' + esc(tr("shopord.viewInvoice")) + '">' + SVG.receipt + "</a>"
-                            : '<button class="icon-btn" data-confirm="' + o.id + '" data-perm="sales:create" title="' + esc(tr("shopord.confirm")) + '">' +
-                              SVG.check + "</button>") +
-                        (o.status === "cancelled" || o.sale_id
-                            ? ""
-                            : '<button class="icon-btn danger" data-cancel="' + o.id + '" data-perm="sales:delete" title="' +
-                              esc(tr("shopord.cancel")) + '">' + SVG.trash + "</button>") +
+                            ? '<a class="icon-btn" href="invoice.html?id=' + esc(o.sale_id) + '" title="' + esc(tr("shopord.viewInvoice")) + '">' + (SVG.receipt || "") + "</a>"
+                            : maySell
+                                ? '<button class="icon-btn" data-step="' + o.id + '" data-to="confirmed" title="' + esc(tr("shopord.confirm")) + '">' + (SVG.check || "") + "</button>"
+                                : "") +
+                        (mayEdit && next && next !== "confirmed"
+                            ? '<button class="icon-btn" data-step="' + o.id + '" data-to="' + next + '" title="' +
+                              esc(tr("shopord.nextTo", { status: tr(ShopStatus.key(next)) })) + '">' + (SVG.arrowLeft || "") + "</button>"
+                            : "") +
+                        (mayEdit
+                            ? '<button class="icon-btn" data-status="' + o.id + '" title="' + esc(tr("shopord.manual")) + '">' + (SVG.edit || "") + "</button>"
+                            : "") +
                         "</td></tr>"
                     );
                 })
@@ -150,13 +295,17 @@
             tbody.querySelectorAll("[data-view]").forEach((b) => {
                 b.onclick = () => viewOrder(num(b.getAttribute("data-view")));
             });
-            tbody.querySelectorAll("[data-confirm]").forEach((b) => {
-                b.onclick = () => confirmOrder(num(b.getAttribute("data-confirm")));
+            tbody.querySelectorAll("[data-step]").forEach((b) => {
+                b.onclick = () => stepOrder(num(b.getAttribute("data-step")), b.getAttribute("data-to"));
             });
-            tbody.querySelectorAll("[data-cancel]").forEach((b) => {
-                b.onclick = () => setStatus(num(b.getAttribute("data-cancel")), "cancelled");
+            tbody.querySelectorAll("[data-status]").forEach((b) => {
+                b.onclick = () => openStatusMenu(num(b.getAttribute("data-status")));
             });
             Perm.apply(tbody);
+
+            const total = Math.max(state.total, state.orders.length);
+            paintPager($("view").querySelector("[data-pager]"), state.page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
+            paintChips();
         }
 
         function renderMessages() {
@@ -191,13 +340,128 @@
                         await db.from("shop_messages").update({ is_read: true }).eq("id", id).select("id");
                         const m = state.messages.find((x) => String(x.id) === String(id));
                         if (m) m.is_read = true;
-                        renderShell();
-                        renderRows();
+                        renderMessages();
+                        loadCounts().then(paintChips);
                     } catch (err) {
                         reportError(err);
                     }
                 };
             });
+        }
+
+        /* --------------------------------------------------- one list refresh
+           Every filter / page / search goes through here: one query for the
+           rows, then the items of just those rows. */
+        async function refreshList() {
+            try {
+                await Promise.all([loadOrders(), loadCounts()]);
+                await loadItems();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+
+        /* --------------------------------------------------- the next step */
+        async function stepOrder(id, to) {
+            const o = state.orders.find((x) => x.id === id);
+            if (!o || state.busy) return;
+            if (!ShopStatus.can(o, to)) {
+                toast(tr("shopord.locked"), "warn", 5000);
+                return;
+            }
+            if (!Perm.can("sales", to === "confirmed" ? "create" : "edit")) return toast(tr("err.noPermission"), "bad");
+            if (!(await confirmDialog(tr("shopord.nextTo", { status: tr(ShopStatus.key(to)) }) + " — " + (o.order_no || ""), { danger: false }))) return;
+            state.busy = true;
+            try {
+                const res = must(await db.rpc("set_order_status", { p_order_id: id, p_status: to }));
+                const out = Array.isArray(res) ? res[0] : res;
+                toast(out && out.invoice_no
+                    ? tr("shopord.confirmedToast", { no: out.invoice_no, order: out.order_no || "" })
+                    : tr("shopord.statusSaved"), "ok", 5000);
+                await refreshList();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        /* ------------------------------------------------ the manual override
+           A small menu on the row: every status that is allowed for this
+           order, with the ones that are not explained instead of hidden. */
+        function openStatusMenu(id) {
+            const o = state.orders.find((x) => x.id === id);
+            if (!o) return;
+            const locked = ShopStatus.locked(o);
+            const body =
+                '<p class="note">' + esc(locked ? tr("shopord.locked") : tr("shopord.manualHint")) + "</p>" +
+                '<div class="status-pick">' +
+                STATUSES.map((s) => {
+                    const on = o.status === s;
+                    const ok = ShopStatus.can(o, s);
+                    return '<button type="button" class="pick-row' + (on ? " on" : "") + (ok ? "" : " off") + '" data-set="' + s + '"' +
+                        (ok ? "" : " disabled") + ">" +
+                        '<span class="badge ' + ShopStatus.cls(s) + '">' + esc(tr(ShopStatus.key(s))) + "</span>" +
+                        '<span class="spacer"></span>' +
+                        (on ? "<b>✓</b>" : ok ? "" : '<span class="note">' + esc(tr("shopord.lockedShort")) + "</span>") +
+                        "</button>";
+                }).join("") +
+                "</div>";
+            const foot = document.createElement("div");
+            foot.className = "btn-row";
+            foot.innerHTML = '<button class="btn" data-close>' + esc(tr("common.close")) + "</button>";
+            const m = openModal({ title: tr("shopord.manualTitle") + " · " + (o.order_no || ""), body: body, footer: foot });
+            foot.querySelector("[data-close]").onclick = () => m.close();
+            m.el.querySelectorAll("[data-set]").forEach((b) => {
+                b.onclick = async () => {
+                    const to = b.getAttribute("data-set");
+                    m.close();
+                    await applyStatus(id, to);
+                };
+            });
+        }
+
+        /** The header button: pick an order, then a status. */
+        function openManualPicker() {
+            if (!state.orders.length) return toast(tr("shopord.none"), "warn");
+            const body =
+                '<p class="note">' + esc(tr("shopord.manualHint")) + "</p>" +
+                '<div class="field"><label for="pickOrd">' + esc(tr("shopord.title")) + "</label>" +
+                '<select id="pickOrd">' + state.orders.map((o) =>
+                    '<option value="' + o.id + '">' + esc((o.order_no || "#" + o.id) + " · " + o.name + " · " + tr(ShopStatus.key(o.status))) + "</option>").join("") +
+                "</select></div>";
+            const foot = document.createElement("div");
+            foot.className = "btn-row";
+            foot.innerHTML = '<button class="btn" data-close>' + esc(tr("common.close")) + "</button>" +
+                '<button class="btn btn-primary" data-open>' + esc(tr("shopord.manual")) + "</button>";
+            const m = openModal({ title: tr("shopord.manualTitle"), body: body, footer: foot });
+            foot.querySelector("[data-close]").onclick = () => m.close();
+            foot.querySelector("[data-open]").onclick = () => {
+                const id = num($("pickOrd").value);
+                m.close();
+                openStatusMenu(id);
+            };
+        }
+
+        async function applyStatus(id, status) {
+            const o = state.orders.find((x) => x.id === id);
+            if (!o) return;
+            if (!ShopStatus.can(o, status)) return toast(tr("shopord.locked"), "warn", 5000);
+            const label = tr(ShopStatus.key(status));
+            const q = status === "cancelled"
+                ? tr("shopord.cancelQ")
+                : tr("shopord.manualQ", { order: o.order_no || "", status: label });
+            if (!(await confirmDialog(q, { danger: status === "cancelled" }))) return;
+            try {
+                must(await db.rpc("set_order_status", { p_order_id: id, p_status: status }));
+                toast(tr("shopord.statusSaved"), "ok");
+                await refreshList();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+            }
         }
 
         /* ----------------------------------------------------------- actions */
@@ -224,73 +488,67 @@
                 items.map((i) => "<tr><td>" + esc(i.name) + (i.sku ? ' <code>' + esc(i.sku) + "</code>" : "") +
                     '</td><td class="num">' + num(i.qty) + '</td><td class="num">' + Cur.money(i.total) + "</td></tr>").join("") +
                 "</tbody></table></div>" +
-                '<p class="note mt-1">' + esc(tr("shopord.stockNote")) + "</p>";
+                '<p class="note mt-1">' + esc(tr("shopord.statusNote")) + "</p>";
 
             const foot = document.createElement("div");
             foot.className = "btn-row";
             const canMake = !o.sale_id && o.status !== "cancelled";
+            const next = ShopStatus.next(o.status);
             foot.innerHTML =
-                '<label class="field" style="min-width:180px"><span>' + esc(tr("shopord.account")) + "</span>" +
+                '<label class="field inline-field"><span>' + esc(tr("shopord.account")) + "</span>" +
                 '<select id="accSel"><option value="">' + esc(tr("shopord.noAccount")) + "</option>" +
                 state.accounts.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
                 "</select></label>" +
                 '<div class="spacer"></div>' +
                 '<button class="btn" data-close>' + esc(tr("common.close")) + "</button>" +
-                (canMake ? '<button class="btn btn-primary" id="makeBtn">' + esc(tr("shopord.confirm")) + "</button>" : "");
+                '<button class="btn" data-manual id="manualHere">' + esc(tr("shopord.manual")) + "</button>" +
+                (canMake ? '<button class="btn btn-primary" id="makeBtn">' + esc(tr("shopord.confirm")) + "</button>" : "") +
+                (!canMake && next ? '<button class="btn btn-primary" id="nextBtn">' +
+                    esc(tr("shopord.nextTo", { status: tr(ShopStatus.key(next)) })) + "</button>" : "");
 
             const m = openModal({ title: tr("shopord.detail") + " · " + (o.order_no || ""), body: body, footer: foot, size: "wide" });
             foot.querySelector("[data-close]").onclick = () => m.close();
+            foot.querySelector("#manualHere").onclick = () => {
+                m.close();
+                openStatusMenu(id);
+            };
             const makeBtn = foot.querySelector("#makeBtn");
             if (makeBtn) {
                 makeBtn.onclick = async () => {
-                    const acc = foot.querySelector("#accSel").value;
+                    const acc = $("accSel").value;
                     m.close();
                     await confirmOrder(id, acc ? num(acc) : null);
                 };
             }
+            const nextBtn = foot.querySelector("#nextBtn");
+            if (nextBtn) {
+                nextBtn.onclick = () => {
+                    m.close();
+                    stepOrder(id, next);
+                };
+            }
+            Perm.apply(foot);
         }
 
+        /** Kept for the "Make invoice" path: confirm with the account the
+            invoice should be paid into. */
         async function confirmOrder(id, accountId) {
             if (state.busy) return;
-            if (!Perm.can("sales", "create")) {
-                toast(tr("err.noPermission"), "bad");
-                return;
-            }
             if (!(await confirmDialog(tr("shopord.confirmQ")))) return;
             state.busy = true;
-            // let the admin pick the account when the invoice is made from the row button
-            if (accountId === undefined) {
-                const acc = state.accounts.find((a) => a.type === "cash") || state.accounts[0];
-                accountId = acc ? acc.id : null;
-            }
             try {
-                const res = must(await db.rpc("confirm_order", { p_order_id: id, p_account_id: accountId }));
+                const res = must(await db.rpc("confirm_order", { p_order_id: id, p_account_id: accountId || null }));
                 const out = Array.isArray(res) ? res[0] : res;
                 toast(tr("shopord.confirmedToast", {
                     no: (out && out.invoice_no) || "-",
                     order: (out && out.order_no) || ""
                 }), "ok", 6000);
-                await reload();
+                await refreshList();
+                renderShell();
             } catch (err) {
                 reportError(err);
             } finally {
                 state.busy = false;
-            }
-        }
-
-        async function setStatus(id, status) {
-            if (!Perm.can("sales", status === "cancelled" ? "delete" : "edit")) {
-                toast(tr("err.noPermission"), "bad");
-                return;
-            }
-            if (status === "cancelled" && !(await confirmDialog(tr("shopord.cancelQ")))) return;
-            try {
-                const rows = must(await db.from("shop_orders").update({ status }).eq("id", id).select("id"));
-                if (!rows || !rows.length) throw new Error(tr("err.rls"));
-                toast(status === "cancelled" ? tr("shopord.cancelledToast") : tr("shopord.statusSaved"), "ok");
-                await reload();
-            } catch (err) {
-                reportError(err);
             }
         }
 
