@@ -277,6 +277,41 @@
         }
 
         /* ------------------------------------------------------------ save */
+        /**
+         * The last thing before and after save_sale():
+         *   rows() / after()  - the payload, and what a successful save does to
+         *                       the page (used by the retry below as well)
+         *   stockRetry        - if the CHECK on products refused the sale, the
+         *                       Fix button in the error card relaxes the rule and
+         *                       calls this: the same sale is written, once, and
+         *                       nobody has to re-type the cart.
+         */
+        /** What a successful save does to the page - also run by the retry. */
+        function afterSale(res) {
+            toast(tr("sell.saved") + " · " + (res && res.invoice_no ? res.invoice_no : ""), "ok");
+            state.cart = [];
+            state.discount = 0;
+            state.vat = 0;
+            state.paid = 0;
+            $("discount").value = "0";
+            $("paid").value = "0";
+            $("note").value = "";
+            $("customerName").value = "";
+            $("customer").value = "";
+            state.customerId = "";
+            renderCart();
+            renderTotals();
+            if (res && res.id) location.href = "invoice.html?id=" + res.id;
+        }
+
+        /** Write the sale; the cart is only cleared once the database said yes. */
+        async function postSale(payload, items, quiet) {
+            const res = must(await db.rpc("save_sale", { p_sale: payload, p_items: items }));
+            if (!quiet) state.lastSale = res;
+            await load();
+            return res;
+        }
+
         async function saveSale() {
             if (!state.cart.length) return toast(tr("sell.emptyCart"), "warn");
             const custName = $("customerName").value.trim();
@@ -305,22 +340,12 @@
                     price: l.price,
                     total: l.total
                 }));
-                const res = must(await db.rpc("save_sale", { p_sale: payload, p_items: items }));
-                toast(tr("sell.saved") + " · " + (res && res.invoice_no ? res.invoice_no : ""), "ok");
-                state.cart = [];
-                state.discount = 0;
-                state.vat = 0;
-                state.paid = 0;
-                $("discount").value = "0";
-                $("paid").value = "0";
-                $("note").value = "";
-                $("customerName").value = "";
-                $("customer").value = "";
-                state.customerId = "";
-                await load();
-                renderCart();
-                renderTotals();
-                if (res && res.id) location.href = "invoice.html?id=" + res.id;
+                // the same sale is kept as a retry: if the database refused it
+                // only because of the stock CHECK, the error card can fix the
+                // rule and write this exact cart - without retyping anything
+                window.stockRetry = () => postSale(payload, items, true).then(afterSale, (e) => reportError(e));
+                const res = await postSale(payload, items);
+                afterSale(res);
             } catch (err) {
                 reportError(err);
             } finally {

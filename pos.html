@@ -264,6 +264,15 @@
                     price: l.price,
                     total: l.total
                 }));
+                // kept as a retry: the stock-CHECK card can fix the rule and
+                // write this very cart, so the cashier does not start over
+                window.stockRetry = () => db.rpc("save_sale", { p_sale: payload, p_items: items })
+                    .then(({ data, error }) => {
+                        if (error) throw error;
+                        toast(tr("sell.saved") + " · " + (data && data.invoice_no ? data.invoice_no : ""), "ok");
+                        clearCart();
+                        load().then(() => { renderTiles(); if (data && data.id) location.href = "invoice.html?id=" + data.id; });
+                    }, (e) => reportError(e));
                 const res = must(await db.rpc("save_sale", { p_sale: payload, p_items: items }));
                 toast(tr("sell.saved") + " · " + (res && res.invoice_no ? res.invoice_no : ""), "ok");
                 clearCart();

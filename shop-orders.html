@@ -537,7 +537,20 @@
             if (!(await confirmDialog(tr("shopord.confirmQ")))) return;
             state.busy = true;
             try {
-                const res = must(await db.rpc("confirm_order", { p_order_id: id, p_account_id: accountId || null }));
+                const confirmIt = () =>
+                    db.rpc("confirm_order", { p_order_id: id, p_account_id: accountId || null })
+                        .then(({ data, error }) => { if (error) throw error; return data; });
+                // a confirm takes the stock down, so the last unit hits the same
+                // CHECK: the error card can fix it and confirm this order again
+                window.stockRetry = () => confirmIt().then((data) => {
+                    const done = Array.isArray(data) ? data[0] : data;
+                    toast(tr("shopord.confirmedToast", {
+                        no: (done && done.invoice_no) || "-",
+                        order: (done && done.order_no) || ""
+                    }), "ok", 6000);
+                    return refreshList().then(renderShell);
+                }, (e) => reportError(e));
+                const res = must({ data: await confirmIt(), error: null });
                 const out = Array.isArray(res) ? res[0] : res;
                 toast(tr("shopord.confirmedToast", {
                     no: (out && out.invoice_no) || "-",
