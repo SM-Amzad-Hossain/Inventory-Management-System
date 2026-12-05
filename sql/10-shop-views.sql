@@ -91,19 +91,20 @@ create trigger shop_orders_stats after insert or update of status on public.shop
   for each row execute function public.shop_stats_touch();
 
 -- ---------------------------------------------------------------- the views
--- (security_invoker needs PostgreSQL 15; on 14 the block below is a no-op and
---  the grants further down still keep anon to these three columns)
-do $$
-begin
-  execute 'alter view public.v_shop_products   set (security_invoker = true)';
-  execute 'alter view public.v_shop_categories set (security_invoker = true)';
-  execute 'alter view public.v_shop_stats      set (security_invoker = true)';
-exception when others then
-  raise notice 'security_invoker not available (%): the figures still come from a view over three columns only', sqlerrm;
-end $$;
+-- The linter's complaint is about the *reloption* on the view, so that is what
+-- has to change - and it has to change AFTER the view is created, because
+--   * CREATE OR REPLACE VIEW does not reset it, but
+--   * an older database may carry a stale setting, and
+--   * DROP + CREATE always starts over as definer.
+-- So the order is: (re)create the views first, then turn the property on, and
+-- raise if a view is still definer afterwards. A silent "if it fails, skip"
+-- is not good enough for a Critical finding.
+--
+-- Both spellings are tried (the option and the older ALTER VIEW ... SET), so
+-- the result does not depend on the PostgreSQL version's parser.
 
 -- Re-create them, so a database that ran an older 06-shop.sql gets the same
--- column list with the new property. create or replace keeps the grants.
+-- column list. CREATE OR REPLACE keeps the grants.
 create or replace view public.v_shop_products as
 select
   p.id,
@@ -132,9 +133,10 @@ from public.categories c;
 
 /* The home-page numbers. "orders" is not a count over shop_orders any more:
    that table is private to the owner, and a security_invoker view may not
-   read what the visitor may not read. place_order() keeps its own counter in
-   shop_stats instead (see the trigger below), so the figure is the same and
-   the visitor never touches an order row. */
+   read what the visitor may not read. The trigger below keeps the counter in
+   shop_stats instead, so the figure is the same and the visitor never touches
+   an order row. The old view had a different column list, and a view can only
+   be replaced, not reshaped - hence the drop (the grant is re-made below). */
 drop view if exists public.v_shop_stats;
 create or replace view public.v_shop_stats as
 select
@@ -142,15 +144,39 @@ select
   (select count(*) from public.categories)               as categories,
   (select coalesce(orders_count, 0) from public.shop_stats where id = 1) as orders;
 
--- set the invoker property again: the re-create above reset it in older
--- Postgres versions
+-- turn the property on, now that the views exist
 do $$
+declare
+  v_view text;
 begin
-  execute 'alter view public.v_shop_products   set (security_invoker = true)';
-  execute 'alter view public.v_shop_categories set (security_invoker = true)';
-  execute 'alter view public.v_shop_stats      set (security_invoker = true)';
-exception when others then
-  null;
+  foreach v_view in array array['v_shop_products', 'v_shop_categories', 'v_shop_stats'] loop
+    begin
+      execute format('alter view public.%I set (security_invoker = true)', v_view);
+    exception when others then
+      -- an older Postgres: the equivalent spelling of the same option
+      execute format('alter view public.%I set (security_invoker = on)', v_view);
+    end;
+    raise notice '% -> security_invoker', v_view;
+  end loop;
+end $$;
+
+-- and prove it: the linter reads this reloption, so this is exactly what it
+-- will see. A Critical finding must not be left silently behind.
+do $$
+declare
+  v_bad text;
+begin
+  select string_agg(c.relname, ', ')
+    into v_bad
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.reltype <> 0                     -- views and tables only, not indexes
+     and c.relname in ('v_shop_products', 'v_shop_categories', 'v_shop_stats')
+     and coalesce(array_to_string(c.reloptions, ','), '') not like '%security_invoker=%';
+  if v_bad is not null then
+    raise exception 'still SECURITY DEFINER: % - run this file on PostgreSQL 15+ (Supabase)', v_bad;
+  end if;
 end $$;
 
 -- ------------------------------------------------------------- the grants

@@ -406,6 +406,14 @@ careless grant and a view becomes a back door. All three shop views
 policies below are the real boundary. `sql/10-shop-views.sql` moves an existing
 database onto that (and `06-shop.sql` creates it that way).
 
+The order matters, and it is the same in both files: **create the views first, switch
+the property on afterwards.** `CREATE OR REPLACE VIEW` and `DROP`/`CREATE` never carry
+the old reloption, so a switch made before the last create is quietly lost — that is
+exactly how the linter kept reporting the finding after a run that looked fine. The
+migration therefore sets it in a loop *after* the last create, retries with the
+`= on` spelling, and then **reads `pg_class.reloptions` back and raises** if a view is
+still definer, so a Critical finding can never be left behind silently.
+
 An invoker view may only read what its caller may read, so:
 
 * `products` / `categories` have a read grant for `anon`, and RLS narrows a product to

@@ -143,11 +143,13 @@ create trigger shop_orders_touch before update on public.shop_orders
 -- What an anonymous visitor may read. No cost, no quantity, no ids of
 -- anything that is not a product or a category.
 --
--- These are SECURITY INVOKER views (PostgreSQL 15+, i.e. Supabase): a query
+-- They are SECURITY INVOKER views (PostgreSQL 15+, i.e. Supabase): a query
 -- through them runs with the *caller's* rights and row-level security, so a
 -- mistake in a grant cannot turn a view into a back door. The Supabase linter
--- reports a security-definer view as Critical - sql/10-shop-views.sql is the
--- migration that moves an older database onto this version.
+-- reports a security-definer view as Critical. The property is switched on
+-- *after* the last create/replace below (a re-create resets it) - see the
+-- "Security" block just before place_order(). sql/10-shop-views.sql is the
+-- migration that does the same on an existing database.
 --
 -- The base tables therefore need a read grant for anon plus a narrow policy:
 -- products only when is_active (see the policy at the end of this file), and
@@ -221,13 +223,23 @@ drop trigger if exists shop_orders_stats on public.shop_orders;
 create trigger shop_orders_stats after insert or update of status on public.shop_orders
   for each row execute function public.shop_stats_touch();
 
+-- Security: the three views above run as the CALLER, not as the owner, or the
+-- Supabase linter reports a security-definer view as Critical. This has to
+-- come after every create/replace view in this file (a re-create would reset
+-- a property set earlier), which is why it sits here, just before the
+-- functions. It raises rather than skipping: a silent pass is how the finding
+-- survived a previous run.
 do $$
+declare
+  v_view text;
 begin
-  execute 'alter view public.v_shop_products   set (security_invoker = true)';
-  execute 'alter view public.v_shop_categories set (security_invoker = true)';
-  execute 'alter view public.v_shop_stats      set (security_invoker = true)';
-exception when others then
-  raise notice 'security_invoker not available (%) - run sql/10-shop-views.sql on PostgreSQL 15+', sqlerrm;
+  foreach v_view in array array['v_shop_products', 'v_shop_categories', 'v_shop_stats'] loop
+    begin
+      execute format('alter view public.%I set (security_invoker = true)', v_view);
+    exception when others then
+      execute format('alter view public.%I set (security_invoker = on)', v_view);
+    end;
+  end loop;
 end $$;
 
 -- ------------------------------------------------------------- ordering
