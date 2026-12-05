@@ -194,13 +194,10 @@ const Shell = {
   },
 
   wireChrome() {
-    const menuBtn = $("menuBtn");
-    if (menuBtn) menuBtn.onclick = () => document.body.classList.toggle("nav-open");
-    document.addEventListener("click", (e) => {
-      if (document.body.classList.contains("nav-open") && e.target.closest(".sidebar") === null) {
-        document.body.classList.remove("nav-open");
-      }
-    });
+    // the ☰ drawer: opening used to close itself (the document click listener
+    // treated the button as "outside the sidebar"), and the ::after backdrop
+    // covered the links. Drawer (core.js) owns it now.
+    Drawer.wire();
     const langSelect = $("langSelect");
     if (langSelect) {
       langSelect.onchange = () => {
