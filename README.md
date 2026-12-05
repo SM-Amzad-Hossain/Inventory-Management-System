@@ -46,7 +46,7 @@ separate mobile app and no horizontal scrolling anywhere.
 | **≥ 1600px** | The content area stops growing at 1520px, so a report does not stretch into unreadable lines |
 | **1024–1599px** | Laptop: sidebar stays, four stat cards become two |
 | **861–1023px** | Tablet landscape: POS and the purchase line editor keep their two panes |
-| **≤ 860px** | The sidebar becomes a drawer behind the ☰ button (a tap outside closes it, and the page behind stops scrolling). The shop's nav folds the same way |
+| **≤ 860px** | The sidebar becomes a drawer behind the ☰ button: it slides in over a real backdrop (`#navScrim`, below the drawer), the page behind stops scrolling, a backdrop tap / a nav link / `Esc` closes it, and going back to desktop width clears it. The shop's nav folds the same way (`Drawer` in `core.js` drives both) |
 | **≤ 700px** | **Tables become cards**: each row prints as *Column name → value* (`data-label`, written by `labelize()` in `i18n.js` — after every language change *and* after every redraw, through one `MutationObserver`). Stat cards use `auto-fit`, so two fit on a phone and one on a very small one |
 | **≤ 560px** | Smaller type, the language button stays compact, the role badge hides |
 | **≤ 420px** | One column, buttons full width, the cart lines put their controls under the name, the printed invoice shrinks its padding |
@@ -419,6 +419,15 @@ a phone. It is drawn client-side by `vendor/qrcode.js` (MIT, Kazuhiko Arase) —
 network call, no CDN. Toggle it in settings.
 
 ## Troubleshooting
+
+**The ☰ menu does nothing on a phone** (fixed) — two things were wrong, both in the old
+listener: a document `click` handler closed the drawer for any tap outside the sidebar,
+and the ☰ button is outside the sidebar, so it opened and closed in the same tap; the
+backdrop was a `body::after`, which painted over the drawer's own links, so a tap never
+reached them. Now `Drawer` in `core.js` owns it (`open/close/toggle/wire`): one real
+`#navScrim` element inserted only while open, `z-index` 35 under the drawer's 45 (and the
+shop header goes to 50 while open), `Esc` closes, a resize to desktop clears it. If a
+phone still shows a dead button, hard-reload so the old `core.js` is out of the cache.
 
 **"column products.cost does not exist"** (or any other *column* error) — your
 database was created with an older copy of the schema. Re-run `sql/01-schema.sql`:

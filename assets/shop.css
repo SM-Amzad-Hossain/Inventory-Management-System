@@ -387,7 +387,11 @@ body.shop-page {
 @media (max-width: 860px) {
   /* the bar needs room: brand + tools on one line, nav in the drawer */
   .shop-bar { flex-wrap: wrap; gap: 10px; }
-  .shop-burger { display: inline-flex; order: 3; }
+  .shop-burger {
+    display: inline-flex; order: 3; touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #shopHeader.nav-open .shop-burger { background: var(--shop-soft); border-color: var(--shop-brand); color: var(--shop-brand); }
   .shop-brand { order: 1; flex: 1 1 auto; }
   .shop-tools { order: 2; }
   .shop-nav {
@@ -395,6 +399,10 @@ body.shop-page {
     border-top: 1px solid var(--line); padding-top: 8px;
   }
   #shopHeader.nav-open .shop-nav { display: flex; }
+  /* the open header must paint above the backdrop (.nav-scrim, z 35) - it is
+     sticky at z 30, so the nav used to sit under the dark overlay and every
+     tap on a link hit the overlay instead */
+  #shopHeader.nav-open { z-index: 50; }
   .shop-nav-link { padding: 10px 8px; border-radius: 8px; }
   .shop-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .shop-hero h1 { font-size: 26px; }

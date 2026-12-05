@@ -172,13 +172,22 @@ p { margin: 0 0 10px; }
 
 .menu-btn {
   display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  padding: 0;
   cursor: pointer;
   color: var(--text);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
+.menu-btn svg { width: 20px; height: 20px; }
+.menu-btn:active, body.nav-open .menu-btn { background: var(--brand-50); border-color: var(--brand-600); color: var(--brand); }
 
 /* one language button everywhere: the top bar after sign-in and the corner of
    the login page. width:auto keeps it compact (the base select rule is 100%
@@ -727,7 +736,7 @@ td.empty {
   .icon-btn svg { width: 17px; height: 17px; }
   .qty-btn { width: 32px; height: 32px; }
   .select-inline, .topbar select, .lang-select { padding: 8px; }
-  .menu-btn { padding: 9px 10px; }
+  .menu-btn { width: 44px; height: 44px; flex-basis: 44px; }
   .chip-btn { padding: 8px 14px; }
   /* a hover style that sticks after a tap looks like a selection */
   .card:hover, .pos-tile:hover { box-shadow: none; }
@@ -771,15 +780,20 @@ td.empty {
   }
   html[dir="rtl"] .sidebar { transform: translateX(100%); }
   body.nav-open .sidebar { transform: none; }
-  body.nav-open::after {
-    content: "";
+  /* The backdrop is a real element (#navScrim, inserted by Drawer.open()) and
+     sits BELOW the drawer (z 35 < 45) - it used to be a body::after that
+     painted over the links, so a tap never reached them. */
+  .nav-scrim {
     position: fixed;
     inset: 0;
     background: rgba(15, 23, 42, .45);
     z-index: 35;
+    border: 0;
+    padding: 0;
+    animation: fade-in .12s ease-out;
   }
   /* the drawer must not keep scrolling the page behind it */
-  body.nav-open { overflow: hidden; }
+  body.nav-blocked { overflow: hidden; }
   .menu-btn { display: inline-flex; }
   .content { padding: 14px; }
   .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
