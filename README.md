@@ -51,6 +51,19 @@ separate mobile app and no horizontal scrolling anywhere.
 | **≤ 560px** | Smaller type, the language button stays compact, the role badge hides |
 | **≤ 420px** | One column, buttons full width, the cart lines put their controls under the name, the printed invoice shrinks its padding |
 
+**The sidebar** carries the company identity at the top: the logo from
+*Settings → Company profile → Logo URL* inside a 34px tile (a light plate behind it,
+so a dark or transparent PNG still reads on the navy bar), or the company initials
+when the box is blank or the link does not load. Under the last menu group, pinned to
+the foot of the bar, sit **Settings** and **Log out** — the two things you reach for
+once a day; the top bar keeps its own log-out icon for a wide screen, and on a phone
+the drawer's pair is the one a thumb reaches.
+
+The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
+`currentColor`, `aria-hidden`, so an icon follows the theme and never announces
+itself to a screen reader. Every page icon is in that set — the four status marks
+(`ok`, `bad`, `warn`, `info`) included.
+
 Forms never keep two columns on a phone: a page marks a two-column form `.form-grid.cols-2-sm` instead of writing `style="grid-template-columns:1fr 1fr"`, which no media query can override (that is what left *Stock In / Out* cramped on a 360px screen). **Stock In / Out** is laid out for every width, not just a phone:
 
 * the product field is a **search picker** (type a name or SKU, pick from the list) and the picked product shows as a card with its **current stock**, tinted amber when low and red when out;
@@ -77,6 +90,8 @@ label/value lists such as a report summary (`.no-head` keeps its two columns).
    sql/05-hrm.sql           HRM, payroll, roles & permissions, activity, backup
    sql/06-shop.sql          public shop: catalogue views, orders, messages, RLS
    sql/07-users.sql         admin creates users, roles and passwords
+   sql/08-rpc.sql           shop order status: next step + manual override
+   sql/09-brand.sql         app_settings.logo_url (the sidebar logo)
    ```
 
    The settings page shows a live check of what is missing.
@@ -84,8 +99,9 @@ label/value lists such as a report summary (`.no-head` keeps its two columns).
 2. **Login.** Sign up / log in with your Supabase user. Every table is readable and
    writable only by a logged-in user (`authenticated_all` RLS policy).
 
-3. **Company info.** Open `settings.html`, fill the company name, address, currency
-   and invoice prefix, then save.
+3. **Company info.** Open `settings.html`, fill the company name, address, currency,
+   invoice prefix and (if you have one) the **Logo URL**, then save — the sidebar
+   shows the logo, or the company initials while it is blank.
 
 4. **Add your team.** `users.html` → *Create user*: name, email, role and a password.
    The login is written straight into Supabase Auth, so the person can sign in on
@@ -367,6 +383,13 @@ in `ShopStatus.can()` for the buttons:
 
 Run `sql/08-rpc.sql` after 01 … 07 to get `set_order_status()`, `order_counts()`,
 `order_next_status()` and `can_set_order_status()`.
+
+**Company profile.** `settings.html` → *Company profile* edits the company name, trade
+name, document heading, invoice title, mobile, website, address, slogan, footer,
+currency / prefix / VAT, language — and the **Logo URL** the sidebar shows (the same
+tile preview is drawn under the field, so what you see is what the bar will show).
+Run `sql/09-brand.sql` once to add the `logo_url` column; without it the field is
+simply not saved and the sidebar keeps the initials.
 
 **Shop settings.** `settings.html` → *Shop website* edits the shop name, banner, about
 text, phone / WhatsApp / email / address, delivery charge, minimum order, free-delivery

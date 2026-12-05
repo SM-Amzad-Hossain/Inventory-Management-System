@@ -63,11 +63,29 @@ const NAV = [
     group: "nav.system",
     links: [
       { href: "users.html", key: "nav.users", icon: "shield", active: "users", module: "users" },
-      { href: "backup.html", key: "nav.backup", icon: "download", active: "backup", module: "backup" },
-      { href: "settings.html", key: "nav.settings", icon: "settings", active: "settings", module: "settings" }
+      { href: "backup.html", key: "nav.backup", icon: "download", active: "backup", module: "backup" }
+      /* Settings is the first item of the foot block below the nav - see
+         sideFoot() - so it is not repeated here. */
     ]
   }
 ];
+
+/* The foot of the sidebar: Settings and Log out, pinned under the last nav
+   group. Settings is still gated by the "settings" permission (the nav always
+   was), and Log out is what the icon in the top bar did. */
+function sideFootHTML(active) {
+  const settingsOk = Perm.can("settings", "view");
+  return (
+    '<div class="side-foot">' +
+    (settingsOk
+      ? '<a href="settings.html"' + (active === "settings" ? ' class="active"' : "") + ">" +
+        SVG.settings + "<span>" + esc(tr("nav.settings")) + "</span></a>"
+      : "") +
+    '<button type="button" class="side-logout" id="sideLogout">' +
+    SVG.logout + "<span>" + esc(tr("nav.logout")) + "</span></button>" +
+    "</div>"
+  );
+}
 
 const Shell = {
   session: null,
@@ -119,6 +137,8 @@ const Shell = {
     if (!root) return;
     const s = Settings.cache || Settings.defaults;
     const brandName = s.trade_name || s.company_name || tr("app.name");
+    // a logo set in Settings -> Company profile; blank keeps the initials tile
+    const logoUrl = String(s.logo_url || "").trim();
 
     const navHtml = NAV.map((g) => {
       const links = g.links
@@ -141,10 +161,16 @@ const Shell = {
     root.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar" id="sidebar">' +
-      '<div class="brand"><div class="brand-logo">' + esc(initials(brandName)) + "</div>" +
+      '<div class="brand">' +
+      (logoUrl
+        ? '<div class="brand-logo img"><img src="' + esc(logoUrl) + '" alt="' + esc(brandName) + '" ' +
+          'onerror="this.parentNode.classList.add(\'empty\');this.remove()"></div>'
+        : '<div class="brand-logo">' + esc(initials(brandName)) + "</div>") +
       '<div class="brand-text"><div class="brand-name">' + esc(brandName) + "</div>" +
       '<div class="brand-sub">' + esc(s.slogan || tr("app.tagline")) + "</div></div></div>" +
       '<nav class="nav">' + navHtml + "</nav>" +
+
+      sideFootHTML(active) +
       "</aside>" +
       '<div class="main">' +
       '<header class="topbar">' +
@@ -207,6 +233,8 @@ const Shell = {
     }
     const out = $("logoutBtn");
     if (out) out.onclick = () => logout();
+    const sideOut = $("sideLogout");
+    if (sideOut) sideOut.onclick = () => logout();
   },
 
   /** The main content container. */
