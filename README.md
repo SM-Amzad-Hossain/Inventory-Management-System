@@ -92,6 +92,7 @@ label/value lists such as a report summary (`.no-head` keeps its two columns).
    sql/07-users.sql         admin creates users, roles and passwords
    sql/08-rpc.sql           shop order status: next step + manual override
    sql/09-brand.sql         app_settings.logo_url (the sidebar logo)
+   sql/10-shop-views.sql    the shop views are security_invoker (linter fix)
    ```
 
    The settings page shows a live check of what is missing.
@@ -396,11 +397,33 @@ text, phone / WhatsApp / email / address, delivery charge, minimum order, free-d
 threshold, social links, theme colour and the "closed" switch. With the switch off the
 shop shows the closed note and refuses new orders.
 
-**Security.** `product` and `category` tables stay closed to anonymous visitors; the shop
-reads two `security definer` views that expose a fixed column list (no cost, no
-quantity). An anonymous visitor can only *read* `shop_settings` and *call* four
-functions: `place_order`, `track_order` (needs the number **and** the phone),
-`send_message` and `toggle_wishlist`. Every write goes through `sql/06-shop.sql`.
+**Security.** A view in PostgreSQL is `security definer` by default — it reads its
+base tables as the **owner** and ignores the visitor's row-level security. Supabase's
+linter reports that as **Critical** (*Security Definer View*), and it is right: one
+careless grant and a view becomes a back door. All three shop views
+(`v_shop_products`, `v_shop_categories`, `v_shop_stats`) are therefore
+**`security_invoker`**: a query through them runs with the caller's own rights, so the
+policies below are the real boundary. `sql/10-shop-views.sql` moves an existing
+database onto that (and `06-shop.sql` creates it that way).
+
+An invoker view may only read what its caller may read, so:
+
+* `products` / `categories` have a read grant for `anon`, and RLS narrows a product to
+  `is_active = true` — the same filter the view applies anyway. Cost and the exact
+  quantity are never in the view's column list;
+* `v_shop_stats` no longer counts `shop_orders` (private to the owner). The public
+  number is one row in `shop_stats`, kept by a trigger: a new order +1, a cancellation
+  −1, never below zero;
+* `app_settings` is **not** readable by a visitor at all (invoice prefix, VAT, company
+  email). The shop takes its name and currency from `shop_settings`, which has its own
+  public read policy.
+
+What an anonymous visitor can do is short by design: read the three views and
+`shop_settings`, and *call* four functions — `place_order`, `track_order` (needs the
+number **and** the phone), `send_message`, `toggle_wishlist`. Every write goes through
+those, and every one of them is `security definer` **on purpose** (it must check things
+the visitor may not read) with `search_path` pinned. Supabase does not flag them; a
+view, by contrast, has no reason to be definer at all.
 
 ## Backup
 
