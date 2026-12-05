@@ -57,17 +57,25 @@
 
                 '<div class="grid cols-2">' +
                 '<div class="card"><div class="card-head"><h2>' + esc(tr("stock.save")) + "</h2></div><div class=\"card-body\">" +
-                '<form id="moveForm" class="form-grid" style="grid-template-columns:1fr 1fr">' +
-                '<div class="field" style="grid-column:1/-1"><label for="product">' + esc(tr("common.product")) + ' <span class="req">*</span></label>' +
+                '<form id="moveForm" class="form-grid cols-2-sm">' +
+                '<div class="field span-all"><label for="product">' + esc(tr("common.product")) + ' <span class="req">*</span></label>' +
                 '<select id="product" required>' + productOptions(preselect) + "</select></div>" +
-                '<div class="field"><label for="type">' + esc(tr("common.type")) + "</label>" +
-                '<select id="type"><option value="IN">' + esc(tr("stock.in")) + '</option><option value="OUT">' + esc(tr("stock.out")) + "</option></select></div>" +
-                '<div class="field"><label for="qty">' + esc(tr("common.qty")) + ' <span class="req">*</span></label>' +
-                '<input id="qty" type="number" min="0.01" step="0.01" required></div>' +
-                '<div class="field" style="grid-column:1/-1"><label for="note">' + esc(tr("common.note")) + " (" + esc(tr("common.optional")) + ")</label>" +
+                '<div class="field span-all"><label>' + esc(tr("common.type")) + "</label>" +
+                // an In/Out switch instead of a dropdown: on a phone the two
+                // choices are the biggest decision on this screen, and the
+                // colour says it without reading
+                '<div class="seg" role="radiogroup" aria-label="' + esc(tr("common.type")) + '">' +
+                '<input type="radio" name="moveType" id="typeIn" value="IN" checked>' +
+                '<label for="typeIn">' + (SVG.plus || "") + esc(tr("stock.in")) + "</label>" +
+                '<input type="radio" name="moveType" id="typeOut" value="OUT">' +
+                '<label for="typeOut">' + (SVG.logout || "") + esc(tr("stock.out")) + "</label>" +
+                "</div></div>" +
+                '<div class="field span-all qty-big"><label for="qty">' + esc(tr("common.qty")) + ' <span class="req">*</span></label>' +
+                '<input id="qty" type="number" inputmode="decimal" min="0.01" step="0.01" required placeholder="0"></div>' +
+                '<div class="field span-all"><label for="note">' + esc(tr("common.note")) + " (" + esc(tr("common.optional")) + ")</label>" +
                 '<input id="note" maxlength="160"></div>' +
-                '<div class="field" style="grid-column:1/-1"><div class="note" id="stockNow"></div></div>' +
-                '<div class="btn-row" style="grid-column:1/-1">' +
+                '<div class="field span-all"><div class="note" id="stockNow"></div></div>' +
+                '<div class="btn-row span-all">' +
                 '<button class="btn btn-primary" type="submit" id="moveBtn">' + esc(tr("stock.save")) + "</button></div>" +
                 "</form></div></div>" +
 
@@ -127,7 +135,9 @@
             const btn = $("moveBtn");
             const productId = $("product").value;
             const qty = num($("qty").value);
-            const type = $("type").value;
+            // the In/Out switch: the checked radio, not a <select> any more
+            const typeEl = document.querySelector('input[name="moveType"]:checked');
+            const type = typeEl ? typeEl.value : "IN";
             if (!productId) return toast(tr("err.required"), "warn");
             if (qty <= 0) return toast(tr("err.qty"), "warn");
 
@@ -149,6 +159,11 @@
                 toast(tr("stock.saved"), "ok");
                 $("qty").value = "";
                 $("note").value = "";
+                // a phone keyboard is still open: put the cursor back in the
+                // quantity box so a second movement needs no scrolling
+                if (window.matchMedia && window.matchMedia("(max-width: 700px)").matches) {
+                    $("qty").focus({ preventScroll: true });
+                }
                 await Promise.all([loadProducts(), loadMovements()]);
                 $("product").innerHTML = productOptions(productId);
                 $("product").onchange = updateNow;

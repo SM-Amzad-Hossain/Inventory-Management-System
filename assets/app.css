@@ -294,6 +294,13 @@ p { margin: 0 0 10px; }
 
 /* ---------------------------------------------------------------- forms */
 .form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+/* a form that wants exactly two columns on a wide screen, but must become one
+   on a phone: pages used to write style="grid-template-columns:1fr 1fr", and an
+   inline style beats every media query - that is why Stock In/Out stayed two
+   cramped columns on a 360px screen. */
+.form-grid.cols-2-sm { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.form-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.form-grid > .span-all { grid-column: 1 / -1; }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field > label { font-size: 12px; font-weight: 600; color: #475569; }
 .field .req { color: var(--bad); }
@@ -644,6 +651,36 @@ td.empty {
 }
 .qty-btn:hover { background: var(--surface-2); }
 
+/* ------------------------------------------------------ stock in / out
+   One screen for a phone: the product first, then a big "In" / "Out" switch,
+   then a quantity you can hit with a thumb, and Save at the bottom where the
+   thumb already is. On a wide screen it is the two-column form of old. */
+.seg { display: flex; gap: 6px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.seg label svg { width: 15px; height: 15px; }
+.seg input:checked + label { color: #fff; border-color: var(--brand-600); background: var(--brand-600); }
+.seg input[value="OUT"]:checked + label { background: var(--bad); border-color: var(--bad); }
+.seg input:focus-visible + label { box-shadow: 0 0 0 3px rgba(79, 70, 229, .2); }
+/* a quantity field that is easy to tap and read at arm's length */
+.qty-big input { font-size: 20px; font-weight: 700; padding: 12px 14px; text-align: center; }
+
 /* --------------------------------------------------------------- print */
 .invoice-sheet {
   background: #fff;
@@ -872,6 +909,16 @@ td.empty {
   /* a line editor (New purchase) is a real grid of inputs: keep the columns and
      let the wrap scroll, the inputs stay usable that way */
   .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* a form with two columns must never squeeze a phone: one column */
+  .form-grid.cols-2-sm { grid-template-columns: minmax(0, 1fr); }
+  .form-grid > .field { grid-column: 1 / -1 !important; }
+  /* the primary action of a form sits at the bottom, full width - easy to
+     reach with a thumb instead of a small button in a corner */
+  .form-grid .btn-row { grid-column: 1 / -1; }
+  .form-grid .btn-row .btn { flex: 1 1 100%; padding: 12px 14px; font-size: 14px; }
+  .seg label { padding: 11px 10px; font-size: 14px; }
+  .qty-big input { font-size: 22px; padding: 13px; }
 
   /* the printed sheet stays readable, it just stops being 820px wide */
   .invoice-sheet { padding: 18px 14px; }
