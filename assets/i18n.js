@@ -2018,8 +2018,73 @@ function applyLang() {
   document.querySelectorAll("[data-lang-select]").forEach((sel) => {
     sel.value = lang;
   });
+  labelize();
+  watchTables();
   // detail.changed is true only when the language was switched by the user
   document.dispatchEvent(new CustomEvent("langchange", { detail: { lang, changed: announceLang(lang) } }));
+}
+
+/* ------------------------------------------------------------ responsive
+   A wide table cannot be read on a phone. Instead of scrolling sideways, each
+   cell gets its column name as data-label, and app.css (<=700px) prints that
+   label above the value, so one row reads as a small card:
+       SKU      A-100
+       Name     Rice
+       Stock    12
+   Runs after every applyLang() - pages rerender their table on a language
+   change, so the labels are written again with the new column names. */
+function labelize(root) {
+  const scope = root || document;
+  scope.querySelectorAll("table.table").forEach((table) => {
+    if (table.classList.contains("keep-grid") || table.closest(".invoice-sheet")) return;
+
+    const ths = [...table.querySelectorAll("thead tr:last-child th")];
+    const heads = ths.map((th) => (th.textContent || "").replace(/\s+/g, " ").trim());
+
+    // no header row: a label/value list (a report summary). CSS keeps its two
+    // columns instead of printing one value per line.
+    if (!heads.length) {
+      table.classList.add("has-labels", "no-head");
+      return;
+    }
+
+    // A page redraws its table without calling applyLang() (renderRows() after a
+    // search, a delete, a new row). Only the new rows need the labels then -
+    // re-labelling 5000 rows on every keystroke would be wasteful.
+    const already = table.dataset.head === heads.join("|");
+    const rows = table.querySelectorAll(already ? "tbody tr:not([data-labelled])" : "tbody tr");
+    if (already && !rows.length) return;
+
+    // only a labelled table is turned into cards by app.css, so a list without
+    // column names keeps its own look
+    table.classList.add("has-labels");
+    table.dataset.head = heads.join("|");
+    rows.forEach((tr) => {
+      const cells = [...tr.children];
+      tr.setAttribute("data-labelled", "1");
+      // a full-width "no data" row has nothing to label
+      if (cells.length === 1 && cells[0].hasAttribute("colspan")) return;
+      cells.forEach((td, i) => td.setAttribute("data-label", heads[i] || ""));
+    });
+  });
+}
+
+/* Pages redraw their table after loading data (renderRows(), not applyLang()),
+   so the labels have to follow every redraw. One observer for the whole page,
+   one relabel per animation frame - cheap enough to leave on. */
+let tableWatch = null;
+function watchTables() {
+  if (tableWatch || typeof MutationObserver === "undefined" || !document.body) return;
+  let pending = false;
+  const again = () => {
+    if (pending) return;
+    pending = true;
+    const run = () => { pending = false; labelize(); };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  };
+  tableWatch = new MutationObserver(again);
+  tableWatch.observe(document.body, { childList: true, subtree: true });
 }
 
 /** true once per language switch, false for a plain re-translation. */

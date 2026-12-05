@@ -101,7 +101,7 @@
                 '<div class="qr-box">' +
                 (st.show_qr ? '<canvas id="qr"></canvas><div class="muted mt-1">' + esc(tr("sell.qrTitle")) + "</div>" : "") +
                 "</div>" +
-                '<div style="min-width:250px">' +
+                '<div class="inv-totals">' +
                 '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("common.subtotal")) + "</span><span>" + esc(Cur.format(s.subtotal)) + "</span></div>" +
                 '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("common.discount")) + "</span><span>− " + esc(Cur.format(s.discount)) + "</span></div>" +
                 (num(s.vat) ? '<div class="row" style="display:flex;justify-content:space-between"><span>' + esc(tr("set.vat")) + "</span><span>" + esc(Cur.format(s.vat)) + "</span></div>" : "") +

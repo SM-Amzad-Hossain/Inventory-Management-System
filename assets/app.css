@@ -681,6 +681,7 @@ td.empty {
 .invoice-sheet .qr-box { text-align: center; }
 .invoice-sheet .qr-box img, .invoice-sheet .qr-box canvas { width: 108px; height: 108px; }
 .invoice-sheet .sign { border-top: 1px solid var(--line-strong); padding-top: 6px; min-width: 150px; text-align: center; font-size: 12px; color: var(--muted); }
+.invoice-sheet .inv-totals { min-width: 250px; flex: 1 1 250px; }
 
 /* a report printed on the invoice sheet: same header, same table, same footer */
 .report-sheet .report-sec-title {
@@ -699,6 +700,13 @@ td.empty {
   color: var(--text);
 }
 .report-sheet table td { white-space: normal; }
+/* a printed invoice/report keeps its table layout on every screen: it is
+   paper, not a phone card (see the .table.has-labels block below 700px) */
+.invoice-sheet table.table { display: table; }
+.invoice-sheet table.table thead { display: table-header-group; }
+.invoice-sheet table.table tbody { display: table-row-group; }
+.invoice-sheet table.table tr { display: table-row; }
+.invoice-sheet table.table th, .invoice-sheet table.table td { display: table-cell; }
 
 @media print {
   .sidebar, .topbar, .no-print, .toasts { display: none !important; }
@@ -709,22 +717,57 @@ td.empty {
   @page { margin: 12mm; }
 }
 
+/* Devices with no mouse: nothing may depend on hover, and the tap target is
+   at least 40px on the controls people actually hit in a shop or on a bike. */
+@media (hover: none) {
+  .nav a { padding: 11px 10px; }
+  .btn { padding: 10px 15px; }
+  .btn-sm { padding: 8px 11px; }
+  .icon-btn { padding: 8px; }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .qty-btn { width: 32px; height: 32px; }
+  .select-inline, .topbar select, .lang-select { padding: 8px; }
+  .menu-btn { padding: 9px 10px; }
+  .chip-btn { padding: 8px 14px; }
+  /* a hover style that sticks after a tap looks like a selection */
+  .card:hover, .pos-tile:hover { box-shadow: none; }
+}
+
 /* ------------------------------------------------------------- responsive */
+/* Breakpoints, smallest first in the names, one screen size at a time:
+     >=1440  wide desktop           1024–1439  laptop
+     861–1023 tablet landscape     601–860    tablet portrait / big phone
+     421–600  phone                 <=420      small phone
+   Every page is the same shell (sidebar, topbar, content) with cards, tables
+   and grids inside it, so most of the work is here and not in the pages. */
+
+/* wide desktop: a little more room, but the sheet stays readable */
+@media (min-width: 1600px) {
+  .content { max-width: 1520px; }
+}
+
+/* laptop: four stat cards become two */
 @media (max-width: 1100px) {
   .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid.side, .grid.side-r { grid-template-columns: minmax(0, 1fr); }
 }
+
 @media (max-width: 900px) {
   .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* tablet portrait: the sidebar becomes a drawer */
 @media (max-width: 860px) {
   .sidebar {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
+    width: min(84vw, var(--side-w));
+    flex-basis: min(84vw, var(--side-w));
     transform: translateX(-100%);
     transition: transform .2s ease;
     box-shadow: 0 0 40px rgba(15, 23, 42, .4);
+    z-index: 45;
   }
   html[dir="rtl"] .sidebar { transform: translateX(100%); }
   body.nav-open .sidebar { transform: none; }
@@ -735,11 +778,106 @@ td.empty {
     background: rgba(15, 23, 42, .45);
     z-index: 35;
   }
+  /* the drawer must not keep scrolling the page behind it */
+  body.nav-open { overflow: hidden; }
   .menu-btn { display: inline-flex; }
   .content { padding: 14px; }
   .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .user-chip span { display: none; }
+  .page-head h1 { font-size: 19px; }
+  /* the top bar title must never push the buttons off the screen */
+  .topbar .page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* a wide table becomes a stack of cards - see the @media block below */
+  table.table td.actions { white-space: normal; }
 }
+
+/* phone: one column everywhere, tables read as cards */
+@media (max-width: 700px) {
+  .card > .card-head { padding: 11px 13px; }
+  .card > .card-body { padding: 13px; }
+  .toolbar { padding: 10px 13px; }
+
+  /* ---- tables -> cards ---------------------------------------------------
+     data-label is written by labelize() (core.js) on every th/td, so a row
+     reads as "Field: value" instead of a 12-column strip nobody can scroll.
+     The print sheets (invoice/report) are excluded: they are paper. */
+  .table-wrap { overflow: visible; }
+  table.table.has-labels { display: block; font-size: 13px; }
+  table.table.has-labels thead { display: none; }
+  table.table.has-labels tbody,
+  table.table.has-labels tr { display: block; }
+  table.table.has-labels tr {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 12px;
+    padding: 4px 2px;
+    background: var(--surface);
+  }
+  table.table.has-labels tr:hover { background: var(--surface); }
+  table.table.has-labels td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    width: auto;
+    padding: 7px 12px;
+    border-bottom: 1px dashed var(--line);
+    white-space: normal;
+    text-align: end;
+  }
+  table.table.has-labels td:last-child { border-bottom: 0; }
+  table.table.has-labels td::before {
+    content: attr(data-label);
+    flex: 0 0 42%;
+    text-align: start;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  table.table.has-labels td:empty { display: none; }
+  table.table.has-labels td[data-label=""]::before { content: none; }
+  table.table.has-labels td.num, table.table.has-labels td.actions { text-align: end; }
+  table.table.has-labels td.actions { justify-content: flex-end; flex-wrap: wrap; }
+  table.table.has-labels td.actions::before { content: none; }
+  table.table.has-labels td[colspan] { display: block; text-align: center; }
+  table.table.has-labels td[colspan]::before { content: none; }
+  /* a label/value list (a report's "Invoice 12 / Total ৳500" rows) has no
+     header row: it stays two neat columns instead of one long stack */
+  table.table.has-labels.no-head th,
+  table.table.has-labels.no-head td { padding: 7px 12px; }
+  table.table.has-labels.no-head tr { padding: 0; }
+  table.table.has-labels.no-head td:first-child { flex: 1 1 auto; justify-content: flex-start; text-align: start; }
+  table.table.has-labels.no-head td:first-child::before { content: none; }
+  table.table.has-labels.no-head td:last-child { flex: 0 1 auto; text-align: end; justify-content: flex-end; }
+  table.table.has-labels tr.low { background: #fff7ed; }
+  table.table.has-labels tr.low:hover { background: #fff7ed; }
+  table.table.has-labels td.empty { padding: 28px 14px !important; }
+  .table-note { padding: 8px 13px; }
+  /* a line editor (New purchase) is a real grid of inputs: keep the columns and
+     let the wrap scroll, the inputs stay usable that way */
+  .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* the printed sheet stays readable, it just stops being 820px wide */
+  .invoice-sheet { padding: 18px 14px; }
+  .invoice-sheet .co-name { font-size: 17px; }
+  .invoice-sheet .inv-head { gap: 10px; }
+  .invoice-sheet .inv-totals { min-width: 0; flex-basis: 100%; }
+
+  /* cards that rely on a fixed two-column layout */
+  /* stat cards: as many as fit (2 on a phone, 1 on a very small one) */
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .stat .value { overflow-wrap: anywhere; }
+  .page-head { gap: 8px; }
+  .page-head > .btn { flex: 1 1 auto; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .fact-grid, .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts dt { margin-top: 4px; }
+  .modal-body { max-height: 76vh; }
+  .toasts { inset-inline: 12px; max-width: none; }
+}
+
 @media (max-width: 560px) {
   .toolbar .search { max-width: none; flex: 1 1 100%; }
   .toolbar .count { margin-inline-start: 0; }
@@ -748,6 +886,40 @@ td.empty {
   .topbar { gap: 8px; padding: 0 12px; }
   .topbar select, .lang-select { min-width: 0; max-width: 104px; padding: 5px 6px; font-size: 12.5px; }
   .login-lang { top: 12px; inset-inline-end: 12px; }
+  #roleBadge { display: none; }
+  h1 { font-size: 18px; }
+  .stat { padding: 12px 13px; }
+  .stat .value { font-size: 16px; }
+}
+
+/* a phone in a pocket: 320-420px */
+@media (max-width: 420px) {
+  .content { padding: 10px; }
+  .card { border-radius: 10px; }
+  .page-head h1 { font-size: 17px; }
+  .btn-row .btn, .btn-row .btn-primary { flex: 1 1 100%; }
+  /* cart lines: the controls go under the name, never off-screen */
+  .cart-item { grid-template-columns: minmax(0, 1fr); }
+  .cart-item .ci-controls { flex-wrap: wrap; }
+  .cart-item input { width: 58px; }
+  .cart-item .money { min-width: 0 !important; }
+  .pos-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+  .total-box { padding: 10px 12px; }
+  .invoice-sheet { padding: 16px; }
+  .invoice-sheet .inv-meta { text-align: start; }
+  .invoice-sheet table { font-size: 12px; }
+  .invoice-sheet table th, .invoice-sheet table td { padding: 6px; }
+  .modal-backdrop { padding: 10px; }
+  .modal-body { max-height: 80vh; }
+  .toasts { inset-inline: 8px; }
+}
+
+/* POS and the invoice line editor are two-pane workspaces: on a phone they
+   become one column, and the cart is not squeezed to nothing */
+@media (max-width: 1023px) {
+  .pos-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .pos-grid { max-height: none; }
+  .cart-items { max-height: none; }
 }
 
 /* ----------------------------------------------------------------- RTL */
