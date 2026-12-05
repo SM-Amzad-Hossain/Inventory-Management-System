@@ -356,9 +356,26 @@ functions: `place_order`, `track_order` (needs the number **and** the phone),
 ## Backup
 
 `backup.html` downloads either the whole database as one JSON document (via the
-`backup_json()` function, every table) or a single table as CSV. The same page shows the
-activity log written by `log_activity()`. This is a backup, not a restore button — keep
-the file somewhere safe.
+`backup_json()` function, every table) or a single table as CSV, and it also takes a
+backup **back in**:
+
+* **Upload a backup** — a real file field (tap anywhere on the box, or drop a file on
+  it) for a `.json` made by this page. The file is read in the browser and checked
+  *before* any request: wrong app, broken JSON, or bigger than 25 MB is refused with a
+  message, and nothing is written.
+* the preview lists every table and how many rows it holds, with the total, so the
+  wrong file is obvious before clicking *Import*.
+* **Import** asks once, then writes table by table in chunks of 200 rows. Nothing is
+  deleted: a row whose `id` already exists is **updated** (upsert `onConflict: id`), the
+  rest are added; a table with no `id` (`app_settings`) is inserted. The result is
+  reported as *n rows imported* or *ok imported / failed*.
+* the import itself is written to the activity log, so the next person can see it.
+
+The activity log on the same page stays short: it draws **25 rows at a time** with a
+pager, and the body scrolls inside its own card (sticky column headers) instead of
+growing the page — on a phone that card is a fixed-height area of 62vh. Rows still turn
+into *label → value* cards ≤700px, the column heads sort on click, and the search /
+action filter are unchanged. The count reads `25 / 480` rather than "items".
 
 ## Page loads and the per-tab cache
 

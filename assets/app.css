@@ -754,6 +754,117 @@ td.empty {
 .mv-dot.in { background: var(--ok); }
 .mv-dot.out { background: var(--bad); }
 
+/* --------------------------------------------------------- backup page
+   Two panes: backup in/out on the left, the activity log on the right. The
+   log is the only thing that can grow without limit, so it scrolls inside its
+   own card and draws one page (25 rows) at a time - the page itself never
+   gets a long scrollbar because of it. */
+.bak-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+}
+.bak-pane { min-width: 0; }
+.bak-log { min-width: 0; }
+.bak-log > .card-head .count { color: var(--muted); font-size: 12.5px; }
+.bak-toolbar { gap: 8px; }
+.bak-toolbar .search { flex: 1 1 200px; max-width: none; }
+.bak-toolbar select { flex: 0 0 auto; }
+.bak-scroll {
+  max-height: min(62vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* a sticky header keeps the column names visible while the log scrolls */
+.bak-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+/* The row labels below are always there (not only on a phone): labelless cells
+   are "labelled" by core.js's global MutationObserver, so a redraw would throw
+   the computed labels away. Here they are written by renderRows() itself, which
+   keeps .has-labels as the phone switch and :empty cells out of the way. */
+.bak-table td { vertical-align: top; }
+.bak-table th.sortable { cursor: pointer; user-select: none; }
+.bak-table th.sortable:hover { color: var(--text); }
+.bak-table th.sorted { color: var(--brand); }
+.bak-table th.sorted::after { content: " ↑"; font-size: 11px; }
+.bak-table td.bak-who { max-width: 200px; overflow-wrap: anywhere; }
+.bak-table td.wrap { white-space: normal; min-width: 180px; }
+
+/* one page of rows at a time */
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.pager .pager-text { flex: 1 1 auto; text-align: center; font-size: 12.5px; color: var(--muted); }
+
+/* --------------------------------------------------- the upload field
+   The label is the drop zone and the file input lives inside it, so one tap
+   anywhere on the box opens the picker. A file can also be dropped on it. */
+.file-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.file-drop:hover, .file-drop.over { border-color: var(--brand); background: var(--brand-50); }
+.file-drop.has-file { border-style: solid; border-color: var(--brand); background: var(--brand-50); }
+.file-drop-ico {
+  width: 38px; height: 38px; flex: 0 0 38px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand);
+}
+.file-drop:hover .file-drop-ico, .file-drop.has-file .file-drop-ico { background: var(--surface); }
+.file-drop-ico svg { width: 20px; height: 20px; }
+.file-drop-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.file-drop-main b { font-size: 13.5px; }
+.file-drop-main .note { font-size: 12px; }
+.file-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.file-info .file-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.up-preview:not(:empty) { margin-top: 12px; }
+.up-head { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.up-tables { display: flex; flex-wrap: wrap; gap: 6px; max-height: 148px; overflow: auto; }
+.up-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.up-chip code { font-size: 11.5px; color: var(--muted); }
+.up-chip b { font-variant-numeric: tabular-nums; }
+.up-chip.bad { border-color: #fecaca; background: var(--bad-bg); color: var(--bad); }
+
 /* --------------------------------------------------------------- print */
 .invoice-sheet {
   background: #fff;
@@ -865,6 +976,10 @@ td.empty {
   .content { max-width: 1520px; }
 }
 
+/* the backup page: side by side only when both panes can breathe */
+@media (max-width: 1189px) {
+  .bak-layout { grid-template-columns: minmax(0, 1fr); }
+}
 /* the stock page: two panes only when there is room for both */
 @media (max-width: 1179px) {
   .stock-layout { grid-template-columns: minmax(0, 1fr); }
@@ -991,6 +1106,16 @@ td.empty {
   /* a line editor (New purchase) is a real grid of inputs: keep the columns and
      let the wrap scroll, the inputs stay usable that way */
   .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* the backup page on a phone: the log keeps a fixed height and scrolls
+     inside itself (no long page), the picker is a full-width tap target */
+  .bak-scroll { max-height: 62vh; }
+  .bak-table thead { display: none; }
+  .bak-table tr { margin: 8px 10px; }
+  .bak-table td.bak-who { max-width: none; }
+  .file-drop { padding: 13px; }
+  .up-tables { max-height: 112px; }
+  .pager .btn { min-width: 44px; }
 
   /* the stock page on a phone: Save stays at the bottom of the screen (a
      sticky bar), the +/- buttons are thumb-sized, and the log is a card list */
