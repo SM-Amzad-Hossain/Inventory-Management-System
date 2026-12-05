@@ -36,6 +36,27 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
 | `settings.html` | Company profile, invoice heading + title, currency, language, QR toggle, DB health check |
 
+## On a phone, a tablet, a laptop
+
+Everything works at every width — the admin pages, POS and the public shop. There is no
+separate mobile app and no horizontal scrolling anywhere.
+
+| Width | What happens |
+| --- | --- |
+| **≥ 1600px** | The content area stops growing at 1520px, so a report does not stretch into unreadable lines |
+| **1024–1599px** | Laptop: sidebar stays, four stat cards become two |
+| **861–1023px** | Tablet landscape: POS and the purchase line editor keep their two panes |
+| **≤ 860px** | The sidebar becomes a drawer behind the ☰ button (a tap outside closes it, and the page behind stops scrolling). The shop's nav folds the same way |
+| **≤ 700px** | **Tables become cards**: each row prints as *Column name → value* (`data-label`, written by `labelize()` in `i18n.js` — after every language change *and* after every redraw, through one `MutationObserver`). Stat cards use `auto-fit`, so two fit on a phone and one on a very small one |
+| **≤ 560px** | Smaller type, the language button stays compact, the role badge hides |
+| **≤ 420px** | One column, buttons full width, the cart lines put their controls under the name, the printed invoice shrinks its padding |
+
+Touch devices (`@media (hover: none)`) get bigger tap targets and no sticky `:hover`
+styles. Some things are deliberately **not** stacked on a phone: the printed
+invoice/report sheet (`.invoice-sheet` keeps a real table — it is paper), a line editor
+(`.keep-grid`, e.g. *New purchase*, where the columns are inputs), and two-column
+label/value lists such as a report summary (`.no-head` keeps its two columns).
+
 ## Setup (one time)
 
 1. **Create the tables.** Open Supabase → SQL Editor and run these files in order:

@@ -232,7 +232,7 @@
         async function openCategories() {
             const body = document.createElement("div");
             body.innerHTML =
-                '<form id="catForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<form id="catForm" class="form-grid" style="align-items:end">' +
                 '<div class="field"><label for="cname">' + esc(tr("exp.categoryName")) + "</label>" +
                 '<input id="cname" required maxlength="80" placeholder="' + esc(tr("exp.newCategory")) + '"></div>' +
                 '<button class="btn btn-primary" type="submit">' + esc(tr("common.add")) + "</button>" +
