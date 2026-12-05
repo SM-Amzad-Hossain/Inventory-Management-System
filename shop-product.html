@@ -52,7 +52,7 @@
                     '<a class="shop-btn" href="shop-products.html">' + esc(tr("shop.backToShop")) + "</a></div>";
                 return;
             }
-            const out = p.stock_state === "out";
+            const out = !buyable(p);
             host.innerHTML =
                 '<div class="shop-detail">' +
                 '<div class="shop-detail-media">' + Shop.image(p, "shop-thumb") + "</div>" +
@@ -63,11 +63,16 @@
                 '<div class="shop-price">' + Cur.money(p.price) +
                 ' <span class="text-muted" style="font-size:14px;font-weight:400">/ ' + esc(p.unit || "pcs") + "</span></div>" +
                 (Store.inWish(p.id) ? "" : "") +
+                // out of stock: no quantity box and no add button at all - the
+                // page says so and offers the wishlist instead
+                (out ? '<div class="shop-note-box warn mt-1" data-soldout>' + esc(tr("shop.outOfStockNote")) + "</div>" : "") +
                 '<div class="shop-buy">' +
-                '<div class="qty-box"><button type="button" id="minus" aria-label="minus">' + SVG.minus + "</button>" +
-                '<input id="qty" type="number" min="1" step="1" value="' + qty + '" aria-label="' + esc(tr("shop.quantity")) + '">' +
-                '<button type="button" id="plus" aria-label="plus">' + SVG.plus + "</button></div>" +
-                '<button class="shop-btn" id="addBtn"' + (out ? " disabled" : "") + ">" + SVG.cart + esc(tr("shop.addToCart")) + "</button>" +
+                (out
+                    ? ""
+                    : '<div class="qty-box"><button type="button" id="minus" aria-label="minus">' + SVG.minus + "</button>" +
+                      '<input id="qty" type="number" min="1" step="1" value="' + qty + '" aria-label="' + esc(tr("shop.quantity")) + '">' +
+                      '<button type="button" id="plus" aria-label="plus">' + SVG.plus + "</button></div>" +
+                      '<button class="shop-btn" id="addBtn">' + SVG.cart + esc(tr("shop.addToCart")) + "</button>") +
                 '<button class="shop-heart' + (Store.inWish(p.id) ? " on" : "") + '" id="wishBtn" type="button" title="' +
                 esc(tr("shop.wishlist")) + '">' + SVG.heart + "</button>" +
                 "</div>" +
@@ -88,14 +93,19 @@
                 const input = $("qty");
                 if (input) input.value = String(qty);
             };
-            $("minus").onclick = () => setQty(qty - 1);
-            $("plus").onclick = () => setQty(qty + 1);
-            $("qty").onchange = (e) => setQty(e.target.value);
-            $("addBtn").onclick = () => {
-                if (p.stock_state === "out") return;
-                Store.addToCart(p, qty);
-                toast(tr("shop.added"), "ok");
-            };
+            // an out-of-stock product has no qty box and no add button
+            if ($("minus")) $("minus").onclick = () => setQty(qty - 1);
+            if ($("plus")) $("plus").onclick = () => setQty(qty + 1);
+            if ($("qty")) $("qty").onchange = (e) => setQty(e.target.value);
+            if ($("addBtn")) {
+                $("addBtn").onclick = () => {
+                    if (Store.addToCart(p, qty) === false) {
+                        toast(tr("shop.outOfStock"), "warn");
+                        return;
+                    }
+                    toast(tr("shop.added"), "ok");
+                };
+            }
             $("wishBtn").onclick = () => {
                 const on = Store.toggleWish(p.id);
                 $("wishBtn").classList.toggle("on", on);

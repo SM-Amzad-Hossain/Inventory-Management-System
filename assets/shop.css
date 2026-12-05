@@ -198,7 +198,20 @@ body.shop-page {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   min-height: 2.7em;
 }
-.shop-card-name:hover { color: var(--shop-brand); text-decoration: none; }
+a.shop-card-name:hover { color: var(--shop-brand); text-decoration: none; }
+
+/* out of stock: still visible (the customer learns it exists) but plainly not
+   a thing to pick - dimmed, no lift on hover, and a grey label instead of the
+   add-to-cart button */
+.shop-card.soldout { background: #fbfcfe; }
+.shop-card.soldout:hover { transform: none; box-shadow: none; border-color: var(--line); }
+.shop-card.soldout .shop-thumb img { filter: grayscale(1); opacity: .7; }
+.shop-card.soldout .shop-thumb.noimg { opacity: .55; }
+.shop-card.soldout .shop-card-name { color: var(--muted); }
+.shop-card.soldout .shop-btn.sm:disabled {
+  background: #fff; border-color: var(--line-strong); color: var(--muted); opacity: 1;
+  cursor: default;
+}
 .shop-card-price { font-weight: 700; font-size: 15.5px; color: var(--shop-brand-2); }
 .shop-card-price .text-muted { font-weight: 400; font-size: 11.5px; }
 .shop-card-actions { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; }
