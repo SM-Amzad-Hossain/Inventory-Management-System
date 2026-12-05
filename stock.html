@@ -26,7 +26,10 @@
             mvRange: "",       // "" | "today" | "week" | "month"
             loading: true,
             picked: "",        // the selected product id (kept while the list loads)
-            saving: false
+            saving: false,
+            page: 1,           // the log shows ten rows at a time
+            perPage: 10,
+            total: 0           // how many movements the filter matches, from the database
         };
 
         async function loadProducts() {
@@ -35,14 +38,45 @@
             ) || [];
         }
 
+        /* The log is paged, so a page of rows is ten (or a filter's worth), not
+           the last 60 movements. The select is built once: count + rows come
+           from the same query shape, so the pager always matches the rows. */
+        function movementsQuery() {
+            const q = state.mvSearch.trim();
+            let sel = db
+                .from("stock_movements")
+                .select("id,type,qty,note,created_at,products(name,sku,unit)", { count: "exact" });
+            if (state.mvType) sel = sel.eq("type", state.mvType);
+            if (state.mvRange === "today") sel = sel.gte("created_at", startOfToday().toISOString());
+            if (state.mvRange === "week") sel = sel.gte("created_at", daysAgo(7).toISOString());
+            if (state.mvRange === "month") sel = sel.gte("created_at", daysAgo(30).toISOString());
+            /* The search is a real column filter, so the pager still counts
+               correctly: the note, plus every product whose name or SKU
+               matches (state.products is already in memory - no extra
+               request). "products(name,sku)" is a join, so or() on the
+               movement row cannot reach it. */
+            if (q) {
+                const safe = q.replace(/[,()]/g, " ").trim();
+                const parts = [];
+                if (safe) parts.push("note.ilike.%" + safe + "%");
+                const ids = state.products
+                    .filter((p) => matches(p, q.toLowerCase()))
+                    .slice(0, 50)
+                    .map((p) => String(p.id));
+                if (ids.length) parts.push("product_id.in.(" + ids.join(",") + ")");
+                if (parts.length) sel = sel.or(parts.join(","));
+            }
+            return sel.order("created_at", { ascending: false });
+        }
+
         async function loadMovements() {
-            state.movements = must(
-                await db
-                    .from("stock_movements")
-                    .select("id,type,qty,note,created_at,products(name,sku,unit)")
-                    .order("created_at", { ascending: false })
-                    .limit(60)
-            ) || [];
+            const page = Math.max(1, state.page | 0);
+            const from = (page - 1) * state.perPage;
+            const to = from + state.perPage - 1;
+            const res = await movementsQuery().range(from, to);
+            state.movements = (res && res.data) || [];
+            state.total = (res && typeof res.count === "number") ? res.count : state.movements.length;
+            if (res && res.error) throw res.error;
         }
 
         /* ------------------------------------------------------------ helpers */
@@ -55,20 +89,24 @@
             return state.products.filter((p) => matches(p, q));
         }
 
-        /** The movements the table shows: type filter + search + date range. */
+        /** The filter is applied in the query (see movementsQuery), so what
+            arrived IS the page; this only guards a stale list. */
         function filteredMovements() {
-            const q = state.mvSearch.trim().toLowerCase();
-            const from = state.mvRange === "today" ? startOfToday()
-                : state.mvRange === "week" ? daysAgo(7)
-                : state.mvRange === "month" ? daysAgo(30) : null;
-            return state.movements.filter((m) => {
-                if (state.mvType && m.type !== state.mvType) return false;
-                if (from && new Date(m.created_at || 0) < from) return false;
-                if (!q) return true;
-                const p = m.products || {};
-                return ((p.name || "") + " " + (p.sku || "") + " " + (m.note || "")).toLowerCase().includes(q);
-            });
+            return state.movements;
         }
+
+        /** A filter changed: the database hands back page 1 of the new
+            filter, so the pager always matches what is on the screen. */
+        function reloadLog() {
+            state.page = 1;
+            loadMovements()
+                .then(renderRows)
+                .catch((err) => {
+                    reportError(err);
+                    renderRows();
+                });
+        }
+
         function startOfToday() {
             const d = new Date();
             d.setHours(0, 0, 0, 0);
@@ -159,7 +197,8 @@
                 "<th>" + esc(tr("common.type")) + "</th>" +
                 '<th class="num">' + esc(tr("common.qty")) + "</th>" +
                 "<th>" + esc(tr("common.note")) + "</th>" +
-                '</tr></thead><tbody id="rows"></tbody></table></div></div>' +
+                '</tr></thead><tbody id="rows"></tbody></table></div>' +
+                pagerHTML() + "</div>" +
                 "</div>" +
 
                 '<div class="card"><div class="card-body"><div class="hint">' + esc(tr("stock.triggerHint")) + "</div></div></div>"
@@ -235,7 +274,7 @@
                 b.onclick = () => {
                     state.mvType = b.getAttribute("data-mvtype");
                     paintChips();
-                    renderRows();
+                    reloadLog();
                 };
             });
         }
@@ -267,8 +306,18 @@
             $("product").onchange = () => { state.picked = $("product").value; paintPicker(); updateNow(); };
             $("qtyMinus").onclick = () => stepQty(-1);
             $("qtyPlus").onclick = () => stepQty(1);
-            $("mvSearch").oninput = (e) => { state.mvSearch = e.target.value; renderRows(); };
-            $("mvRange").onchange = (e) => { state.mvRange = e.target.value; renderRows(); };
+            $("mvSearch").oninput = debounce((e) => {
+                state.mvSearch = e.target.value;
+                reloadLog();
+            }, 250);
+            $("mvRange").onchange = (e) => {
+                state.mvRange = e.target.value;
+                reloadLog();
+            };
+            wirePager(document.querySelector("[data-pager]"), (dir) => {
+                state.page = Math.max(1, state.page + dir);
+                loadMovements().then(renderRows).catch((err) => reportError(err));
+            });
             $("moveForm").onsubmit = saveMovement;
         }
 
@@ -290,9 +339,20 @@
         function renderRows() {
             const tb = $("rows");
             if (!tb) return;
-            const rows = filteredMovements();
+            const rows = filteredMovements();          // already one page of rows
+            const pages = Math.max(1, Math.ceil(state.total / state.perPage));
+            if (state.page > pages) state.page = pages;
             const count = $("mvCount");
-            if (count) count.textContent = tr("common.showing", { n: rows.length, total: state.movements.length });
+            /* the total is what the database counted for this filter, so it
+               does not shrink to ten when only one page is loaded */
+            if (count) {
+                const a = (state.page - 1) * state.perPage + 1;
+                const b = Math.min(state.total, state.page * state.perPage);
+                count.textContent = state.total
+                    ? a + "–" + b + " / " + state.total
+                    : "0 / 0";
+            }
+            paintPager(document.querySelector("[data-pager]"), state.page, pages);
             if (state.loading && !state.movements.length) {
                 tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("stock.loading")) + "</td></tr>";
                 return;
@@ -369,6 +429,7 @@
                 $("qty").value = "";
                 $("note").value = "";
                 state.loading = true;
+                state.page = 1;                  // the new movement is on page 1
                 await Promise.all([loadProducts(), loadMovements()]);
                 state.loading = false;
                 // the same product stays picked, so a second movement is one

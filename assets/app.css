@@ -443,6 +443,19 @@ td.empty {
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; white-space: nowrap; }
 .toolbar .count { margin-inline-start: auto; color: var(--muted); font-size: 12.5px; }
 
+/* one page of rows at a time (activity log, stock movements) */
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.pager .pager-text { flex: 1 1 auto; text-align: center; font-size: 12.5px; color: var(--muted); }
+.pager .btn { min-height: 34px; }
+.pager .btn:disabled { opacity: .45; cursor: default; }
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -751,6 +764,7 @@ td.empty {
 .stock-toolbar .search { flex: 1 1 180px; max-width: none; }
 .stock-toolbar .select-inline { flex: 0 0 auto; }
 .mv-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; vertical-align: 1px; }
+.stock-log .pager { border-top: 1px solid var(--line); }
 .mv-dot.in { background: var(--ok); }
 .mv-dot.out { background: var(--bad); }
 
@@ -795,17 +809,6 @@ td.empty {
 .bak-table th.sorted::after { content: " ↑"; font-size: 11px; }
 .bak-table td.bak-who { max-width: 200px; overflow-wrap: anywhere; }
 .bak-table td.wrap { white-space: normal; min-width: 180px; }
-
-/* one page of rows at a time */
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.pager .pager-text { flex: 1 1 auto; text-align: center; font-size: 12.5px; color: var(--muted); }
 
 /* --------------------------------------------------- the upload field
    The label is the drop zone and the file input lives inside it, so one tap
