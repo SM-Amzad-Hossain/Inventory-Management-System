@@ -582,14 +582,22 @@ rule already relaxed, but **nothing in 01 changes a CHECK that already exists**,
 re-running 01 on an old database leaves the error in place. (The in-app message used to
 send you to `01-schema.sql`; it now names `02` — verified on a real Postgres, see below.)
 
-Two ways to fix it:
+Three ways to fix it — and the app offers the first one by itself:
 
-* **Settings → Database health** shows *"Stock rule blocks the last unit"* with a
-  **Allow 0 (out of stock)** button — one click, it calls `relax_stock_check()` and
-  re-checks the page. Opening Settings itself only *reads* (`stock_check_report()`),
-  it never writes.
-* **SQL editor:** run `sql/02-stock-trigger.sql` (it relaxes the CHECK itself at the end)
-  or just `select public.relax_stock_check();`.
+* **The error card, on the page where the sale failed.** Any `23514` that names a
+  stock/quantity CHECK brings up a small card (`.stock-fix`, bottom-right, every width)
+  with **Allow 0 (out of stock)**. One click calls `relax_stock_check()` and then
+  **re-runs the sale that failed**, so the sale goes through without retyping the
+  cart — `sell.html`, `pos.html`, `shop-orders.html` (the confirm) and
+  `shop-checkout.html` all store the exact call they just made in `window.stockRetry`.
+  If the function is not installed yet the card stays open and names the file to run.
+  A CHECK on any other table keeps the plain message and no card.
+* **Settings → Database health** shows *"Stock rule blocks the last unit"* with the
+  same button — it calls `relax_stock_check()` and re-checks the page. Opening
+  Settings itself only *reads* (`stock_check_report()`), it never writes.
+* **SQL editor** (if the button says the function is missing — that means 02 was never
+  run): run `sql/02-stock-trigger.sql`, which relaxes the CHECK itself at the end, or
+  just `select public.relax_stock_check();`.
 
 The same rule is what stops a **shop order** from being confirmed: `confirm_order()` →
 `save_sale()` has to bring the stock down, so the last unit of anything fails there too
@@ -684,7 +692,26 @@ assets/core.js     Supabase client, helpers, toasts, modals, settings, QR drawin
 assets/shell.js    sidebar + topbar shared by all pages
 vendor/qrcode.js   QR code generator (MIT)
 sql/               database schema, triggers and functions
+harness/           node checks (jsdom for the pages, PGlite for the SQL); see below
 ```
+
+## Tests
+
+`harness/` holds the checks used while fixing bugs. They need Node 18+ and one
+`npm i` inside the folder (`node_modules`, `package.json` and the lock file are
+git-ignored, so nothing is added to the site):
+
+```
+cd harness && npm i
+node app-checks.mjs     # every script parses, i18n en/bn parity, error messages
+node stock-check.mjs    # the stock CHECK, against a real Postgres (PGlite)
+node stock-fix.mjs      # the "Allow 0" card: appears, fixes, repeats the sale
+```
+
+`stock-check.mjs` runs `sql/01…03` on an empty database, puts the old strict
+`CHECK (quantity > 0)` back, and proves the sale of the last unit fails until
+`relax_stock_check()` runs — then that the same sale passes, that selling more than
+the stock still fails, and that the stock never goes below 0.
 
 ## Deploying
 
