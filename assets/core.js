@@ -220,7 +220,10 @@ const SQL_FILES = {
     "is_admin", "can_manage_users", "ensure_my_profile", "user_hash_password",
     "repair_auth_user", "repair_user_logins", "pgcrypto_schemas",
     "delete_user", "orphan_logins", "free_orphan_login", "backup_json"
-  ]
+  ],
+  "08-rpc.sql": ["set_order_status", "order_counts", "order_next_status", "can_set_order_status"],
+  "09-brand.sql": ["logo_url"],
+  "10-shop-views.sql": ["shop_stats"]
 };
 
 /** "sql/04-accounts.sql" for a known name, "" when it is not in the map. */

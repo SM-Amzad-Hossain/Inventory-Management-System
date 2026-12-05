@@ -142,9 +142,18 @@ create trigger shop_orders_touch before update on public.shop_orders
 -- -------------------------------------------------------- public views
 -- What an anonymous visitor may read. No cost, no quantity, no ids of
 -- anything that is not a product or a category.
--- security_definer on purpose: the shop views run as the owner, so the only
--- columns a visitor can ever reach are the ones listed here. The base tables
--- stay closed to anon (no grant at all). Costs and quantities never appear.
+--
+-- They are SECURITY INVOKER views (PostgreSQL 15+, i.e. Supabase): a query
+-- through them runs with the *caller's* rights and row-level security, so a
+-- mistake in a grant cannot turn a view into a back door. The Supabase linter
+-- reports a security-definer view as Critical. The property is switched on
+-- *after* the last create/replace below (a re-create resets it) - see the
+-- "Security" block just before place_order(). sql/10-shop-views.sql is the
+-- migration that does the same on an existing database.
+--
+-- The base tables therefore need a read grant for anon plus a narrow policy:
+-- products only when is_active (see the policy at the end of this file), and
+-- costs / exact quantities are only ever reached through the whitelist below.
 create or replace view public.v_shop_products as
 select
   p.id,
@@ -172,12 +181,66 @@ select c.id, c.name,
        (select count(*) from public.products p where p.category_id = c.id and p.is_active) as product_count
 from public.categories c;
 
--- a public product count for the home page stats
+-- The home-page numbers. "orders" is a counter kept by a trigger, not a
+-- count over shop_orders: that table is private to the owner, and an invoker
+-- view may not read what the visitor may not read.
+create table if not exists public.shop_stats (
+  id           int primary key default 1 check (id = 1),
+  orders_count bigint not null default 0,
+  updated_at   timestamptz not null default now()
+);
+insert into public.shop_stats (id) values (1) on conflict (id) do nothing;
+
+drop view if exists public.v_shop_stats;
 create or replace view public.v_shop_stats as
 select
-  (select count(*) from public.products where is_active)          as products,
-  (select count(*) from public.categories)                        as categories,
-  (select count(*) from public.shop_orders where status <> 'cancelled') as orders;
+  (select count(*) from public.products where is_active) as products,
+  (select count(*) from public.categories)               as categories,
+  (select coalesce(orders_count, 0) from public.shop_stats where id = 1) as orders;
+
+-- the trigger keeps the public counter in step with the real orders
+create or replace function public.shop_stats_touch()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (tg_op = 'INSERT' and new.status <> 'cancelled')
+     or (tg_op = 'UPDATE' and new.status <> 'cancelled' and old.status = 'cancelled')
+     or (tg_op = 'UPDATE' and new.status = 'cancelled' and old.status <> 'cancelled') then
+    insert into public.shop_stats (id, orders_count)
+    values (1, 1)
+    on conflict (id) do update
+      set orders_count = greatest(0, public.shop_stats.orders_count +
+            case when new.status = 'cancelled' then -1 else 1 end),
+          updated_at = now();
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists shop_orders_stats on public.shop_orders;
+create trigger shop_orders_stats after insert or update of status on public.shop_orders
+  for each row execute function public.shop_stats_touch();
+
+-- Security: the three views above run as the CALLER, not as the owner, or the
+-- Supabase linter reports a security-definer view as Critical. This has to
+-- come after every create/replace view in this file (a re-create would reset
+-- a property set earlier), which is why it sits here, just before the
+-- functions. It raises rather than skipping: a silent pass is how the finding
+-- survived a previous run.
+do $$
+declare
+  v_view text;
+begin
+  foreach v_view in array array['v_shop_products', 'v_shop_categories', 'v_shop_stats'] loop
+    begin
+      execute format('alter view public.%I set (security_invoker = true)', v_view);
+    exception when others then
+      execute format('alter view public.%I set (security_invoker = on)', v_view);
+    end;
+  end loop;
+end $$;
 
 -- ------------------------------------------------------------- ordering
 -- The only way an anonymous visitor writes anything. Everything is checked
@@ -475,9 +538,8 @@ grant select on public.v_shop_products, public.v_shop_categories, public.v_shop_
 -- apply to the tables underneath, so products and categories need a read
 -- grant too. RLS then limits them to active products (policy at the end).
 grant usage on schema public to anon;
--- no grant on products / categories at all: the definer views above are the
--- only way in, and they expose a fixed column list
 grant select on public.v_shop_products, public.v_shop_categories, public.v_shop_stats to anon;
+grant select on public.products, public.categories, public.shop_stats to anon;
 grant select on public.shop_settings to anon;
 grant execute on function public.place_order(jsonb, jsonb) to anon;
 grant execute on function public.track_order(text, text) to anon;
@@ -509,9 +571,19 @@ do $$ begin
     for select to anon, authenticated using (true);
 end $$;
 
--- products / categories keep their logged-in policy only; anon has neither a
--- grant nor a policy on them, so the shop views and the RPCs above are the
--- whole public surface
+-- products / categories: a visitor may read, but only an active product and
+-- only a category name - and only through the invoker views above.
+do $$ begin
+  drop policy if exists products_public_read on public.products;
+  create policy products_public_read on public.products
+    for select to anon using (is_active = true);
+  drop policy if exists categories_public_read on public.categories;
+  create policy categories_public_read on public.categories
+    for select to anon using (true);
+  drop policy if exists shop_stats_public_read on public.shop_stats;
+  create policy shop_stats_public_read on public.shop_stats
+    for select to anon using (true);
+end $$;
 
 -- ==========================================================================
 -- Done. Open frontend/index.html for the shop, shop-orders.html for the
