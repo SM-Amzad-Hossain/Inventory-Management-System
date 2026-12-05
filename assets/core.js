@@ -293,6 +293,92 @@ function errorMessage(err) {
 function reportError(err, prefix) {
   console.error(err);
   toast((prefix ? prefix + ": " : "") + errorMessage(err), "bad", 6000);
+  // a stock CHECK is the one error the app can repair itself: one button, no
+  // SQL editor, no restart. See stockFix() below.
+  if (isStockCheckError(err)) offerStockFix();
+}
+
+/* ------------------------------------------------------- the stock rule ---
+   An older database can carry `CHECK (quantity > 0)` on products, which
+   refuses the sale that takes the last unit down to 0. The repair is a
+   function (relax_stock_check(), sql/02-stock-trigger.sql), so the page can
+   call it instead of sending the user to the SQL editor. */
+function constraintName(err) {
+  const raw = (err && (err.message || err.error_description)) || String(err || "");
+  return (raw.match(/check constraint \"([^\"]+)\"/i) || [])[1] || "";
+}
+
+function isStockCheckError(err) {
+  const raw = (err && (err.message || err.error_description)) || String(err || "");
+  const code = (err && err.code) || "";
+  if (code !== "23514" && !/violates check constraint/i.test(raw)) return false;
+  const con = constraintName(err);
+  // a CHECK that mentions quantity is the stock rule; so is one on products
+  return /quantity|stock/i.test(raw) || /quantity|stock/i.test(con) ||
+         /relation \"products\"/i.test(raw);
+}
+
+/** One click: relax the rule, then run the caller's retry, if it gave one. */
+async function fixStockCheck(retry) {
+  const changed = await db.rpc("relax_stock_check");
+  if (changed.error) throw changed.error;
+  const list = (Array.isArray(changed.data) ? changed.data : []).filter(Boolean);
+  toast(tr(list.length ? "set.stockCheckFixed" : "set.stockCheckOk", { n: list.length }), "ok", 6000);
+  if (typeof retry === "function") return retry();
+  return list;
+}
+
+/**
+ * The last action a page failed on, so the Fix button can write it again after
+ * the rule is relaxed. A page sets this right before its own database call:
+ *   window.stockRetry = () => db.rpc("save_sale", {...}).then(afterSave, reportError);
+ * It must never run by itself - only from the Fix button. It lives on `window`
+ * on purpose: the page scripts and this file are separate <script> elements,
+ * and an explicit property cannot end up as two different bindings.
+ */
+function stockRetryFn() {
+  return typeof window !== "undefined" && typeof window.stockRetry === "function"
+    ? window.stockRetry
+    : null;
+}
+
+function offerStockFix(retry) {
+  // one card at a time, however many toasts failed in a row
+  if (document.querySelector("[data-stock-fix]")) return;
+  const card = document.createElement("div");
+  card.className = "stock-fix";
+  card.setAttribute("data-stock-fix", "1");
+  card.setAttribute("role", "alertdialog");
+  card.innerHTML =
+    '<div class="stock-fix-head">' + (ICON.warn || "") +
+    "<strong>" + esc(tr("set.stockCheckTitle")) + "</strong></div>" +
+    '<p class="stock-fix-text">' + esc(tr("set.stockCheckHint")) + "</p>" +
+    '<div class="stock-fix-actions">' +
+    '<button class="btn" type="button" data-stock-fix-do>' + esc(tr("set.stockCheckFix")) + "</button>" +
+    '<button class="btn btn-sm ghost" type="button" data-stock-fix-no>' + esc(tr("common.close")) + "</button>" +
+    "</div>";
+  document.body.appendChild(card);
+
+  const close = () => card.remove();
+  card.querySelector("[data-stock-fix-no]").onclick = close;
+  card.querySelector("[data-stock-fix-do]").onclick = async () => {
+    const btn = card.querySelector("[data-stock-fix-do]");
+    btn.disabled = true;
+    btn.textContent = tr("common.saving");
+    try {
+      // read at click time: the page stores window.stockRetry right before the
+      // call that failed, which can be after this card was drawn
+      const again = typeof retry === "function" ? retry : stockRetryFn();
+      await fixStockCheck(again);
+      close();
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = tr("set.stockCheckFix");
+      // the function is not installed yet: say which file to run, once
+      toast(errorMessage(e), "bad", 8000);
+    }
+  };
+  return card;
 }
 
 /** Wrap an async action so failures never go unhandled. */

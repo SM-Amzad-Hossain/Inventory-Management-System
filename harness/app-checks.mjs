@@ -48,7 +48,7 @@ check("every shop key exists in en (" + used.size + ")", [...used].filter((k) =>
       [...used].filter((k) => !dynamic(k) && !kEn.has(k)).join(","));
 check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn.has(k)).length === 0);
 
-/* 5. the toast for a stock CHECK error names the file that fixes it */
+/* 5. the toast for a stock CHECK error names the file / the button that fixes it */
 {
   const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", runScripts: "outside-only" });
   const win = dom.window;
@@ -63,8 +63,9 @@ check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn
     code: "23514",
     message: 'new row for relation "products" violates check constraint "products_quantity_check"'
   });
-  check("the stock toast names sql/02-stock-trigger.sql", /sql\/02-stock-trigger\.sql/.test(stock), stock);
+  check("the stock toast names sql/02-stock-trigger.sql as the manual way", /sql\/02-stock-trigger\.sql/.test(stock), stock);
   check("the stock toast does not send the user to 01-schema.sql", !/sql\/01-schema\.sql/.test(stock), stock);
+  check("the stock toast points at the Fix button too", /Fix/.test(stock), stock);
   check("the stock toast keeps the constraint name", /products_quantity_check/.test(stock), stock);
   const other = win.__msg({ code: "23514", message: 'violates check constraint "customers_type_check"' });
   check("a non-stock CHECK keeps the generic hint", /sql\/01-schema\.sql/.test(other), other);

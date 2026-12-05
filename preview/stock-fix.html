@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Stock rule card</title>
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="shop.css">
+</head><body><div class="shell"><main class="main"><div class="view">
+<h1 class="page-title">The card, in place</h1>
+<div class="card"><div class="card-body"><p class="note">A sale on this page just failed:</p>
+<code>new row for relation "products" violates check constraint "products_quantity_check"</code></div></div>
+</div></main></div>
+<div id="toasts" class="toasts"><div class="toast bad" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg><div>The database refused this stock change: a rule (CHECK) on products does not let the stock reach 0, so selling the last unit fails. The app can relax just that one rule (0 = out of stock) and keep every other rule — use the Fix button, or run sql/02-stock-trigger.sql once in the Supabase SQL editor. (products_quantity_check)
+(new row for relation "products" violates check constraint "products_quantity_check")</div></div></div><div class="stock-fix" data-stock-fix="1" role="alertdialog"><div class="stock-fix-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path></svg><strong>Stock rule blocks the last unit</strong></div><p class="stock-fix-text">The rule on products does not allow the stock to reach 0, so the sale that empties the shelf fails. One click relaxes just that bound (0 = out of stock); nothing else changes.</p><div class="stock-fix-actions"><button class="btn" type="button" data-stock-fix-do="">Allow 0 (out of stock)</button><button class="btn btn-sm ghost" type="button" data-stock-fix-no="">Close</button></div></div></body></html>

@@ -1,0 +1,1418 @@
+/* ==========================================================================
+   Inventory Management System - app styles
+   Shared by every page. Light theme, sidebar layout, RTL ready.
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap");
+
+:root {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --text: #0f172a;
+  --muted: #64748b;
+  --brand: #4338ca;
+  --brand-600: #4f46e5;
+  --brand-50: #eef2ff;
+  --side: #0f172a;
+  --side-2: #1e293b;
+  --side-text: #cbd5e1;
+  --ok: #059669;
+  --ok-bg: #ecfdf5;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --bad: #dc2626;
+  --bad-bg: #fef2f2;
+  --info: #0369a1;
+  --info-bg: #f0f9ff;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 24px -12px rgba(15, 23, 42, .18);
+  --side-w: 248px;
+  --top-h: 60px;
+  --font: "Inter", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[lang="bn"] body { font-size: 14.5px; }
+
+a { color: var(--brand-600); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -.01em; }
+h1 { font-size: 20px; }
+h2 { font-size: 17px; }
+h3 { font-size: 15px; }
+
+p { margin: 0 0 10px; }
+
+/* ---------------------------------------------------------------- layout */
+.layout { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: var(--side-w);
+  flex: 0 0 var(--side-w);
+  background: var(--side);
+  color: var(--side-text);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  z-index: 40;
+}
+
+.sidebar::-webkit-scrollbar { width: 8px; }
+.sidebar::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6366f1, #22d3ee);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+/* an uploaded logo sits in the same 34px tile, on a light plate so a dark or
+   transparent PNG still reads against the navy sidebar */
+.brand-logo.img {
+  background: #f8fafc;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
+}
+.brand-logo.img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.brand-logo.img.empty { background: linear-gradient(135deg, #6366f1, #22d3ee); }
+
+.brand-text { min-width: 0; }
+.brand-name {
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-sub { font-size: 11px; color: #94a3b8; letter-spacing: .04em; text-transform: uppercase; }
+
+.nav { padding: 10px 8px 24px; }
+.nav-group { margin-top: 14px; }
+.nav-group-title {
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #64748b;
+  padding: 0 10px 6px;
+  font-weight: 600;
+}
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--side-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  margin-bottom: 2px;
+  text-decoration: none;
+}
+.nav a svg { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+.nav a:hover { background: var(--side-2); color: #fff; text-decoration: none; }
+.nav a.active { background: var(--brand-600); color: #fff; }
+.nav a.active svg { opacity: 1; }
+/* ------------------------------------------------ the foot of the sidebar
+   Settings and Log out, pinned under the last menu group with the same look
+   as a nav link. Log out is a button (it does something) but reads as the
+   last row of the menu. */
+.side-foot {
+  margin-top: auto;
+  padding: 10px 8px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-foot a,
+.side-foot .side-logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+.side-foot a:hover,
+.side-foot .side-logout:hover { background: var(--side-2); color: #fff; text-decoration: none; }
+.side-foot a.active { background: var(--brand-600); color: #fff; }
+.side-foot svg { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+.side-foot .side-logout:hover { background: rgba(220, 38, 38, .2); color: #fecaca; }
+.side-foot .side-logout:hover svg { opacity: 1; }
+
+.nav .nav-badge {
+  margin-inline-start: auto;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 16px;
+  min-width: 16px;
+  text-align: center;
+}
+
+.main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+
+.topbar {
+  height: var(--top-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.topbar .page-title { font-size: 15px; font-weight: 600; }
+.topbar .spacer { flex: 1 1 auto; }
+
+.menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 0;
+  cursor: pointer;
+  color: var(--text);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.menu-btn svg { width: 20px; height: 20px; }
+.menu-btn:active, body.nav-open .menu-btn { background: var(--brand-50); border-color: var(--brand-600); color: var(--brand); }
+
+/* one language button everywhere: the top bar after sign-in and the corner of
+   the login page. width:auto keeps it compact (the base select rule is 100%
+   wide, which made the login one look like a full form field). */
+.select-inline, .topbar select, .lang-select {
+  width: auto;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  cursor: pointer;
+  min-width: 92px;
+  max-width: 140px;
+}
+.select-inline:hover, .topbar select:hover, .lang-select:hover { border-color: var(--line-strong); }
+.select-inline:focus-visible, .topbar select:focus-visible, .lang-select:focus-visible {
+  outline: none;
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .15);
+}
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 220px;
+}
+.avatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--brand-50); color: var(--brand);
+  display: grid; place-items: center; font-weight: 700; font-size: 12px;
+  flex: 0 0 30px;
+}
+.user-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.content { padding: 20px; max-width: 1440px; width: 100%; }
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.page-head .spacer { flex: 1 1 auto; }
+.page-head h1 + .sub, .sub { color: var(--muted); font-size: 13px; }
+
+/* ---------------------------------------------------------------- cards */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.card > .card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.card > .card-head .spacer { flex: 1 1 auto; }
+.card > .card-body { padding: 16px; }
+.card-body.tight { padding: 0; }
+
+.grid { display: grid; gap: 14px; }
+.grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid.side { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.grid.side-r { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.stat .stat-icon {
+  width: 40px; height: 40px; border-radius: 10px;
+  display: grid; place-items: center; flex: 0 0 40px;
+  background: var(--brand-50); color: var(--brand);
+}
+.stat .stat-icon svg { width: 20px; height: 20px; }
+.stat .label { color: var(--muted); font-size: 12px; font-weight: 500; }
+.stat .value { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.stat.ok .stat-icon { background: var(--ok-bg); color: var(--ok); }
+.stat.warn .stat-icon { background: var(--warn-bg); color: var(--warn); }
+.stat.bad .stat-icon { background: var(--bad-bg); color: var(--bad); }
+.stat.info .stat-icon { background: var(--info-bg); color: var(--info); }
+
+/* ---------------------------------------------------------------- forms */
+.form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+/* a form that wants exactly two columns on a wide screen, but must become one
+   on a phone: pages used to write style="grid-template-columns:1fr 1fr", and an
+   inline style beats every media query - that is why Stock In/Out stayed two
+   cramped columns on a 360px screen. */
+.form-grid.cols-2-sm { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.form-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.form-grid > .span-all { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field > label { font-size: 12px; font-weight: 600; color: #475569; }
+.field .req { color: var(--bad); }
+.field small { color: var(--muted); font-size: 11.5px; }
+
+input, select, textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  width: 100%;
+  transition: border-color .15s, box-shadow .15s;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .15);
+}
+input:disabled, select:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--brand-600); }
+textarea { min-height: 70px; resize: vertical; }
+
+.search { position: relative; }
+.search input { padding-inline-start: 32px; }
+.search svg {
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px; height: 15px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------- buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13.5px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, opacity .15s;
+}
+.btn svg { width: 16px; height: 16px; }
+.btn:hover { background: var(--surface-2); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primary { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }
+.btn-primary:hover { background: var(--brand); border-color: var(--brand); }
+.btn-ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn-ok:hover { filter: brightness(.94); background: var(--ok); }
+.btn-danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-danger:hover { filter: brightness(.94); background: var(--bad); }
+.btn-ghost { border-color: transparent; background: transparent; }
+.btn-ghost:hover { background: var(--surface-2); }
+.btn-sm { padding: 5px 9px; font-size: 12.5px; border-radius: 7px; }
+.btn-sm svg { width: 14px; height: 14px; }
+.btn-block { width: 100%; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.icon-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  padding: 5px;
+  cursor: pointer;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  line-height: 0;
+}
+.icon-btn svg { width: 15px; height: 15px; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn.danger:hover { background: var(--bad-bg); color: var(--bad); }
+.icon-btn.ok:hover { background: var(--ok-bg); color: var(--ok); }
+
+/* ---------------------------------------------------------------- tables */
+.table-wrap { width: 100%; overflow-x: auto; }
+table.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+table.table th, table.table td {
+  padding: 10px 14px;
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+table.table th {
+  background: var(--surface-2);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #475569;
+  font-weight: 700;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+table.table tbody tr:hover { background: #fbfcfe; }
+table.table tbody tr:last-child td { border-bottom: 0; }
+table.table td.num, table.table th.num { text-align: end; font-variant-numeric: tabular-nums; }
+table.table td.actions { text-align: end; white-space: nowrap; }
+table.table td.wrap { white-space: normal; min-width: 160px; }
+table.table tr.low { background: #fff7ed; }
+table.table tr.low:hover { background: #ffedd5; }
+table.table tr.editing { background: #dbeafe; }
+table.table tr.void td { opacity: .55; text-decoration: line-through; }
+td.empty {
+  text-align: center !important;
+  color: var(--muted);
+  padding: 34px 16px !important;
+  white-space: normal !important;
+}
+.table-note { padding: 10px 14px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); }
+
+/* ---------------------------------------------------------------- misc */
+.toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.toolbar .search { flex: 1 1 220px; max-width: 320px; }
+.toolbar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; white-space: nowrap; }
+.toolbar .count { margin-inline-start: auto; color: var(--muted); font-size: 12.5px; }
+
+/* ------------------------------------------------------ shop orders page
+   One column: the order list takes the width and the messages sit under it.
+   Nothing on the page scrolls on its own; the list is ten rows + a pager, the
+   messages are five + a pager, so the page itself stays short. */
+.shopord-card { min-width: 0; }
+.shopord-bar { gap: 8px; }
+.shopord-bar .search { flex: 1 1 220px; max-width: none; }
+.shopord-bar .chips { flex: 1 1 auto; }
+.shopord-table td.actions { white-space: nowrap; }
+.shopord-table td.actions .icon-btn { margin-inline-start: 2px; }
+.shopord-table td .note { font-size: 11.5px; }
+.msg-pager:not(:empty) { border-top: 1px solid var(--line); }
+
+/* the status picker: every state, the blocked ones explained, not hidden */
+.status-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.pick-row:hover:not(.off) { border-color: var(--brand); background: var(--brand-50); }
+.pick-row.on { border-color: var(--brand); }
+.pick-row.off { cursor: not-allowed; opacity: .55; }
+.pick-row .spacer { flex: 1 1 auto; }
+.pick-row .note { font-size: 11.5px; }
+
+/* Settings -> Company profile: the logo preview, drawn exactly like the
+   sidebar tile so what you see is what you get */
+.logo-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.logo-preview .brand-logo { background: var(--side); }
+.logo-preview .brand-logo.img { background: #f8fafc; box-shadow: inset 0 0 0 1px var(--line); }
+.logo-preview .note { font-size: 12px; }
+.logo-preview .note.bad-text, .bad-text { color: var(--bad); }
+
+/* a one-line "label + control" that still wraps on a phone */
+.inline-field { min-width: 180px; }
+
+/* one page of rows at a time (activity log, stock movements) */
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.pager .pager-text { flex: 1 1 auto; text-align: center; font-size: 12.5px; color: var(--muted); }
+.pager .btn { min-height: 34px; }
+.pager .btn:disabled { opacity: .45; cursor: default; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: #475569;
+  border: 1px solid var(--line);
+}
+.badge.ok { background: var(--ok-bg); color: var(--ok); border-color: #a7f3d0; }
+.badge.warn { background: var(--warn-bg); color: var(--warn); border-color: #fde68a; }
+.badge.bad { background: var(--bad-bg); color: var(--bad); border-color: #fecaca; }
+.badge.info { background: var(--info-bg); color: var(--info); border-color: #bae6fd; }
+
+.hint {
+  font-size: 12.5px;
+  color: var(--info);
+  background: var(--info-bg);
+  border: 1px solid #bae6fd;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.note { color: var(--muted); font-size: 12.5px; }
+.money { font-variant-numeric: tabular-nums; }
+.text-ok { color: var(--ok); font-weight: 600; }
+.text-bad { color: var(--bad); font-weight: 600; }
+.text-muted { color: var(--muted); }
+.right { text-align: end; }
+.center { text-align: center; }
+.mt-0 { margin-top: 0; } .mt-1 { margin-top: 8px; } .mt-2 { margin-top: 16px; }
+.mb-0 { margin-bottom: 0; } .mb-1 { margin-bottom: 8px; } .mb-2 { margin-bottom: 16px; }
+.hidden { display: none !important; }
+/* in the DOM for a screen reader and for a form post, not on the screen */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+/* ------------------------------------------------------------- login page */
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(1200px 600px at 10% 0%, #e0e7ff 0%, transparent 55%),
+    radial-gradient(900px 500px at 100% 100%, #cffafe 0%, transparent 50%),
+    var(--bg);
+}
+.login-box {
+  width: 100%;
+  max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px -20px rgba(15, 23, 42, .25);
+  padding: 26px 24px;
+}
+.login-box .brand-logo { width: 44px; height: 44px; font-size: 18px; margin-bottom: 14px; border-radius: 12px; }
+.login-box h1 { font-size: 20px; margin-bottom: 4px; }
+.login-box .sub { margin-bottom: 18px; }
+.login-box input { margin-bottom: 10px; }
+.login-box .btn { margin-top: 6px; }
+.login-box .msg { min-height: 20px; margin: 10px 0 0; font-size: 13px; }
+.login-box .error { color: var(--bad); }
+.login-lang { position: absolute; top: 16px; inset-inline-end: 16px; display: flex; }
+.login-lang .lang-select { box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
+
+/* ---------------------------------------------------------------- toast */
+.toasts {
+  position: fixed;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+}
+.toast {
+  background: var(--side);
+  color: #fff;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, .5);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  animation: toast-in .18s ease-out;
+}
+.toast.ok { background: #065f46; }
+.toast.bad { background: #991b1b; }
+.toast.warn { background: #92400e; }
+.toast svg { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 1px; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* -------------------------------------------------- the stock-rule card ---
+   Shown when the database refused a sale because of the CHECK on products.
+   It holds a button that calls relax_stock_check() and then writes the same
+   sale again, so the user never has to open the SQL editor. It sits above the
+   page (not inside a panel) and works at every width; the buttons are 44px on
+   a touch screen like every other button in the app. */
+.stock-fix {
+  position: fixed;
+  inset-block-end: 18px;
+  inset-inline-end: 18px;
+  z-index: 210;
+  width: min(380px, calc(100vw - 36px));
+  background: var(--surface);
+  border: 1px solid #fde68a;
+  border-inline-start: 4px solid var(--warn);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 40px -18px rgba(15, 23, 42, .5);
+  animation: toast-in .18s ease-out;
+}
+.stock-fix-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.stock-fix-head svg { width: 18px; height: 18px; flex: 0 0 18px; color: var(--warn); }
+.stock-fix-text { margin: 7px 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.stock-fix-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.stock-fix-actions .btn { min-height: 40px; }
+@media (max-width: 480px) {
+  .stock-fix { inset-inline: 10px; inset-block-end: 10px; width: auto; }
+  .stock-fix-actions .btn { min-height: 44px; flex: 1 1 auto; }
+}
+@media (hover: none) {
+  .stock-fix-actions .btn { min-height: 44px; }
+}
+
+/* ---------------------------------------------------------------- modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, .5);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 150;
+  animation: fade-in .12s ease-out;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.modal {
+  background: var(--surface);
+  border-radius: 14px;
+  width: 100%;
+  max-width: 460px;
+  box-shadow: 0 24px 60px -20px rgba(15, 23, 42, .5);
+  overflow: hidden;
+  animation: pop-in .16s ease-out;
+}
+.modal.lg { max-width: 720px; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.97) translateY(6px); } to { opacity: 1; transform: none; } }
+.modal-head {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.modal-head h3 { flex: 1 1 auto; font-size: 15px; }
+.modal-body { padding: 16px; max-height: 70vh; overflow-y: auto; }
+.modal-foot {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------ invoice/POS */
+.invoice-lines td { vertical-align: top; }
+.line-row input { padding: 6px 8px; font-size: 13px; }
+.total-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  background: var(--surface-2);
+}
+.total-box .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13.5px;
+}
+.total-box .row.grand {
+  border-top: 1px dashed var(--line-strong);
+  margin-top: 6px;
+  padding-top: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  padding: 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+.pos-tile {
+  text-align: start;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 10px;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 78px;
+  transition: border-color .12s, box-shadow .12s, transform .05s;
+}
+.pos-tile:hover { border-color: var(--brand-600); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.pos-tile:active { transform: scale(.99); }
+.pos-tile .nm { font-weight: 600; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pos-tile .pr { margin-top: auto; font-size: 12.5px; color: var(--brand); font-weight: 600; }
+.pos-tile .st { font-size: 11px; color: var(--muted); }
+.pos-tile.out { opacity: .5; cursor: not-allowed; }
+
+.cart { display: flex; flex-direction: column; }
+.cart-items { max-height: 44vh; overflow-y: auto; }
+.cart-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.cart-item .ci-name { font-size: 13px; font-weight: 600; }
+.cart-item .ci-sub { font-size: 11.5px; color: var(--muted); }
+.cart-item .ci-controls { display: flex; align-items: center; gap: 4px; }
+.cart-item input { width: 62px; padding: 4px 6px; font-size: 12.5px; text-align: center; }
+.qty-btn {
+  width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); cursor: pointer; line-height: 1; font-weight: 700; color: #475569;
+}
+.qty-btn:hover { background: var(--surface-2); }
+
+/* ------------------------------------------------------ stock in / out
+   One screen for a phone: the product first, then a big "In" / "Out" switch,
+   then a quantity you can hit with a thumb, and Save at the bottom where the
+   thumb already is. On a wide screen it is the two-column form of old. */
+.seg { display: flex; gap: 6px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.seg label svg { width: 15px; height: 15px; }
+.seg input:checked + label { color: #fff; border-color: var(--brand-600); background: var(--brand-600); }
+.seg input[value="OUT"]:checked + label { background: var(--bad); border-color: var(--bad); }
+.seg input:focus-visible + label { box-shadow: 0 0 0 3px rgba(79, 70, 229, .2); }
+/* a quantity field that is easy to tap and read at arm's length */
+.qty-big input { font-size: 20px; font-weight: 700; padding: 12px 14px; text-align: center; }
+
+/* --------------------------------------------------------- stock page
+   Stock In / Out on any screen. The layout is fluid, not fixed:
+     >=1180px   form (2fr) beside the movement log (3fr)
+     701-1179   one column: form, then the log
+     <=700      the same, with a sticky Save bar on a phone
+   Nothing here relies on hover or on a pointer. */
+.stock-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.stock-form { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stock-card .card-body { padding: 16px; }
+
+/* the picked product: a card, not a dropdown - it shows the stock you are
+   about to change */
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 9px 11px;
+  min-height: 52px;
+}
+.picked.empty { color: var(--muted); font-size: 12.5px; border-style: dashed; }
+.picked-ico {
+  width: 32px; height: 32px; flex: 0 0 32px;
+  border-radius: 9px; display: grid; place-items: center;
+  background: var(--brand-50); color: var(--brand);
+}
+.picked-ico svg { width: 17px; height: 17px; }
+.picked-main { min-width: 0; flex: 1 1 auto; }
+.picked-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picked-sub { font-size: 11.5px; color: var(--muted); }
+.picked-stock {
+  display: flex; align-items: baseline; gap: 4px;
+  font-variant-numeric: tabular-nums; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); flex: 0 0 auto;
+}
+.picked-stock .n { font-size: 16px; font-weight: 700; }
+.picked-stock .u { font-size: 11px; color: var(--muted); }
+.picked-stock.ok { border-color: #a7f3d0; background: var(--ok-bg); color: var(--ok); }
+.picked-stock.warn { border-color: #fde68a; background: var(--warn-bg); color: var(--warn); }
+.picked-stock.bad { border-color: #fecaca; background: var(--bad-bg); color: var(--bad); }
+
+/* quantity: big box, +/- on either side (a thumb does not type "3") */
+.qty-step { display: flex; align-items: stretch; gap: 8px; }
+.qty-step input { text-align: center; font-size: 20px; font-weight: 700; padding: 12px 10px; }
+.qty-step .qty-btn {
+  width: 46px; height: auto; flex: 0 0 46px; font-size: 20px; line-height: 1;
+  border-radius: var(--radius-sm);
+}
+.stock-submit .btn { min-height: 44px; font-size: 14.5px; }
+
+/* the log */
+.stock-toolbar { gap: 8px; }
+.stock-toolbar .search { flex: 1 1 180px; max-width: none; }
+.stock-toolbar .select-inline { flex: 0 0 auto; }
+.mv-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; vertical-align: 1px; }
+.stock-log .pager { border-top: 1px solid var(--line); }
+.mv-dot.in { background: var(--ok); }
+.mv-dot.out { background: var(--bad); }
+
+/* --------------------------------------------------------- backup page
+   Two panes: backup in/out on the left, the activity log on the right. The
+   log is the only thing that can grow without limit, so it scrolls inside its
+   own card and draws one page (25 rows) at a time - the page itself never
+   gets a long scrollbar because of it. */
+.bak-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+}
+.bak-pane { min-width: 0; }
+.bak-log { min-width: 0; }
+.bak-log > .card-head .count { color: var(--muted); font-size: 12.5px; }
+.bak-toolbar { gap: 8px; }
+.bak-toolbar .search { flex: 1 1 200px; max-width: none; }
+.bak-toolbar select { flex: 0 0 auto; }
+.bak-scroll {
+  max-height: min(62vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* a sticky header keeps the column names visible while the log scrolls */
+.bak-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+/* The row labels below are always there (not only on a phone): labelless cells
+   are "labelled" by core.js's global MutationObserver, so a redraw would throw
+   the computed labels away. Here they are written by renderRows() itself, which
+   keeps .has-labels as the phone switch and :empty cells out of the way. */
+.bak-table td { vertical-align: top; }
+.bak-table th.sortable { cursor: pointer; user-select: none; }
+.bak-table th.sortable:hover { color: var(--text); }
+.bak-table th.sorted { color: var(--brand); }
+.bak-table th.sorted::after { content: " ↑"; font-size: 11px; }
+.bak-table td.bak-who { max-width: 200px; overflow-wrap: anywhere; }
+.bak-table td.wrap { white-space: normal; min-width: 180px; }
+
+/* --------------------------------------------------- the upload field
+   The label is the drop zone and the file input lives inside it, so one tap
+   anywhere on the box opens the picker. A file can also be dropped on it. */
+.file-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.file-drop:hover, .file-drop.over { border-color: var(--brand); background: var(--brand-50); }
+.file-drop.has-file { border-style: solid; border-color: var(--brand); background: var(--brand-50); }
+.file-drop-ico {
+  width: 38px; height: 38px; flex: 0 0 38px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand);
+}
+.file-drop:hover .file-drop-ico, .file-drop.has-file .file-drop-ico { background: var(--surface); }
+.file-drop-ico svg { width: 20px; height: 20px; }
+.file-drop-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.file-drop-main b { font-size: 13.5px; }
+.file-drop-main .note { font-size: 12px; }
+.file-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.file-info .file-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.up-preview:not(:empty) { margin-top: 12px; }
+.up-head { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.up-tables { display: flex; flex-wrap: wrap; gap: 6px; max-height: 148px; overflow: auto; }
+.up-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.up-chip code { font-size: 11.5px; color: var(--muted); }
+.up-chip b { font-variant-numeric: tabular-nums; }
+.up-chip.bad { border-color: #fecaca; background: var(--bad-bg); color: var(--bad); }
+
+/* --------------------------------------------------------------- print */
+.invoice-sheet {
+  background: #fff;
+  padding: 28px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  max-width: 820px;
+  margin: 0 auto;
+}
+.invoice-sheet .inv-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 2px solid var(--text);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.invoice-sheet .co-name { font-size: 20px; font-weight: 700; }
+/* a line above the company name, set in Settings (e.g. "Sales Invoice") */
+.invoice-sheet .doc-heading {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.invoice-sheet .muted { color: var(--muted); font-size: 12.5px; }
+.invoice-sheet .inv-meta { text-align: end; font-size: 13px; }
+.invoice-sheet table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 14px 0; }
+.invoice-sheet table th {
+  background: var(--surface-2);
+  text-align: start;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.invoice-sheet table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.invoice-sheet table td.num, .invoice-sheet table th.num { text-align: end; }
+.invoice-sheet .inv-foot { display: flex; justify-content: space-between; gap: 20px; align-items: flex-end; flex-wrap: wrap; margin-top: 18px; }
+.invoice-sheet .qr-box { text-align: center; }
+.invoice-sheet .qr-box img, .invoice-sheet .qr-box canvas { width: 108px; height: 108px; }
+.invoice-sheet .sign { border-top: 1px solid var(--line-strong); padding-top: 6px; min-width: 150px; text-align: center; font-size: 12px; color: var(--muted); }
+.invoice-sheet .inv-totals { min-width: 250px; flex: 1 1 250px; }
+
+/* a report printed on the invoice sheet: same header, same table, same footer */
+.report-sheet .report-sec-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin: 16px 0 4px;
+  color: var(--text);
+}
+.report-sheet table tfoot th {
+  border-top: 2px solid var(--line-strong);
+  border-bottom: 0;
+  background: transparent;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.report-sheet table td { white-space: normal; }
+/* a printed invoice/report keeps its table layout on every screen: it is
+   paper, not a phone card (see the .table.has-labels block below 700px) */
+.invoice-sheet table.table { display: table; }
+.invoice-sheet table.table thead { display: table-header-group; }
+.invoice-sheet table.table tbody { display: table-row-group; }
+.invoice-sheet table.table tr { display: table-row; }
+.invoice-sheet table.table th, .invoice-sheet table.table td { display: table-cell; }
+
+@media print {
+  .sidebar, .topbar, .no-print, .toasts { display: none !important; }
+  body { background: #fff; }
+  .content { padding: 0; max-width: none; }
+  .invoice-sheet { border: 0; padding: 0; max-width: none; }
+  .card { box-shadow: none; border: 0; }
+  @page { margin: 12mm; }
+}
+
+/* Devices with no mouse: nothing may depend on hover, and the tap target is
+   at least 40px on the controls people actually hit in a shop or on a bike. */
+@media (hover: none) {
+  .nav a { padding: 11px 10px; }
+  .btn { padding: 10px 15px; }
+  .btn-sm { padding: 8px 11px; }
+  .icon-btn { padding: 8px; }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .qty-btn { width: 32px; height: 32px; }
+  .select-inline, .topbar select, .lang-select { padding: 8px; }
+  .menu-btn { width: 44px; height: 44px; flex-basis: 44px; }
+  .chip-btn { padding: 8px 14px; }
+  /* a hover style that sticks after a tap looks like a selection */
+  .card:hover, .pos-tile:hover { box-shadow: none; }
+}
+
+/* ------------------------------------------------------------- responsive */
+/* Breakpoints, smallest first in the names, one screen size at a time:
+     >=1440  wide desktop           1024–1439  laptop
+     861–1023 tablet landscape     601–860    tablet portrait / big phone
+     421–600  phone                 <=420      small phone
+   Every page is the same shell (sidebar, topbar, content) with cards, tables
+   and grids inside it, so most of the work is here and not in the pages. */
+
+/* wide desktop: a little more room, but the sheet stays readable */
+@media (min-width: 1600px) {
+  .content { max-width: 1520px; }
+}
+
+/* the backup page: side by side only when both panes can breathe */
+@media (max-width: 1189px) {
+  .bak-layout { grid-template-columns: minmax(0, 1fr); }
+}
+/* the stock page: two panes only when there is room for both */
+@media (max-width: 1179px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 1180px) {
+  /* a long log scrolls on its own, so the form stays reachable */
+  .stock-log .table-wrap { max-height: min(70vh, 720px); overflow-y: auto; }
+}
+
+/* laptop: four stat cards become two */
+@media (max-width: 1100px) {
+  .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.side, .grid.side-r { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 900px) {
+  .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* tablet portrait: the sidebar becomes a drawer */
+@media (max-width: 860px) {
+  .sidebar {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(84vw, var(--side-w));
+    flex-basis: min(84vw, var(--side-w));
+    transform: translateX(-100%);
+    transition: transform .2s ease;
+    box-shadow: 0 0 40px rgba(15, 23, 42, .4);
+    z-index: 45;
+  }
+  html[dir="rtl"] .sidebar { transform: translateX(100%); }
+  body.nav-open .sidebar { transform: none; }
+  /* The backdrop is a real element (#navScrim, inserted by Drawer.open()) and
+     sits BELOW the drawer (z 35 < 45) - it used to be a body::after that
+     painted over the links, so a tap never reached them. */
+  .nav-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, .45);
+    z-index: 35;
+    border: 0;
+    padding: 0;
+    animation: fade-in .12s ease-out;
+  }
+  /* the drawer must not keep scrolling the page behind it */
+  body.nav-blocked { overflow: hidden; }
+  .menu-btn { display: inline-flex; }
+  .content { padding: 14px; }
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
+  .user-chip span { display: none; }
+  .page-head h1 { font-size: 19px; }
+  /* the top bar title must never push the buttons off the screen */
+  .topbar .page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* a wide table becomes a stack of cards - see the @media block below */
+  table.table td.actions { white-space: normal; }
+  /* the drawer keeps Settings and Log out reachable at its foot: the top bar
+     is out of reach while the drawer is open, so the sidebar's own pair is
+     the one a thumb uses */
+  .side-foot { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .side-foot a, .side-foot .side-logout { min-height: 44px; font-size: 14.5px; }
+}
+
+/* phone: one column everywhere, tables read as cards */
+@media (max-width: 700px) {
+  .card > .card-head { padding: 11px 13px; }
+  .card > .card-body { padding: 13px; }
+  .toolbar { padding: 10px 13px; }
+
+  /* ---- tables -> cards ---------------------------------------------------
+     data-label is written by labelize() (core.js) on every th/td, so a row
+     reads as "Field: value" instead of a 12-column strip nobody can scroll.
+     The print sheets (invoice/report) are excluded: they are paper. */
+  .table-wrap { overflow: visible; }
+  table.table.has-labels { display: block; font-size: 13px; }
+  table.table.has-labels thead { display: none; }
+  table.table.has-labels tbody,
+  table.table.has-labels tr { display: block; }
+  table.table.has-labels tr {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 12px;
+    padding: 4px 2px;
+    background: var(--surface);
+  }
+  table.table.has-labels tr:hover { background: var(--surface); }
+  table.table.has-labels td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    width: auto;
+    padding: 7px 12px;
+    border-bottom: 1px dashed var(--line);
+    white-space: normal;
+    text-align: end;
+  }
+  table.table.has-labels td:last-child { border-bottom: 0; }
+  table.table.has-labels td::before {
+    content: attr(data-label);
+    flex: 0 0 42%;
+    text-align: start;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  table.table.has-labels td:empty { display: none; }
+  table.table.has-labels td[data-label=""]::before { content: none; }
+  table.table.has-labels td.num, table.table.has-labels td.actions { text-align: end; }
+  table.table.has-labels td.actions { justify-content: flex-end; flex-wrap: wrap; }
+  table.table.has-labels td.actions::before { content: none; }
+  table.table.has-labels td[colspan] { display: block; text-align: center; }
+  table.table.has-labels td[colspan]::before { content: none; }
+  /* a label/value list (a report's "Invoice 12 / Total ৳500" rows) has no
+     header row: it stays two neat columns instead of one long stack */
+  table.table.has-labels.no-head th,
+  table.table.has-labels.no-head td { padding: 7px 12px; }
+  table.table.has-labels.no-head tr { padding: 0; }
+  table.table.has-labels.no-head td:first-child { flex: 1 1 auto; justify-content: flex-start; text-align: start; }
+  table.table.has-labels.no-head td:first-child::before { content: none; }
+  table.table.has-labels.no-head td:last-child { flex: 0 1 auto; text-align: end; justify-content: flex-end; }
+  table.table.has-labels tr.low { background: #fff7ed; }
+  table.table.has-labels tr.low:hover { background: #fff7ed; }
+  table.table.has-labels td.empty { padding: 28px 14px !important; }
+  .table-note { padding: 8px 13px; }
+  /* a line editor (New purchase) is a real grid of inputs: keep the columns and
+     let the wrap scroll, the inputs stay usable that way */
+  .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* the shop orders page on a phone: search and chips on their own lines,
+     the row buttons stay thumb-sized */
+  .shopord-bar .search, .shopord-bar .chips { flex: 1 1 100%; }
+  .shopord-bar #manualBtn { width: 100%; }
+  .shopord-table td.actions { justify-content: flex-end; }
+  .shopord-table td.actions .icon-btn { width: 40px; height: 40px; }
+  .pick-row { padding: 12px; }
+  .inline-field { min-width: 0; width: 100%; }
+
+  /* the backup page on a phone: the log keeps a fixed height and scrolls
+     inside itself (no long page), the picker is a full-width tap target */
+  .bak-scroll { max-height: 62vh; }
+  .bak-table thead { display: none; }
+  .bak-table tr { margin: 8px 10px; }
+  .bak-table td.bak-who { max-width: none; }
+  .file-drop { padding: 13px; }
+  .up-tables { max-height: 112px; }
+  .pager .btn { min-width: 44px; }
+
+  /* the stock page on a phone: Save stays at the bottom of the screen (a
+     sticky bar), the +/- buttons are thumb-sized, and the log is a card list */
+  .stock-card .card-body { padding: 13px; }
+  .stock-form { grid-template-columns: minmax(0, 1fr); }
+  .stock-submit {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 2px -13px -13px;
+    padding: 10px 13px calc(10px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+  .stock-submit .btn { width: 100%; padding: 13px 14px; font-size: 15px; }
+  .qty-step .qty-btn { width: 52px; flex-basis: 52px; font-size: 22px; }
+  .qty-step input { font-size: 22px; }
+  .stock-toolbar .search { flex: 1 1 100%; }
+  .stock-toolbar .chips { flex: 1 1 100%; }
+  .stock-toolbar .select-inline { flex: 1 1 100%; max-width: none; width: 100%; }
+  .picked-name { white-space: normal; }
+
+  /* a form with two columns must never squeeze a phone: one column */
+  .form-grid.cols-2-sm { grid-template-columns: minmax(0, 1fr); }
+  .form-grid > .field { grid-column: 1 / -1 !important; }
+  /* the primary action of a form sits at the bottom, full width - easy to
+     reach with a thumb instead of a small button in a corner */
+  .form-grid .btn-row { grid-column: 1 / -1; }
+  .form-grid .btn-row .btn { flex: 1 1 100%; padding: 12px 14px; font-size: 14px; }
+  .seg label { padding: 11px 10px; font-size: 14px; }
+  .qty-big input { font-size: 22px; padding: 13px; }
+
+  /* the printed sheet stays readable, it just stops being 820px wide */
+  .invoice-sheet { padding: 18px 14px; }
+  .invoice-sheet .co-name { font-size: 17px; }
+  .invoice-sheet .inv-head { gap: 10px; }
+  .invoice-sheet .inv-totals { min-width: 0; flex-basis: 100%; }
+
+  /* cards that rely on a fixed two-column layout */
+  /* stat cards: as many as fit (2 on a phone, 1 on a very small one) */
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .stat .value { overflow-wrap: anywhere; }
+  .page-head { gap: 8px; }
+  .page-head > .btn { flex: 1 1 auto; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .fact-grid, .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts dt { margin-top: 4px; }
+  .modal-body { max-height: 76vh; }
+  .toasts { inset-inline: 12px; max-width: none; }
+}
+
+@media (max-width: 560px) {
+  .toolbar .search { max-width: none; flex: 1 1 100%; }
+  .toolbar .count { margin-inline-start: 0; }
+  .page-head { align-items: flex-start; }
+  /* the top bar runs out of room: the language button stays, tighter */
+  .topbar { gap: 8px; padding: 0 12px; }
+  .topbar select, .lang-select { min-width: 0; max-width: 104px; padding: 5px 6px; font-size: 12.5px; }
+  .login-lang { top: 12px; inset-inline-end: 12px; }
+  #roleBadge { display: none; }
+  h1 { font-size: 18px; }
+  .stat { padding: 12px 13px; }
+  .stat .value { font-size: 16px; }
+}
+
+/* a phone in a pocket: 320-420px */
+@media (max-width: 420px) {
+  .content { padding: 10px; }
+  .card { border-radius: 10px; }
+  .page-head h1 { font-size: 17px; }
+  .btn-row .btn, .btn-row .btn-primary { flex: 1 1 100%; }
+  /* cart lines: the controls go under the name, never off-screen */
+  .cart-item { grid-template-columns: minmax(0, 1fr); }
+  .cart-item .ci-controls { flex-wrap: wrap; }
+  .cart-item input { width: 58px; }
+  .cart-item .money { min-width: 0 !important; }
+  .pos-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+  .total-box { padding: 10px 12px; }
+  .invoice-sheet { padding: 16px; }
+  .invoice-sheet .inv-meta { text-align: start; }
+  .invoice-sheet table { font-size: 12px; }
+  .invoice-sheet table th, .invoice-sheet table td { padding: 6px; }
+  .modal-backdrop { padding: 10px; }
+  .modal-body { max-height: 80vh; }
+  .toasts { inset-inline: 8px; }
+}
+
+/* POS and the invoice line editor are two-pane workspaces: on a phone they
+   become one column, and the cart is not squeezed to nothing */
+@media (max-width: 1023px) {
+  .pos-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .pos-grid { max-height: none; }
+  .cart-items { max-height: none; }
+}
+
+/* ----------------------------------------------------------------- RTL */
+html[dir="rtl"] body { direction: rtl; }
+html[dir="rtl"] .invoice-sheet .inv-meta { text-align: start; }
+html[dir="rtl"] .sidebar { border-inline-end: 1px solid #1e293b; }
+html[dir="rtl"] table.table th,
+html[dir="rtl"] table.table td { text-align: right; }
+html[dir="rtl"] table.table td.num,
+html[dir="rtl"] table.table th.num,
+html[dir="rtl"] table.table td.actions { text-align: left; }
+html[dir="rtl"] input,
+html[dir="rtl"] select,
+html[dir="rtl"] textarea { text-align: right; }
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] input[type="email"] { direction: ltr; text-align: right; }
+
+/* ------------------------------------------------- shop order desk & chips */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.chip-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: #334155;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip-btn:hover { border-color: var(--brand-600); color: var(--brand-600); }
+.chip-btn.on { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }
+.chip-btn.on .text-muted { color: #e0e7ff; }
+
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 14px; font-size: 13px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 500; }
+
+.modal.wide { max-width: 720px; }
+
+.btn.sm { padding: 5px 10px; font-size: 12.5px; }
+
+.msg-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+}
+.msg-card.unread { border-color: #fcd34d; background: #fffdf5; }
+.msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.msg-head .spacer { flex: 1 1 auto; }
+.msg-sub { font-size: 12.5px; font-weight: 600; color: #475569; }
+.msg-body { font-size: 13px; margin: 4px 0 8px; white-space: pre-wrap; }

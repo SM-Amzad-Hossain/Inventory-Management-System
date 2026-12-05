@@ -116,6 +116,18 @@
             $("orderForm").onsubmit = placeOrder;
         }
 
+        /** The receipt page - the last step for both the first try and a retry. */
+        function placeDone(order) {
+            const method = (document.querySelector('input[name="pay"]:checked') || {}).value || "cod";
+            Store.clearCart();
+            const q = new URLSearchParams({
+                no: (order && order.order_no) || "",
+                total: String((order && order.total) || 0),
+                pay: method
+            });
+            location.href = "shop-order.html?" + q.toString();
+        }
+
         async function placeOrder(e) {
             e.preventDefault();
             if (busy) return;
@@ -140,33 +152,34 @@
             const details = { name, phone, email: $("email").value.trim(), address };
             Store.saveAddress(details);
 
+            const order = {
+                p_order: {
+                    name,
+                    phone,
+                    email: details.email || null,
+                    address,
+                    note: $("note").value.trim() || null,
+                    payment_method: method,
+                    payment_ref: $("pref").value.trim() || null
+                },
+                p_items: lines.map((l) => ({ product_id: num(l.product_id), qty: num(l.qty) }))
+            };
             try {
-                // the database re-reads every price and checks the stock itself
-                const res = must(await db.rpc("place_order", {
-                    p_order: {
-                        name,
-                        phone,
-                        email: details.email || null,
-                        address,
-                        note: $("note").value.trim() || null,
-                        payment_method: method,
-                        payment_ref: $("pref").value.trim() || null
-                    },
-                    p_items: lines.map((l) => ({ product_id: num(l.product_id), qty: num(l.qty) }))
-                }));
-                const order = Array.isArray(res) ? res[0] : res;
-                Store.clearCart();
-                const q = new URLSearchParams({
-                    no: (order && order.order_no) || "",
-                    total: String((order && order.total) || 0),
-                    pay: method
-                });
-                location.href = "shop-order.html?" + q.toString();
+                // the database re-reads every price and checks the stock itself.
+                // kept as a retry so the stock-CHECK card can place this very
+                // order after it fixes the rule (nothing is typed twice)
+                window.stockRetry = () => db.rpc("place_order", order).then(({ data, error }) => {
+                    if (error) throw error;
+                    placeDone(Array.isArray(data) ? data[0] : data);
+                }, reportError);
+                const res = must(await db.rpc("place_order", order));
+                placeDone(Array.isArray(res) ? res[0] : res);
             } catch (err) {
                 busy = false;
                 btn.disabled = false;
                 btn.textContent = tr("shop.placeOrder");
-                toast(errorMessage(err), "bad", 7000);
+                // reportError offers the stock-rule card when that is the cause
+                reportError(err);
             }
         }
 
