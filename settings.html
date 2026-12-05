@@ -338,6 +338,10 @@
                 '<input id="website" maxlength="120" value="' + esc(s.website || "") + '"></div>' +
                 '<div class="field" style="grid-column:1/-1"><label for="address">' + esc(tr("set.address")) + "</label>" +
                 '<input id="address" maxlength="200" value="' + esc(s.address || "") + '"></div>' +
+                '<div class="field" style="grid-column:1/-1"><label for="logo_url">' + esc(tr("set.logoUrl")) + "</label>" +
+                '<input id="logo_url" maxlength="600" placeholder="https://…/logo.png" value="' + esc(s.logo_url || "") + '">' +
+                '<div class="note">' + esc(tr("set.logoHint")) + "</div>" +
+                '<div class="logo-preview" id="logoPreview"></div></div>' +
                 '<div class="field" style="grid-column:1/-1"><label for="slogan">' + esc(tr("set.slogan")) + "</label>" +
                 '<input id="slogan" maxlength="120" value="' + esc(s.slogan || "") + '"></div>' +
                 '<div class="field" style="grid-column:1/-1"><label for="footer">' + esc(tr("set.footer")) + "</label>" +
@@ -399,6 +403,8 @@
 
             applyLang();
             $("setForm").onsubmit = saveSettings;
+            paintLogoPreview();
+            $("logo_url").oninput = debounce(paintLogoPreview, 250);
             if ($("saveShopBtn")) $("saveShopBtn").onclick = saveShop;
             $("pwForm").onsubmit = changeMyPassword;
             $("signOutBtn").onclick = () => logout();
@@ -488,6 +494,27 @@
             }
         }
 
+        /** Show exactly what the sidebar will show: the image in its tile, or
+            the initials when the box is empty / the link does not load. */
+        function paintLogoPreview() {
+            const host = $("logoPreview");
+            if (!host) return;
+            const url = $("logo_url").value.trim();
+            const name = $("company_name").value.trim() || "My Company";
+            if (!url) {
+                host.innerHTML = '<div class="brand-logo">' + esc(initials(name)) + "</div>" +
+                    '<span class="note">' + esc(tr("set.logoEmpty")) + "</span>";
+                return;
+            }
+            host.innerHTML = '<div class="brand-logo img"><img src="' + esc(url) + '" alt=""></div>' +
+                '<span class="note">' + esc(tr("set.logoPreview")) + "</span>";
+            const img = host.querySelector("img");
+            if (img) img.onerror = () => {
+                host.innerHTML = '<div class="brand-logo">' + esc(initials(name)) + "</div>" +
+                    '<span class="note bad-text">' + esc(tr("set.logoBroken")) + "</span>";
+            };
+        }
+
         async function saveSettings(e) {
             e.preventDefault();
             const patch = {
@@ -504,7 +531,8 @@
                 invoice_prefix: $("invoice_prefix").value.trim() || "INV",
                 vat_percent: num($("vat_percent").value),
                 locale: $("locale").value,
-                show_qr: $("show_qr").checked
+                show_qr: $("show_qr").checked,
+                logo_url: $("logo_url").value.trim() || null
             };
             try {
                 await Settings.save(patch);
