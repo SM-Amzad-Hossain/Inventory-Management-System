@@ -172,6 +172,12 @@
 
         (async function main() {
             await shopBoot("cart");
+            // the same freshness check as the cart page: an order must never be
+            // placed for something the shop no longer has
+            const gone = await Store.pruneCart();
+            if (gone.length) {
+                toast(tr("shop.removedSoldOut", { p: gone.join(", ") }), "warn", 7000);
+            }
             paint();
             document.addEventListener("shoplang", paint);
         })();
