@@ -337,10 +337,36 @@ survive a reload without an account. Prices are **never** taken from the browser
 order, then stores the order. Nothing is charged at that point.
 
 **The order desk.** New orders appear in `shop-orders.html` (sidebar → Sell → Shop
-orders) with a red count of unread messages. *Make invoice* calls `confirm_order()`,
-which writes a normal sales invoice through `save_sale()` — so the stock leaves and the
-money is posted exactly like a counter sale — and links the invoice back to the order.
-Confirming twice is harmless; a cancelled order cannot be invoiced.
+orders). The list draws **ten rows a page** with a pager and asks the database for that
+page (`.range()` + `count: "exact"`), so a shop with 3000 orders opens as fast as one
+with 30; the status chips and the *24 order(s)* badge take their numbers from
+`order_counts()`, not from the rows on screen, and the search / status chip are part of
+the query. Nothing on the page scrolls inside a fixed box any more — the messages are
+five a page with the same pager.
+
+Each order has two ways to move:
+
+* **automatic — the next step.** One arrow per row (and a button in the order detail)
+  walks the line `new → confirmed → packed → delivered`; the same `set_order_status()`
+  is behind the phone and the database, and `ShopStatus.next()` in `core.js` draws the
+  arrow, so the two cannot disagree.
+* **manual — set the status.** The pencil on a row opens every status with the blocked
+  ones greyed out and explained, for what happened outside the app: the customer rang
+  to cancel, the parcel came back, a status was clicked by mistake.
+
+The rules live in one place, `can_set_order_status()` in `sql/08-rpc.sql`, with a copy
+in `ShopStatus.can()` for the buttons:
+
+* confirming a **not-yet-invoiced** order is still a sale: `set_order_status()` calls
+  `confirm_order()`, so the stock leaves and the money is posted — one transaction, and
+  a stock error rolls the status back too;
+* an order that already has an invoice (`sale_id`) **only moves forward** — confirmed →
+  packed → delivered; it is never cancelled and never sent back to `new`;
+* an order without an invoice may be set to any of the five (that is the manual case);
+* every manual change is written to the activity log with `old -> new`.
+
+Run `sql/08-rpc.sql` after 01 … 07 to get `set_order_status()`, `order_counts()`,
+`order_next_status()` and `can_set_order_status()`.
 
 **Shop settings.** `settings.html` → *Shop website* edits the shop name, banner, about
 text, phone / WhatsApp / email / address, delivery charge, minimum order, free-delivery

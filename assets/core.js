@@ -563,6 +563,21 @@ const ShopStatus = {
     if (status === "new") return "warn";
     return "info";
   },
+  /** The status that comes next, or null at the end of the line. */
+  next(status) {
+    return { new: "confirmed", confirmed: "packed", packed: "delivered" }[status] || null;
+  },
+  /** An invoiced order must not be cancelled or sent back: forward only. */
+  locked(order) {
+    return !!(order && order.sale_id);
+  },
+  /** Can this order go to that status? The same rule as can_set_order_status()
+      in sql/08-rpc.sql, so the button and the database agree. */
+  can(order, status) {
+    if (!order || !status || status === order.status) return false;
+    if (ShopStatus.locked(order)) return ["packed", "delivered"].includes(status) && order.status !== "delivered";
+    return true;
+  },
   pay(method) {
     const map = { cod: "shop.cod", bkash: "shop.bkash", nagad: "shop.nagad", bank: "shop.bank" };
     return map[method] || "shop.cod";

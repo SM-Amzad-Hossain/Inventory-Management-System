@@ -443,6 +443,43 @@ td.empty {
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; white-space: nowrap; }
 .toolbar .count { margin-inline-start: auto; color: var(--muted); font-size: 12.5px; }
 
+/* ------------------------------------------------------ shop orders page
+   One column: the order list takes the width and the messages sit under it.
+   Nothing on the page scrolls on its own; the list is ten rows + a pager, the
+   messages are five + a pager, so the page itself stays short. */
+.shopord-card { min-width: 0; }
+.shopord-bar { gap: 8px; }
+.shopord-bar .search { flex: 1 1 220px; max-width: none; }
+.shopord-bar .chips { flex: 1 1 auto; }
+.shopord-table td.actions { white-space: nowrap; }
+.shopord-table td.actions .icon-btn { margin-inline-start: 2px; }
+.shopord-table td .note { font-size: 11.5px; }
+.msg-pager:not(:empty) { border-top: 1px solid var(--line); }
+
+/* the status picker: every state, the blocked ones explained, not hidden */
+.status-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.pick-row:hover:not(.off) { border-color: var(--brand); background: var(--brand-50); }
+.pick-row.on { border-color: var(--brand); }
+.pick-row.off { cursor: not-allowed; opacity: .55; }
+.pick-row .spacer { flex: 1 1 auto; }
+.pick-row .note { font-size: 11.5px; }
+
+/* a one-line "label + control" that still wraps on a phone */
+.inline-field { min-width: 180px; }
+
 /* one page of rows at a time (activity log, stock movements) */
 .pager {
   display: flex;
@@ -1109,6 +1146,15 @@ td.empty {
   /* a line editor (New purchase) is a real grid of inputs: keep the columns and
      let the wrap scroll, the inputs stay usable that way */
   .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* the shop orders page on a phone: search and chips on their own lines,
+     the row buttons stay thumb-sized */
+  .shopord-bar .search, .shopord-bar .chips { flex: 1 1 100%; }
+  .shopord-bar #manualBtn { width: 100%; }
+  .shopord-table td.actions { justify-content: flex-end; }
+  .shopord-table td.actions .icon-btn { width: 40px; height: 40px; }
+  .pick-row { padding: 12px; }
+  .inline-field { min-width: 0; width: 100%; }
 
   /* the backup page on a phone: the log keeps a fixed height and scrolls
      inside itself (no long page), the picker is a full-width tap target */
