@@ -29,7 +29,7 @@
         /* a backup file is read into memory before anything is written, so an
            accidental 200 MB video does not freeze the tab */
         const MAX_BACKUP_MB = 25;
-        const PAGE_SIZE = 25;
+        const PAGE_SIZE = 10;      // ten rows, then the pager decides the rest
 
         const state = {
             logs: [],
@@ -119,11 +119,8 @@
                 "<th>" + esc(tr("bak.entity")) + "</th>" +
                 "<th>" + esc(tr("bak.detail")) + "</th>" +
                 '</tr></thead><tbody id="rows"></tbody></table></div>' +
-                '<div class="pager hidden" id="pager">' +
-                '<button class="btn btn-sm" id="prevBtn" type="button">' + esc(tr("common.prev") || "‹") + "</button>" +
-                '<span class="pager-text" id="pageText"></span>' +
-                '<button class="btn btn-sm" id="nextBtn" type="button">›</button>' +
-                "</div></div>" +
+                pagerHTML() +
+                "</div>" +
 
                 "</div>"
             );
@@ -168,9 +165,8 @@
             const tb = $("rows");
             if (!tb) return;
             const rows = rowsVisible();
-            const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-            if (state.page > pages) state.page = pages;
-            if (state.page < 1) state.page = 1;
+            const paged = pageSlice(rows, state.page, PAGE_SIZE);
+            state.page = paged.page;
 
             $("count").textContent = countable(rows.length, state.logs.length);
 
@@ -179,8 +175,7 @@
                     esc(tr(state.logs.length ? "bak.noMatchFilter" : "bak.empty")) + "</td></tr>";
             } else {
                 const kind = { create: "ok", update: "info", delete: "bad", login: "", backup: "warn" };
-                const from = (state.page - 1) * PAGE_SIZE;
-                const slice = rows.slice(from, from + PAGE_SIZE);
+                const slice = paged.rows;
                 /* every cell carries its own label, because on a phone the
                    table becomes a card (.has-labels) and a label is also what
                    tells 5 columns apart when the header has scrolled away */
@@ -200,13 +195,7 @@
                     .join("");
             }
 
-            const pager = $("pager");
-            if (pager) {
-                pager.classList.toggle("hidden", pages < 2);
-                $("pageText").textContent = tr("common.page", { n: state.page, total: pages });
-                $("prevBtn").disabled = state.page <= 1;
-                $("nextBtn").disabled = state.page >= pages;
-            }
+            paintPager(document.querySelector("[data-pager]"), paged.page, paged.pages);
         }
 
         function wireLog() {
@@ -231,18 +220,13 @@
                 };
             });
             paintSort();
-            $("prevBtn").onclick = () => {
-                state.page--;
+            /* one page of ten rows; a page change starts at the top of the list */
+            wirePager(document.querySelector("[data-pager]"), (dir) => {
+                state.page += dir;
                 renderRows();
                 const s = $("logScroll");
                 if (s) s.scrollTop = 0;
-            };
-            $("nextBtn").onclick = () => {
-                state.page++;
-                renderRows();
-                const s = $("logScroll");
-                if (s) s.scrollTop = 0;
-            };
+            });
         }
 
         async function clearLog() {

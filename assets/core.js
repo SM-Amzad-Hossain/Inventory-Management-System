@@ -581,6 +581,48 @@ function optionList(items, selected, { emptyLabel } = {}) {
   return html;
 }
 
+/* ---------------------------------------------------------------- paging
+   A long list (the activity log, the stock movements) shows one page at a
+   time, not one endless scroll. Both pages use these three helpers so the
+   pager looks and behaves the same in both places. */
+function pagerHTML() {
+  return (
+    '<div class="pager hidden" data-pager>' +
+    '<button class="btn btn-sm" type="button" data-prev>' + esc(tr("common.prev")) + "</button>" +
+    '<span class="pager-text" data-page-text></span>' +
+    '<button class="btn btn-sm" type="button" data-next>' + esc(tr("common.next")) + "</button>" +
+    "</div>"
+  );
+}
+
+/** The rows of the current page, and how many pages there are in all. */
+function pageSlice(list, page, size) {
+  const pages = Math.max(1, Math.ceil((list || []).length / size));
+  const n = Math.min(Math.max(1, page | 0), pages);
+  return { rows: (list || []).slice((n - 1) * size, n * size), page: n, pages };
+}
+
+/** Draw "Page 2 of 5" and disable the ends. */
+function paintPager(host, page, pages) {
+  if (!host) return;
+  host.classList.toggle("hidden", pages < 2);
+  const text = host.querySelector("[data-page-text]");
+  if (text) text.textContent = tr("common.page", { n: page, total: pages });
+  const back = host.querySelector("[data-prev]");
+  const next = host.querySelector("[data-next]");
+  if (back) back.disabled = page <= 1;
+  if (next) next.disabled = page >= pages;
+}
+
+/** go(-1) / go(+1) from the two buttons. */
+function wirePager(host, go) {
+  if (!host) return;
+  const back = host.querySelector("[data-prev]");
+  const next = host.querySelector("[data-next]");
+  if (back) back.onclick = () => go(-1);
+  if (next) next.onclick = () => go(1);
+}
+
 /* ---------------------------------------------------------- print a report
    A stock report, a sales report, anything with a table: printed on the same
    "sheet" as a sale invoice (company header, the report table, totals, the

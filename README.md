@@ -371,11 +371,22 @@ backup **back in**:
   reported as *n rows imported* or *ok imported / failed*.
 * the import itself is written to the activity log, so the next person can see it.
 
-The activity log on the same page stays short: it draws **25 rows at a time** with a
-pager, and the body scrolls inside its own card (sticky column headers) instead of
-growing the page — on a phone that card is a fixed-height area of 62vh. Rows still turn
-into *label → value* cards ≤700px, the column heads sort on click, and the search /
-action filter are unchanged. The count reads `25 / 480` rather than "items".
+The activity log on the same page stays short: it draws **10 rows at a time** with a
+pager (*Page 2 of 48*, Previous / Next), and the body scrolls inside its own card
+(sticky column headers) instead of growing the page — on a phone that card is a
+fixed-height area of 62vh. Rows still turn into *label → value* cards ≤700px, the column
+heads sort on click, and the search / action filter are unchanged. The count reads
+`10 / 480` rather than "items".
+
+**Paging is one shared thing.** `pagerHTML()`, `pageSlice()`, `paintPager()` and
+`wirePager()` in `core.js` draw and drive the pager, so *Activity log* and *Stock In /
+Out → Recent movements* look and behave the same. Stock movements page **in the
+database** (`.range(0, 9)` + `count: "exact"`), so the pager knows the real total
+(`1–10 / 23`) without loading every row; the type chip, the date range and the search
+are all part of that query, and each starts again at page 1. A search there filters on
+the note plus every product whose name/SKU matches (`product_id.in.(…)`), because
+`products(name,sku)` is a join and cannot be reached by `or()` on the movement row.
+After a save the log jumps to page 1, where the new movement is.
 
 ## Page loads and the per-tab cache
 
