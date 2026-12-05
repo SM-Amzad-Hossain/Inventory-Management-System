@@ -323,7 +323,7 @@
                     ? n.map((x) => '<div class="list-row"><span>' + esc(fmtDate(x.date)) + " · " + stars(x.rating) + "</span><span>" + esc(x.note || "") + "</span></div>").join("")
                     : '<p class="note">' + esc(tr("emp.noNotes")) + "</p>") +
                 "</div>" +
-                '<form id="noteForm" class="form-grid mt-2" style="grid-template-columns:auto 1fr auto;align-items:end">' +
+                '<form id="noteForm" class="form-grid mt-2" style="align-items:end">' +
                 '<div class="field"><label for="nrate">' + esc(tr("emp.rating")) + "</label>" +
                 '<input id="nrate" type="number" min="1" max="5" value="3" style="width:80px"></div>' +
                 '<div class="field"><label for="ntext">' + esc(tr("emp.feedback")) + "</label>" +
@@ -337,7 +337,7 @@
                         (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(tr("common.view")) + "</a>" : "") + "</div>").join("")
                     : '<p class="note">' + esc(tr("emp.noDocs")) + "</p>") +
                 "</div>" +
-                '<form id="docForm" class="form-grid mt-2" style="grid-template-columns:1fr 1fr auto;align-items:end">' +
+                '<form id="docForm" class="form-grid mt-2" style="align-items:end">' +
                 '<div class="field"><label for="dtitle">' + esc(tr("emp.docTitle")) + "</label>" +
                 '<input id="dtitle" maxlength="120" required></div>' +
                 '<div class="field"><label for="durl">' + esc(tr("emp.docUrl")) + "</label>" +
@@ -438,13 +438,13 @@
             body.innerHTML =
                 '<div class="grid cols-2">' +
                 '<div><h3>' + esc(tr("common.department")) + "</h3>" +
-                '<form id="dForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<form id="dForm" class="form-grid" style="align-items:end">' +
                 '<div class="field"><label for="dname">' + esc(tr("emp.deptName")) + "</label>" +
                 '<input id="dname" required maxlength="80"></div>' +
                 '<button class="btn btn-primary" type="submit">' + esc(tr("common.add")) + "</button></form>" +
                 '<div id="dList" class="mt-2"></div></div>' +
                 '<div><h3>' + esc(tr("common.designation")) + "</h3>" +
-                '<form id="gForm" class="form-grid" style="grid-template-columns:1fr auto;align-items:end">' +
+                '<form id="gForm" class="form-grid" style="align-items:end">' +
                 '<div class="field"><label for="gname">' + esc(tr("emp.desigName")) + "</label>" +
                 '<input id="gname" required maxlength="80"></div>' +
                 '<div class="field"><label for="gdept">' + esc(tr("common.department")) + "</label>" +
