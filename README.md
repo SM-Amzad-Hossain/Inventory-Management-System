@@ -572,10 +572,15 @@ that adds every missing column to tables that already exist. It is safe to run a
 (on *New sale* / POS, usually when the last pieces go) — an older install has a `CHECK`
 on `products` written as `quantity > 0`, so the sale that takes the stock to **0** is
 refused. 0 is a normal state (out of stock, you can buy it again), and the app never goes
-below 0 because `save_sale()` refuses to sell more than there is. The upgrade block in
-`sql/01-schema.sql` now relaxes exactly that bound — `> 0` becomes `>= 0`, any other
-bound in the same CHECK (e.g. `quantity < 1000`) is kept, and a healthy database is left
-untouched.
+below 0 because `save_sale()` refuses to sell more than there is.
+
+**The fix is in `sql/02-stock-trigger.sql`, not in `01`.** `relax_stock_check()` there
+rewrites exactly that bound — `> 0` becomes `>= 0` (and the reversed `0 < quantity`
+becomes `0 <= quantity`), any other bound in the same CHECK (e.g. `quantity < 1000`) is
+kept, and a healthy database is left untouched. `01-schema.sql` creates the *new* tables'
+rule already relaxed, but **nothing in 01 changes a CHECK that already exists**, so
+re-running 01 on an old database leaves the error in place. (The in-app message used to
+send you to `01-schema.sql`; it now names `02` — verified on a real Postgres, see below.)
 
 Two ways to fix it:
 
