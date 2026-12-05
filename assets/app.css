@@ -102,6 +102,16 @@ p { margin: 0 0 10px; }
   font-size: 15px;
 }
 
+/* an uploaded logo sits in the same 34px tile, on a light plate so a dark or
+   transparent PNG still reads against the navy sidebar */
+.brand-logo.img {
+  background: #f8fafc;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
+}
+.brand-logo.img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.brand-logo.img.empty { background: linear-gradient(135deg, #6366f1, #22d3ee); }
+
 .brand-text { min-width: 0; }
 .brand-name {
   color: #fff;
@@ -139,6 +149,42 @@ p { margin: 0 0 10px; }
 .nav a:hover { background: var(--side-2); color: #fff; text-decoration: none; }
 .nav a.active { background: var(--brand-600); color: #fff; }
 .nav a.active svg { opacity: 1; }
+/* ------------------------------------------------ the foot of the sidebar
+   Settings and Log out, pinned under the last menu group with the same look
+   as a nav link. Log out is a button (it does something) but reads as the
+   last row of the menu. */
+.side-foot {
+  margin-top: auto;
+  padding: 10px 8px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-foot a,
+.side-foot .side-logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+.side-foot a:hover,
+.side-foot .side-logout:hover { background: var(--side-2); color: #fff; text-decoration: none; }
+.side-foot a.active { background: var(--brand-600); color: #fff; }
+.side-foot svg { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+.side-foot .side-logout:hover { background: rgba(220, 38, 38, .2); color: #fecaca; }
+.side-foot .side-logout:hover svg { opacity: 1; }
+
 .nav .nav-badge {
   margin-inline-start: auto;
   background: #ef4444;
@@ -476,6 +522,23 @@ td.empty {
 .pick-row.off { cursor: not-allowed; opacity: .55; }
 .pick-row .spacer { flex: 1 1 auto; }
 .pick-row .note { font-size: 11.5px; }
+
+/* Settings -> Company profile: the logo preview, drawn exactly like the
+   sidebar tile so what you see is what you get */
+.logo-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.logo-preview .brand-logo { background: var(--side); }
+.logo-preview .brand-logo.img { background: #f8fafc; box-shadow: inset 0 0 0 1px var(--line); }
+.logo-preview .note { font-size: 12px; }
+.logo-preview .note.bad-text, .bad-text { color: var(--bad); }
 
 /* a one-line "label + control" that still wraps on a phone */
 .inline-field { min-width: 180px; }
@@ -1077,6 +1140,11 @@ td.empty {
   .topbar .page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* a wide table becomes a stack of cards - see the @media block below */
   table.table td.actions { white-space: normal; }
+  /* the drawer keeps Settings and Log out reachable at its foot: the top bar
+     is out of reach while the drawer is open, so the sidebar's own pair is
+     the one a thumb uses */
+  .side-foot { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .side-foot a, .side-foot .side-logout { min-height: 44px; font-size: 14.5px; }
 }
 
 /* phone: one column everywhere, tables read as cards */
