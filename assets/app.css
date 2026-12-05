@@ -478,6 +478,14 @@ td.empty {
 .mt-0 { margin-top: 0; } .mt-1 { margin-top: 8px; } .mt-2 { margin-top: 16px; }
 .mb-0 { margin-bottom: 0; } .mb-1 { margin-bottom: 8px; } .mb-2 { margin-bottom: 16px; }
 .hidden { display: none !important; }
+/* in the DOM for a screen reader and for a form post, not on the screen */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
 
 /* ------------------------------------------------------------- login page */
 .login-page {
@@ -681,6 +689,71 @@ td.empty {
 /* a quantity field that is easy to tap and read at arm's length */
 .qty-big input { font-size: 20px; font-weight: 700; padding: 12px 14px; text-align: center; }
 
+/* --------------------------------------------------------- stock page
+   Stock In / Out on any screen. The layout is fluid, not fixed:
+     >=1180px   form (2fr) beside the movement log (3fr)
+     701-1179   one column: form, then the log
+     <=700      the same, with a sticky Save bar on a phone
+   Nothing here relies on hover or on a pointer. */
+.stock-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.stock-form { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stock-card .card-body { padding: 16px; }
+
+/* the picked product: a card, not a dropdown - it shows the stock you are
+   about to change */
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 9px 11px;
+  min-height: 52px;
+}
+.picked.empty { color: var(--muted); font-size: 12.5px; border-style: dashed; }
+.picked-ico {
+  width: 32px; height: 32px; flex: 0 0 32px;
+  border-radius: 9px; display: grid; place-items: center;
+  background: var(--brand-50); color: var(--brand);
+}
+.picked-ico svg { width: 17px; height: 17px; }
+.picked-main { min-width: 0; flex: 1 1 auto; }
+.picked-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picked-sub { font-size: 11.5px; color: var(--muted); }
+.picked-stock {
+  display: flex; align-items: baseline; gap: 4px;
+  font-variant-numeric: tabular-nums; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); flex: 0 0 auto;
+}
+.picked-stock .n { font-size: 16px; font-weight: 700; }
+.picked-stock .u { font-size: 11px; color: var(--muted); }
+.picked-stock.ok { border-color: #a7f3d0; background: var(--ok-bg); color: var(--ok); }
+.picked-stock.warn { border-color: #fde68a; background: var(--warn-bg); color: var(--warn); }
+.picked-stock.bad { border-color: #fecaca; background: var(--bad-bg); color: var(--bad); }
+
+/* quantity: big box, +/- on either side (a thumb does not type "3") */
+.qty-step { display: flex; align-items: stretch; gap: 8px; }
+.qty-step input { text-align: center; font-size: 20px; font-weight: 700; padding: 12px 10px; }
+.qty-step .qty-btn {
+  width: 46px; height: auto; flex: 0 0 46px; font-size: 20px; line-height: 1;
+  border-radius: var(--radius-sm);
+}
+.stock-submit .btn { min-height: 44px; font-size: 14.5px; }
+
+/* the log */
+.stock-toolbar { gap: 8px; }
+.stock-toolbar .search { flex: 1 1 180px; max-width: none; }
+.stock-toolbar .select-inline { flex: 0 0 auto; }
+.mv-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; vertical-align: 1px; }
+.mv-dot.in { background: var(--ok); }
+.mv-dot.out { background: var(--bad); }
+
 /* --------------------------------------------------------------- print */
 .invoice-sheet {
   background: #fff;
@@ -790,6 +863,15 @@ td.empty {
 /* wide desktop: a little more room, but the sheet stays readable */
 @media (min-width: 1600px) {
   .content { max-width: 1520px; }
+}
+
+/* the stock page: two panes only when there is room for both */
+@media (max-width: 1179px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 1180px) {
+  /* a long log scrolls on its own, so the form stays reachable */
+  .stock-log .table-wrap { max-height: min(70vh, 720px); overflow-y: auto; }
 }
 
 /* laptop: four stat cards become two */
@@ -909,6 +991,27 @@ td.empty {
   /* a line editor (New purchase) is a real grid of inputs: keep the columns and
      let the wrap scroll, the inputs stay usable that way */
   .table-wrap:has(> table.keep-grid) { overflow-x: auto; }
+
+  /* the stock page on a phone: Save stays at the bottom of the screen (a
+     sticky bar), the +/- buttons are thumb-sized, and the log is a card list */
+  .stock-card .card-body { padding: 13px; }
+  .stock-form { grid-template-columns: minmax(0, 1fr); }
+  .stock-submit {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 2px -13px -13px;
+    padding: 10px 13px calc(10px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+  .stock-submit .btn { width: 100%; padding: 13px 14px; font-size: 15px; }
+  .qty-step .qty-btn { width: 52px; flex-basis: 52px; font-size: 22px; }
+  .qty-step input { font-size: 22px; }
+  .stock-toolbar .search { flex: 1 1 100%; }
+  .stock-toolbar .chips { flex: 1 1 100%; }
+  .stock-toolbar .select-inline { flex: 1 1 100%; max-width: none; width: 100%; }
+  .picked-name { white-space: normal; }
 
   /* a form with two columns must never squeeze a phone: one column */
   .form-grid.cols-2-sm { grid-template-columns: minmax(0, 1fr); }

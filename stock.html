@@ -17,11 +17,21 @@
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
     <script>
-        const state = { products: [], movements: [], search: "" };
+        const state = {
+            products: [],
+            movements: [],
+            search: "",        // product search in the picker
+            mvSearch: "",      // movement search
+            mvType: "",        // "" | "IN" | "OUT"
+            mvRange: "",       // "" | "today" | "week" | "month"
+            loading: true,
+            picked: "",        // the selected product id (kept while the list loads)
+            saving: false
+        };
 
         async function loadProducts() {
             state.products = must(
-                await db.from("products").select("id,sku,name,unit,quantity").eq("is_active", true).order("name")
+                await db.from("products").select("id,sku,name,unit,quantity,reorder_level").eq("is_active", true).order("name")
             ) || [];
         }
 
@@ -35,31 +45,76 @@
             ) || [];
         }
 
-        function productOptions(selected) {
-            return (
-                '<option value="">' + esc(tr("pur.selectProduct")) + "</option>" +
-                state.products
-                    .map(
-                        (p) =>
-                            '<option value="' + esc(p.id) + '"' + (String(p.id) === String(selected) ? " selected" : "") + ">" +
-                            esc((p.sku ? p.sku + " · " : "") + p.name) + " (" + Cur.format(p.quantity) + ")</option>"
-                    )
-                    .join("")
-            );
+        /* ------------------------------------------------------------ helpers */
+        const isLow = (p) => num(p.quantity) <= num(p.reorder_level) && num(p.quantity) > 0;
+        const isZero = (p) => num(p.quantity) <= 0;
+        const matches = (p, q) => !q || ((p.sku || "") + " " + (p.name || "")).toLowerCase().includes(q);
+
+        function filteredProducts() {
+            const q = state.search.trim().toLowerCase();
+            return state.products.filter((p) => matches(p, q));
         }
 
+        /** The movements the table shows: type filter + search + date range. */
+        function filteredMovements() {
+            const q = state.mvSearch.trim().toLowerCase();
+            const from = state.mvRange === "today" ? startOfToday()
+                : state.mvRange === "week" ? daysAgo(7)
+                : state.mvRange === "month" ? daysAgo(30) : null;
+            return state.movements.filter((m) => {
+                if (state.mvType && m.type !== state.mvType) return false;
+                if (from && new Date(m.created_at || 0) < from) return false;
+                if (!q) return true;
+                const p = m.products || {};
+                return ((p.name || "") + " " + (p.sku || "") + " " + (m.note || "")).toLowerCase().includes(q);
+            });
+        }
+        function startOfToday() {
+            const d = new Date();
+            d.setHours(0, 0, 0, 0);
+            return d;
+        }
+        function daysAgo(n) {
+            const d = startOfToday();
+            d.setDate(d.getDate() - (n - 1));
+            return d;
+        }
+
+        function stat(kind, icon, label, value) {
+            return '<div class="stat ' + kind + '"><div class="stat-icon">' + (SVG[icon] || "") + "</div>" +
+                '<div><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div></div></div>";
+        }
+
+        /* -------------------------------------------------------------- render */
         function renderShell() {
             const preselect = new URLSearchParams(location.search).get("product") || "";
+            if (preselect && !state.picked) state.picked = preselect;
             Shell.set(
                 '<div class="page-head"><div><h1>' + esc(tr("stock.title")) + "</h1>" +
                 '<div class="sub">' + esc(tr("stock.sub")) + "</div></div>" +
                 '<div class="spacer"></div><a class="btn" href="products.html">' + (SVG.box || "") + esc(tr("nav.products")) + "</a></div>" +
 
-                '<div class="grid cols-2">' +
-                '<div class="card"><div class="card-head"><h2>' + esc(tr("stock.save")) + "</h2></div><div class=\"card-body\">" +
-                '<form id="moveForm" class="form-grid cols-2-sm">' +
-                '<div class="field span-all"><label for="product">' + esc(tr("common.product")) + ' <span class="req">*</span></label>' +
-                '<select id="product" required>' + productOptions(preselect) + "</select></div>" +
+                // the three numbers that tell you whether stock looks right
+                '<div class="grid cols-3 mb-2" id="stockStats"></div>' +
+
+                '<div class="grid stock-layout">' +
+
+                /* ------------------------------------------------ the form */
+                '<div class="card stock-card"><div class="card-head"><h2>' + esc(tr("stock.save")) + "</h2></div>" +
+                '<div class="card-body">' +
+                '<form id="moveForm" class="form-grid stock-form">' +
+
+                '<div class="field span-all">' +
+                '<label for="prodSearch">' + esc(tr("common.product")) + ' <span class="req">*</span></label>' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="prodSearch" type="search" autocomplete="off" list="prodList" placeholder="' + esc(tr("stock.searchPh")) + '">' +
+                "</div>" +
+                '<datalist id="prodList"></datalist>' +
+                // the picked product, with the stock it has right now
+                '<div id="picked" class="picked"></div>' +
+                '<select id="product" class="sr-only" tabindex="-1" aria-hidden="true"></select>' +
+                "</div>" +
+
                 '<div class="field span-all"><label>' + esc(tr("common.type")) + "</label>" +
                 // an In/Out switch instead of a dropdown: on a phone the two
                 // choices are the biggest decision on this screen, and the
@@ -70,60 +125,205 @@
                 '<input type="radio" name="moveType" id="typeOut" value="OUT">' +
                 '<label for="typeOut">' + (SVG.logout || "") + esc(tr("stock.out")) + "</label>" +
                 "</div></div>" +
+
                 '<div class="field span-all qty-big"><label for="qty">' + esc(tr("common.qty")) + ' <span class="req">*</span></label>' +
-                '<input id="qty" type="number" inputmode="decimal" min="0.01" step="0.01" required placeholder="0"></div>' +
+                // a big box with +/- : no keyboard for a simple "3 pcs in"
+                '<div class="qty-step">' +
+                '<button type="button" class="qty-btn" id="qtyMinus" aria-label="−">−</button>' +
+                '<input id="qty" type="number" inputmode="decimal" min="0.01" step="any" required placeholder="0">' +
+                '<button type="button" class="qty-btn" id="qtyPlus" aria-label="+">+</button>' +
+                "</div></div>" +
+
                 '<div class="field span-all"><label for="note">' + esc(tr("common.note")) + " (" + esc(tr("common.optional")) + ")</label>" +
                 '<input id="note" maxlength="160"></div>' +
-                '<div class="field span-all"><div class="note" id="stockNow"></div></div>' +
-                '<div class="btn-row span-all">' +
-                '<button class="btn btn-primary" type="submit" id="moveBtn">' + esc(tr("stock.save")) + "</button></div>" +
+                '<div class="btn-row span-all stock-submit">' +
+                '<button class="btn btn-primary" type="submit" id="moveBtn">' + (SVG.check || "") + esc(tr("stock.save")) + "</button></div>" +
                 "</form></div></div>" +
 
-                '<div class="card"><div class="card-head"><h2>' + esc(tr("stock.recent")) + "</h2></div>" +
-                '<div class="table-wrap"><table class="table"><thead><tr>' +
+                /* --------------------------------------------- the list */
+                '<div class="card stock-log"><div class="card-head"><h2>' + esc(tr("stock.recent")) + "</h2>" +
+                '<div class="spacer"></div><span class="note" id="mvCount"></span></div>' +
+                '<div class="toolbar stock-toolbar">' +
+                '<div class="search">' + (SVG.search || "") +
+                '<input id="mvSearch" type="search" placeholder="' + esc(tr("stock.searchMv")) + '"></div>' +
+                '<div class="chips" id="mvTypeChips"></div>' +
+                '<select id="mvRange" class="select-inline" aria-label="' + esc(tr("stock.recent")) + '">' +
+                '<option value="">' + esc(tr("stock.allTime")) + "</option>" +
+                '<option value="today">' + esc(tr("stock.today")) + "</option>" +
+                '<option value="week">' + esc(tr("stock.week")) + "</option>" +
+                '<option value="month">' + esc(tr("stock.month")) + "</option>" +
+                "</select></div>" +
+                '<div class="table-wrap card-body tight"><table class="table" id="mvTable"><thead><tr>' +
                 "<th>" + esc(tr("common.date")) + "</th>" +
                 "<th>" + esc(tr("common.product")) + "</th>" +
                 "<th>" + esc(tr("common.type")) + "</th>" +
                 '<th class="num">' + esc(tr("common.qty")) + "</th>" +
                 "<th>" + esc(tr("common.note")) + "</th>" +
-                "</tr></thead><tbody id=\"rows\"></tbody></table></div></div>" +
+                '</tr></thead><tbody id="rows"></tbody></table></div></div>' +
                 "</div>" +
 
                 '<div class="card"><div class="card-body"><div class="hint">' + esc(tr("stock.triggerHint")) + "</div></div></div>"
             );
             applyLang();
 
-            $("product").onchange = updateNow;
-            updateNow();
-            $("moveForm").onsubmit = saveMovement;
+            // initial state of the controls
+            $("prodSearch").value = "";
+            $("mvSearch").value = state.mvSearch;
+            $("mvRange").value = state.mvRange;
+            paintChips();
+            paintPicker();
+            wireStock();
+            paintStats();
             renderRows();
         }
 
+        /** The product picker: datalist + the picked card + hidden select. */
+        function paintPicker() {
+            const list = $("prodList");
+            const pick = $("picked");
+            const hidden = $("product");
+            if (!list || !pick || !hidden) return;
+            const found = filteredProducts();
+            list.innerHTML = found
+                .map((p) => '<option value="' + esc(p.name) + '">' + esc((p.sku ? p.sku + " · " : "") + Cur.format(p.quantity) + " " + (p.unit || "pcs")) + "</option>")
+                .join("");
+            hidden.innerHTML = state.products
+                .map((p) => '<option value="' + esc(p.id) + '"' + (String(p.id) === String(state.picked) ? " selected" : "") + ">" + esc(p.name) + "</option>")
+                .join("");
+            const p = state.products.find((x) => String(x.id) === String(state.picked));
+            if (!p) {
+                pick.className = "picked empty";
+                pick.innerHTML = state.loading
+                    ? esc(tr("stock.loading"))
+                    : '<span class="text-muted">' + esc(tr("stock.pick")) + "</span>";
+                return;
+            }
+            const zero = isZero(p);
+            const low = isLow(p);
+            pick.className = "picked";
+            pick.innerHTML =
+                '<div class="picked-ico">' + (SVG.box || "") + "</div>" +
+                '<div class="picked-main"><div class="picked-name">' + esc(p.name) + "</div>" +
+                '<div class="picked-sub">' + esc(p.sku || "") + "</div></div>" +
+                '<div class="picked-stock ' + (zero ? "bad" : low ? "warn" : "ok") + '">' +
+                '<span class="n">' + esc(Cur.format(p.quantity)) + "</span>" +
+                '<span class="u">' + esc(p.unit || tr("common.pcs")) + "</span></div>";
+        }
+
+        /** The three summary cards. */
+        function paintStats() {
+            const host = $("stockStats");
+            if (!host) return;
+            const low = state.products.filter(isLow).length;
+            const zero = state.products.filter(isZero).length;
+            const today = state.movements.filter((m) => new Date(m.created_at || 0) >= startOfToday()).length;
+            host.innerHTML =
+                stat("", "box", tr("stock.totalProducts"), String(state.products.length)) +
+                stat(low ? "warn" : "", "stock", tr("stock.low"), String(low)) +
+                stat(zero ? "bad" : "", "cart", tr("stock.zero"), String(zero)) +
+                stat("info", "receipt", tr("stock.todayMoves"), String(today));
+        }
+
+        function paintChips() {
+            const host = $("mvTypeChips");
+            if (!host) return;
+            const chip = (value, label) =>
+                '<button type="button" class="chip-btn' + (state.mvType === value ? " on" : "") +
+                '" data-mvtype="' + value + '">' + esc(label) + "</button>";
+            host.innerHTML = chip("", tr("stock.all")) + chip("IN", tr("stock.inOnly")) + chip("OUT", tr("stock.outOnly"));
+            host.querySelectorAll("[data-mvtype]").forEach((b) => {
+                b.onclick = () => {
+                    state.mvType = b.getAttribute("data-mvtype");
+                    paintChips();
+                    renderRows();
+                };
+            });
+        }
+
+        function wireStock() {
+            const search = $("prodSearch");
+            search.oninput = () => {
+                state.search = search.value;
+                paintPicker();
+                // typing a full name or SKU picks it without a second tap
+                const q = state.search.trim().toLowerCase();
+                if (!q) return;
+                const hit = state.products.find((p) =>
+                    (p.name || "").toLowerCase() === q || (p.sku || "").toLowerCase() === q);
+                if (hit && String(hit.id) !== String(state.picked)) {
+                    state.picked = String(hit.id);
+                    paintPicker();
+                }
+            };
+            search.onchange = () => {
+                const q = search.value.trim().toLowerCase();
+                const hit = state.products.find((p) => (p.name || "").toLowerCase() === q);
+                if (!hit) return;
+                state.picked = String(hit.id);
+                search.value = hit.name;
+                state.search = "";
+                paintPicker();
+            };
+            $("product").onchange = () => { state.picked = $("product").value; paintPicker(); updateNow(); };
+            $("qtyMinus").onclick = () => stepQty(-1);
+            $("qtyPlus").onclick = () => stepQty(1);
+            $("mvSearch").oninput = (e) => { state.mvSearch = e.target.value; renderRows(); };
+            $("mvRange").onchange = (e) => { state.mvRange = e.target.value; renderRows(); };
+            $("moveForm").onsubmit = saveMovement;
+        }
+
+        /** +/- on the quantity: 1 by default, 0.5 for a half unit when the
+            current value already has a fraction. */
+        function stepQty(dir) {
+            const box = $("qty");
+            const step = String(box.value).includes(".") ? 0.5 : 1;
+            const next = Math.max(0, num(box.value) + dir * step);
+            box.value = next ? r2(next) : "";
+            box.focus({ preventScroll: true });
+        }
+
+        /** Only the picked product's stock number changes - no re-render. */
         function updateNow() {
-            const p = state.products.find((x) => String(x.id) === $("product").value);
-            $("stockNow").textContent = p
-                ? tr("stock.qtyNow") + ": " + Cur.format(p.quantity) + " " + (p.unit || tr("common.pcs"))
-                : "";
+            paintPicker();
         }
 
         function renderRows() {
             const tb = $("rows");
-            if (!state.movements.length) {
-                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("stock.noMatch")) + "</td></tr>";
+            if (!tb) return;
+            const rows = filteredMovements();
+            const count = $("mvCount");
+            if (count) count.textContent = tr("common.showing", { n: rows.length, total: state.movements.length });
+            if (state.loading && !state.movements.length) {
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' + esc(tr("stock.loading")) + "</td></tr>";
                 return;
             }
-            tb.innerHTML = state.movements
+            if (!rows.length) {
+                const filtered = state.mvType || state.mvRange || state.mvSearch.trim();
+                tb.innerHTML = '<tr><td class="empty" colspan="5">' +
+                    esc(tr(filtered ? "stock.noMatchFilter" : "stock.noMatch")) + "</td></tr>";
+                return;
+            }
+            const day = (iso) => {
+                const d = new Date(iso || 0);
+                return d.toDateString() === new Date().toDateString()
+                    ? tr("stock.today") + " · " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+                    : fmtDate(iso, true);
+            };
+            tb.innerHTML = rows
                 .map((m) => {
                     const p = m.products || {};
+                    const inc = m.type === "IN";
                     return (
-                        "<tr>" +
-                        '<td class="text-muted">' + esc(fmtDate(m.created_at, true)) + "</td>" +
-                        "<td>" + esc(p.name || "—") + (p.sku ? ' <span class="note">' + esc(p.sku) + "</span>" : "") + "</td>" +
-                        "<td>" + (m.type === "IN"
+                        '<tr class="' + (inc ? "mv-in" : "mv-out") + '">' +
+                        '<td class="text-muted" data-label="' + esc(tr("common.date")) + '">' + esc(day(m.created_at)) + "</td>" +
+                        '<td data-label="' + esc(tr("common.product")) + '"><span class="mv-dot ' + (inc ? "in" : "out") + '"></span>' +
+                        esc(p.name || "—") + (p.sku ? ' <span class="note">' + esc(p.sku) + "</span>" : "") + "</td>" +
+                        '<td data-label="' + esc(tr("common.type")) + '">' + (inc
                             ? '<span class="badge ok">' + esc(tr("stock.in")) + "</span>"
                             : '<span class="badge bad">' + esc(tr("stock.out")) + "</span>") + "</td>" +
-                        '<td class="num">' + (m.type === "IN" ? "+" : "−") + esc(Cur.format(m.qty)) + "</td>" +
-                        "<td>" + esc(m.note || "—") + "</td>" +
+                        '<td class="num ' + (inc ? "text-ok" : "text-bad") + '" data-label="' + esc(tr("common.qty")) + '">' +
+                        (inc ? "+" : "−") + esc(Cur.format(m.qty)) + "</td>" +
+                        '<td data-label="' + esc(tr("common.note")) + '">' + esc(m.note || "—") + "</td>" +
                         "</tr>"
                     );
                 })
@@ -133,19 +333,28 @@
         async function saveMovement(e) {
             e.preventDefault();
             const btn = $("moveBtn");
-            const productId = $("product").value;
+            const productId = state.picked;
             const qty = num($("qty").value);
             // the In/Out switch: the checked radio, not a <select> any more
             const typeEl = document.querySelector('input[name="moveType"]:checked');
             const type = typeEl ? typeEl.value : "IN";
-            if (!productId) return toast(tr("err.required"), "warn");
-            if (qty <= 0) return toast(tr("err.qty"), "warn");
 
-            const p = state.products.find((x) => String(x.id) === productId);
+            if (!productId) {
+                toast(tr("stock.pick"), "warn");
+                $("prodSearch").focus();
+                return;
+            }
+            if (qty <= 0) {
+                toast(tr("err.qty"), "warn");
+                $("qty").focus();
+                return;
+            }
+            const p = state.products.find((x) => String(x.id) === String(productId));
             if (type === "OUT" && p && qty > num(p.quantity)) {
                 return toast(tr("sell.stockShort", { n: Cur.format(p.quantity), p: p.name }), "warn", 5000);
             }
 
+            state.saving = true;
             btn.disabled = true;
             try {
                 must(
@@ -159,19 +368,24 @@
                 toast(tr("stock.saved"), "ok");
                 $("qty").value = "";
                 $("note").value = "";
-                // a phone keyboard is still open: put the cursor back in the
-                // quantity box so a second movement needs no scrolling
+                state.loading = true;
+                await Promise.all([loadProducts(), loadMovements()]);
+                state.loading = false;
+                // the same product stays picked, so a second movement is one
+                // more tap - and on a phone the keyboard goes straight back to
+                // the quantity box instead of scrolling around
+                paintStats();
+                paintPicker();
+                renderRows();
                 if (window.matchMedia && window.matchMedia("(max-width: 700px)").matches) {
                     $("qty").focus({ preventScroll: true });
                 }
-                await Promise.all([loadProducts(), loadMovements()]);
-                $("product").innerHTML = productOptions(productId);
-                $("product").onchange = updateNow;
-                updateNow();
-                renderRows();
             } catch (err) {
+                state.loading = false;
+                renderRows();
                 reportError(err);
             } finally {
+                state.saving = false;
                 btn.disabled = false;
             }
         }
@@ -181,8 +395,14 @@
             if (!s) return;
             if (!(await requirePermission("products", "view"))) return;
             try {
-                await Promise.all([loadProducts(), loadMovements()]);
+                // the form is usable while the lists load: a phone on a slow
+                // connection sees the shape of the page immediately
                 renderShell();
+                await Promise.all([loadProducts(), loadMovements()]);
+                state.loading = false;
+                paintStats();
+                paintPicker();
+                renderRows();
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
