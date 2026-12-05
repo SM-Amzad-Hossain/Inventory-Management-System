@@ -353,6 +353,24 @@ survive a reload without an account. Prices are **never** taken from the browser
 `place_order()` re-reads every price in the database, checks the stock and the minimum
 order, then stores the order. Nothing is charged at that point.
 
+**Out of stock is not a choice.** The views never publish an exact quantity, only
+`stock_state` (`in` / `low` / `out`), so "out" is a hard stop in three places, and each
+one works without the others:
+
+* the product card is dimmed (`.soldout`) and its picture and name are plain text instead
+  of links, with a grey *Out of stock* label where the button was — there is nothing to tap;
+* `buyable(p)` is checked inside `Store.addToCart()` itself, so a stale card, an old
+  bookmark or the console cannot add the line either — it returns `false` and the page
+  says *Out of stock*;
+* the detail page shows a "sold out, save it to your wishlist" note and no quantity box.
+
+A cart can still go stale (the browser kept it for days, a sale in the owner's app moved
+the stock): `shop-cart.html` and `shop-checkout.html` call `Store.pruneCart()` before they
+paint, which drops the lines that can no longer be bought and refreshes the prices, then
+names what it removed (`shop.removedSoldOut`). With nothing left, checkout shows the empty
+cart instead of the form. `place_order()` was already the last lock — the browser could
+never order more than the stock.
+
 **The order desk.** New orders appear in `shop-orders.html` (sidebar → Sell → Shop
 orders). The list draws **ten rows a page** with a pager and asks the database for that
 page (`.range()` + `count: "exact"`), so a shop with 3000 orders opens as fast as one

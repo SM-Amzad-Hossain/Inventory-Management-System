@@ -6,6 +6,20 @@
 const SHOP_LANG_KEY = "ims.lang";
 
 /* ------------------------------------------------------------- cart/store */
+/**
+ * May this product go in the cart at all?
+ * The public view never shows the real quantity, only `stock_state`
+ * (out | low | in), so "out" is the one hard stop: the shop may not take an
+ * order it knows it cannot fill. `in_stock` is the older boolean, kept as a
+ * fallback for a cached row from before the views were migrated.
+ */
+function buyable(p) {
+  if (!p) return false;
+  if (p.stock_state) return p.stock_state !== "out";
+  if (typeof p.in_stock === "boolean") return p.in_stock;
+  return true;
+}
+
 const Store = {
   CART: "ims.shop.cart",
   WISH: "ims.shop.wish",
@@ -36,7 +50,9 @@ const Store = {
     this.write(this.CART, lines);
     paintCounts();
   },
+  /** Adds the line and returns false when the product is out of stock. */
   addToCart(product, qty = 1) {
+    if (!buyable(product)) return false;
     const lines = this.cart();
     const hit = lines.find((l) => String(l.product_id) === String(product.id));
     if (hit) hit.qty = num(hit.qty) + num(qty);
@@ -50,7 +66,46 @@ const Store = {
         qty: num(qty)
       });
     this.setCart(lines);
+    return true;
   },
+  /**
+   * Drop the lines that can no longer be bought. The cart lives in the
+   * browser, so it can be older than the stock: a product sold out (or was
+   * withdrawn) while the tab sat open. Prices are refreshed too - the database
+   * re-reads them at checkout anyway, so the page should not show an old one.
+   * Returns the names it had to take out; nothing is touched if the catalogue
+   * cannot be read.
+   */
+  async pruneCart() {
+    const lines = this.cart();
+    if (!lines.length) return [];
+    let products = [];
+    try {
+      products = (await Shop.catalogue()).products;
+    } catch (e) {
+      return [];
+    }
+    const byId = {};
+    products.forEach((p) => {
+      byId[String(p.id)] = p;
+    });
+    const gone = [];
+    const keep = [];
+    lines.forEach((l) => {
+      const p = byId[String(l.product_id)];
+      if (!p || !buyable(p)) {
+        gone.push(l.name);
+        return;
+      }
+      l.price = num(p.price);
+      if (p.name) l.name = p.name;
+      if (p.image_url !== undefined) l.image_url = p.image_url || "";
+      keep.push(l);
+    });
+    if (gone.length) this.setCart(keep);
+    return gone;
+  },
+
   setQty(productId, qty) {
     const lines = this.cart();
     const hit = lines.find((l) => String(l.product_id) === String(productId));
@@ -394,6 +449,7 @@ function shopError(host, err) {
 
 /* ------------------------------------------------------- product card HTML */
 function productCard(p) {
+  const out = !buyable(p);
   const stock =
     p.stock_state === "out"
       ? '<span class="shop-chip bad">' + esc(tr("shop.outOfStock")) + "</span>"
@@ -401,20 +457,29 @@ function productCard(p) {
       ? '<span class="shop-chip warn">' + esc(tr("shop.lowStock")) + "</span>"
       : '<span class="shop-chip ok">' + esc(tr("shop.inStock")) + "</span>";
   const wished = Store.inWish(p.id);
+  // an out-of-stock product is not a choice: the card is dimmed, its picture
+  // and name are plain text instead of links to the detail page, and the
+  // add-to-cart button is replaced by a label (a disabled button still reads
+  // as "something to press" on a phone)
+  const media = Shop.image(p, "shop-thumb") + stock;
   return (
-    '<article class="shop-card" data-id="' + esc(p.id) + '">' +
-    '<a class="shop-card-media" href="shop-product.html?id=' + esc(p.id) + '">' +
-    Shop.image(p, "shop-thumb") +
-    stock +
-    "</a>" +
+    '<article class="shop-card' + (out ? " soldout" : "") + '" data-id="' + esc(p.id) + '">' +
+    (out
+      ? '<div class="shop-card-media">' + media + "</div>"
+      : '<a class="shop-card-media" href="shop-product.html?id=' + esc(p.id) + '">' + media + "</a>") +
     '<div class="shop-card-body">' +
     (p.category_name ? '<div class="shop-card-cat">' + esc(p.category_name) + "</div>" : "") +
-    '<a class="shop-card-name" href="shop-product.html?id=' + esc(p.id) + '">' + esc(p.name) + "</a>" +
+    (out
+      ? '<span class="shop-card-name">' + esc(p.name) + "</span>"
+      : '<a class="shop-card-name" href="shop-product.html?id=' + esc(p.id) + '">' + esc(p.name) + "</a>") +
     '<div class="shop-card-price">' + Cur.money(p.price) +
     ' <span class="text-muted">/ ' + esc(p.unit || "pcs") + "</span></div>" +
     '<div class="shop-card-actions">' +
-    '<button class="shop-btn sm" data-add="' + esc(p.id) + '"' + (p.stock_state === "out" ? " disabled" : "") + ">" +
-    SVG.cart + esc(tr("shop.addToCart")) + "</button>" +
+    (out
+      ? '<button class="shop-btn sm" type="button" disabled data-soldout="' + esc(p.id) + '">' +
+        esc(tr("shop.outOfStock")) + "</button>"
+      : '<button class="shop-btn sm" data-add="' + esc(p.id) + '">' +
+        SVG.cart + esc(tr("shop.addToCart")) + "</button>") +
     '<button class="shop-heart' + (wished ? " on" : "") + '" data-wish="' + esc(p.id) +
     '" type="button" title="' + esc(tr("shop.wishlist")) + '" aria-label="' + esc(tr("shop.wishlist")) + '">' +
     SVG.heart + "</button>" +
@@ -434,7 +499,12 @@ function wireProductCards(root, products) {
     btn.onclick = () => {
       const p = byId[btn.getAttribute("data-add")];
       if (!p) return;
-      Store.addToCart(p, 1);
+      // the view may have gone stale (a sale in the owner's app, another tab):
+      // the switch is the last word, not the button that was painted
+      if (Store.addToCart(p, 1) === false) {
+        toast(tr("shop.outOfStock"), "warn");
+        return;
+      }
       toast(tr("shop.added"), "ok");
       paintCounts();
     };
