@@ -242,6 +242,11 @@ alter table public.products add column if not exists updated_at    timestamptz N
 -- together with the trigger that changes the number, so it also runs on a
 -- database that only re-runs 02 - and the Settings -> DB health check can show
 -- it, because PostgREST can call a function but not run a DO block.
+--
+-- RUN 02, NOT THIS FILE, when you see that error: nothing in 01 changes an
+-- existing CHECK. The arrow below is for the person who opens 01 first.
+--
+--   the error  ->  sql/02-stock-trigger.sql  (or Settings -> Database -> Fix)
 
 -- customers
 alter table public.customers add column if not exists name            text NOT NULL DEFAULT '';
