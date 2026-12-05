@@ -315,8 +315,8 @@ function shopShell(active) {
         ? '<div class="shop-closed">' + esc(s.closed_note || tr("shop.closedNote")) + "</div>"
         : "");
 
-    const burger = document.getElementById("shopBurger");
-    if (burger) burger.onclick = () => header.classList.toggle("nav-open");
+    // same drawer behaviour as the admin sidebar; Drawer finds #shopHeader
+    Drawer.wire();
     const lang = header.querySelector("[data-lang-select]");
     if (lang) lang.onchange = () => setLang(lang.value);
   }

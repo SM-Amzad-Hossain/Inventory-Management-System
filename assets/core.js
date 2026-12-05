@@ -764,6 +764,100 @@ function drawQR(canvas, text, size = 108) {
 }
 
 /* Small inline SVG icon set used by the shell and pages. */
+/* ------------------------------------------------------------------ drawer
+   The ☰ button on a phone/tablet. Two bugs used to hide it:
+     1. a document click listener closed the drawer for any tap outside the
+        sidebar - the ☰ button itself is outside it, so the menu opened and
+        closed in the same tap;
+     2. the backdrop was a ::after on the body, so it covered the whole screen
+        (the sidebar included) and no tap could get through to the links.
+   The backdrop is now a real element that is inserted only while the drawer is
+   open, so the order is: tap a link -> it is the first thing hit.
+   The admin shell (body.nav-open) and the shop (#shopHeader.nav-open) both use
+   this, so one behaviour everywhere. */
+const Drawer = {
+  /** The element that gets .nav-open: the body, or the shop header. */
+  host() {
+    const header = document.getElementById("shopHeader");
+    return header && header.querySelector(".shop-nav") ? header : document.body;
+  },
+  isOpen() {
+    return this.host().classList.contains("nav-open");
+  },
+  isDrawerOnly() {
+    // both media queries that fold the navigation: 860px (admin) / 860px (shop)
+    return typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(max-width: 860px)").matches
+      : false;
+  },
+  open() {
+    const host = this.host();
+    host.classList.add("nav-open");
+    document.body.classList.add("nav-blocked");
+    if (!document.getElementById("navScrim")) {
+      const scrim = document.createElement("div");
+      scrim.id = "navScrim";
+      scrim.className = "nav-scrim";
+      scrim.setAttribute("aria-hidden", "true");
+      scrim.addEventListener("click", () => this.close());
+      document.body.appendChild(scrim);
+    }
+    const btn = this.button();
+    if (btn) btn.setAttribute("aria-expanded", "true");
+  },
+  close() {
+    this.host().classList.remove("nav-open");
+    document.body.classList.remove("nav-blocked");
+    const scrim = document.getElementById("navScrim");
+    if (scrim) scrim.remove();
+    const btn = this.button();
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  },
+  toggle() {
+    if (this.isOpen()) this.close();
+    else this.open();
+  },
+  button() {
+    return document.getElementById("menuBtn") || document.getElementById("shopBurger");
+  },
+  /** Wire the ☰ button (called after every render; safe to repeat). */
+  wire() {
+    const btn = this.button();
+    if (!btn) return;
+    this.wired = this.wired || {};
+    btn.setAttribute("aria-expanded", this.isOpen() ? "true" : "false");
+    btn.setAttribute("aria-controls", "sidebar");
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggle();
+    };
+    // a tap on a link inside the drawer closes it (the page navigates anyway).
+    // Marked, because wire() runs again whenever the shell or the shop header
+    // is redrawn - the handler must not pile up.
+    const host = this.host();
+    host.querySelectorAll(".nav a, .shop-nav-link").forEach((a) => {
+      if (a.dataset.drawerLink === "1") return;
+      a.dataset.drawerLink = "1";
+      a.addEventListener("click", () => this.close());
+    });
+    // one global listener each, however many times wire() runs
+    if (this.wired.global) return;
+    this.wired.global = true;
+    // Esc closes the drawer
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.isOpen()) this.close();
+    });
+    // widening the window back to desktop: never leave a stale drawer/scrim
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("resize", () => {
+        if (!this.isDrawerOnly() && (this.isOpen() || document.getElementById("navScrim"))) this.close();
+      });
+      window.addEventListener("orientationchange", () => this.close());
+    }
+  }
+};
+
 const SVG = {
   dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-9-5-9 5v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',
