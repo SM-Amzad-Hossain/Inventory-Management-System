@@ -51,7 +51,13 @@ separate mobile app and no horizontal scrolling anywhere.
 | **≤ 560px** | Smaller type, the language button stays compact, the role badge hides |
 | **≤ 420px** | One column, buttons full width, the cart lines put their controls under the name, the printed invoice shrinks its padding |
 
-Forms never keep two columns on a phone: a page marks a two-column form `.form-grid.cols-2-sm` instead of writing `style="grid-template-columns:1fr 1fr"`, which no media query can override (that is what left *Stock In / Out* cramped on a 360px screen). **Stock In / Out** also got a proper phone layout: a big **In / Out** switch (colour-coded, one tap), a large quantity box with a decimal keypad, full-width fields, and Save at the bottom where the thumb is.
+Forms never keep two columns on a phone: a page marks a two-column form `.form-grid.cols-2-sm` instead of writing `style="grid-template-columns:1fr 1fr"`, which no media query can override (that is what left *Stock In / Out* cramped on a 360px screen). **Stock In / Out** is laid out for every width, not just a phone:
+
+* the product field is a **search picker** (type a name or SKU, pick from the list) and the picked product shows as a card with its **current stock**, tinted amber when low and red when out;
+* a big colour-coded **In / Out** switch, and a large quantity box with **− / +** (thumb-sized 52px on a phone, half-unit steps when the unit is fractional);
+* the form and the movement log sit **side by side above 1180px** (form 2fr / log 3fr, the log scrolls on its own), and become **one column** below that — never a squeezed two-column form;
+* the log has its own toolbar (search, **All / In / Out** chips, **All time / Today / 7 days / 30 days**), and rows still turn into *label → value* cards ≤700px;
+* ≤700px the **Save** button sticks to the bottom of the screen (clear of the iPhone home bar) so the thumb never hunts for it.
 
 Touch devices (`@media (hover: none)`) get bigger tap targets and no sticky `:hover`
 styles. Some things are deliberately **not** stacked on a phone: the printed
