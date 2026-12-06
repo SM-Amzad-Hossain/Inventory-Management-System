@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body data-shell-active="" data-shell-title="sell.view">
     <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -143,6 +143,10 @@
             drawQR(wrap.querySelector("#qrBig"), invoiceUrl(), 220);
         }
 
+        // A sale invoice is opened by its id: print after a sidebar round trip
+        // would be the wrong sheet, so this page keeps its own fresh visit.
+        window.__pageLeave = () => {};
+
         (async function main() {
             const s = await Shell.boot({ active: "sells", title: "sell.view" });
             if (!s) return;
@@ -159,9 +163,11 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
             }
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                Shell.render(Shell._options || {});
+                applyLang();
+                if (state.sale) render();
             });
         })();
     </script>

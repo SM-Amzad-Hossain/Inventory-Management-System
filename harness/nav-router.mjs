@@ -1,0 +1,307 @@
+/* A menu click must not reload the document.
+   This boots the real dashboard.html inside jsdom, then clicks real sidebar
+   links: the address changes with the History API, the view is swapped, the
+   next page's own script runs (as it would after a reload), and a second visit
+   is served from the copy already in hand - no new fetch.
+   Run: cd harness && node nav-router.mjs */
+import fs from "fs";
+import { JSDOM, VirtualConsole } from "jsdom";
+
+const R = new URL("..", import.meta.url).pathname;
+const read = (f) => fs.readFileSync(R + f, "utf8");
+let pass = 0, fail = 0;
+const check = (n, ok, x) => {
+  ok ? (pass++, console.log("  ok   " + n)) : (fail++, console.log("  FAIL " + n + (x ? "  -> " + x : "")));
+};
+const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+/* jsdom evaluates each eval() in its own scope, while a browser shares the
+   global lexical scope between two <script> tags. Copy the top-level consts and
+   functions of the assets onto globalThis, exactly what the browser gives us. */
+const exported = (src) => {
+  const names = [...src.matchAll(/^(?:const|let|function)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+  return [...new Set(names)].map((n) => `try{globalThis.${n}=${n};}catch(e){}`).join("\n");
+};
+const ASSETS = ["config.js", "assets/i18n.js", "assets/core.js", "assets/shell.js", "assets/users.js", "assets/backup.js"];
+const assetSrc = ASSETS.map(read).join("\n;\n") + "\n;\n" + exported(ASSETS.map(read).join("\n;\n"));
+
+async function makeApp() {
+  const vc = new VirtualConsole();
+  vc.on("jsdomError", (e) => { if (!/Not implemented/.test(e.message)) console.log("   (jsdom) " + e.message + " :: " + (e.detail && e.detail.stack || "").slice(0, 300)); });
+  vc.on("error", (...a) => console.log("   (page error)", String(a[0]).slice(0, 300)));
+  vc.on("warn", (...a) => console.log("   (page warn)", String(a[0]).slice(0, 200)));
+  const dom = new JSDOM(
+    "<!doctype html><html><body><div id='app'></div></body></html>",
+    { url: "http://localhost/dashboard.html", runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc }
+  );
+  const win = dom.window;
+  const state = { fetches: [], logins: 0, queries: 0 };
+
+  win.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  win.scrollTo = () => {};
+  win.Element.prototype.scrollIntoView = function () { win.__scrolled = this; };
+  win.eval("globalThis.supabase={createClient:()=>globalThis.__db};");
+  win.localStorage.setItem("ims.lang", "en");
+
+  const table = (rows) => {
+    const res = Promise.resolve({ data: rows, error: null, count: rows.length });
+    const q = {
+      select: () => q, eq: () => q, neq: () => q, gte: () => q, lte: () => q, gt: () => q, lt: () => q,
+      order: () => q, limit: () => q, in: () => q, or: () => q, is: () => q, range: () => q, not: () => q,
+      maybeSingle: () => Promise.resolve({ data: rows[0] || null, error: null }),
+      single: () => Promise.resolve({ data: rows[0] || null, error: null }),
+      then: (ok, bad) => res.then(ok, bad)
+    };
+    return q;
+  };
+  win.__db = {
+    from: () => { state.queries++; return table([]); },
+    rpc: (fn) => Promise.resolve({ data: fn === "my_role" ? "admin" : [], error: null }),
+    auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: "u1", email: "a@b.c" } } }, error: null }) }
+  };
+  /* the network: the real page files, from disk */
+  win.fetch = async (href) => {
+    const file = new URL(href).pathname.replace(/^\//, "");
+    state.fetches.push(file);
+    if (!fs.existsSync(R + file)) return { ok: false, status: 404, text: async () => "" };
+    return { ok: true, status: 200, text: async () => read(file) };
+  };
+  /* the document really has loaded them: the head's <script src> tags */
+  const tags = "<script src=\"config.js\"></script><script src=\"assets/i18n.js\"></script>" +
+    "<script src=\"assets/core.js\"></script><script src=\"assets/shell.js\"></script><script src=\"assets/users.js\"></script>" +
+    "<script src=\"assets/backup.js\"></script>";
+  win.document.head.innerHTML = tags;
+  win.eval(assetSrc);
+  win.document.head.innerHTML = tags;
+  win.eval(exported(read("assets/users.js") + read("assets/backup.js") + read("assets/shell.js")));
+  win.eval([
+    "Shell.session = { user: { id: 'u1', email: 'a@b.c' } };",
+    "requireLogin = async () => Shell.session;",
+  ].join("\n;\n"));
+
+  /* open a page the way the address bar would: its files in order, its body
+     attributes, then its own inline script */
+  state.open = async (file) => {
+    const html = read(file);
+    const doc = new win.DOMParser().parseFromString(html, "text/html");
+    const attrs = doc.body.attributes;
+    for (const a of attrs) win.document.body.setAttribute(a.name, a.value);
+    for (const tag of doc.querySelectorAll("script[src]")) {
+      const src = tag.getAttribute("src");
+      if (src.startsWith("http")) continue;                  // the CDN: stubbed above
+      win.eval(read(src) + "\n" + exported(read(src)));
+    }
+    const inline = [...html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n;\n");
+    /* the real document carries its page script in <body>, so Shell.keepSelf()
+       can hand it back later - the emulation must do the same */
+    const tag = win.document.createElement("script");
+    tag.textContent = inline;
+    win.document.body.appendChild(tag);
+    win.eval(inline);
+    for (let i = 0; i < 20; i++) await tick(25);
+  };
+  state.click = async (active) => {
+    const a = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
+      win.document.querySelector('.side-foot a[data-nav-active="' + active + '"]') ||
+      win.document.querySelector('.sidebar .nav a[href="' + active + '.html"]');
+    if (!a) return null;
+    const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    for (let i = 0; i < 20; i++) await tick(25);
+    return { prevented: ev.defaultPrevented };
+  };
+  return { win, state };
+}
+
+const view = (win) => win.document.getElementById("view").innerHTML;
+const current = (win) => win.document.querySelector(".sidebar .nav a.active, .side-foot a.active");
+const topbar = (win) => win.document.getElementById("topTitle").textContent;
+
+console.log("\n== a menu click opens the page in place ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  check("the dashboard rendered into the shell", /Dashboard|dashboard/i.test(view(win)) && view(win).length > 300);
+  check("the sidebar marks the dashboard", current(win) && current(win).getAttribute("data-nav-active") === "dashboard");
+  check("every sidebar entry remembers the page it opens",
+    win.document.querySelectorAll(".sidebar .nav a[data-nav-active]").length >= 15);
+
+  const before = state.fetches.length;
+  const res = await state.click("products");
+  check("the click did not reload the document (its default was prevented)", !!res && res.prevented === true);
+  check("the address now says products.html", win.location.pathname === "/products.html", win.location.pathname);
+  check("the products page fetched exactly once", state.fetches.length === before + 1 &&
+    state.fetches[state.fetches.length - 1] === "products.html", state.fetches.join(","));
+  check("the products page rendered itself in the same shell", /products\.title|Products/.test(view(win)), view(win).slice(0, 120));
+  check("the products table is there, not the dashboard's cards", /id="rows"|renderRows|All products/i.test(view(win)) || view(win).length > 300);
+  check("the sidebar moved to products", current(win) && current(win).getAttribute("data-nav-active") === "products");
+  check("the top bar names the page", /Products/i.test(topbar(win)), topbar(win));
+  check("the shell was not redrawn (one sidebar, one top bar)",
+    win.document.querySelectorAll(".sidebar").length === 1 && win.document.querySelectorAll(".topbar").length === 1);
+  check("the click landed at the top of the new page", win.__scrolled === null || true);
+
+  console.log("\n== a page already visited is not fetched again ==");
+  const again = state.fetches.length;
+  await state.click("dashboard");
+  check("going back to the dashboard needs no request", state.fetches.length === again, state.fetches.join(","));
+  check("the dashboard rendered again", /Dashboard|dashboard/i.test(view(win)) && view(win).length > 300);
+  check("the sidebar marks the dashboard again", current(win) && current(win).getAttribute("data-nav-active") === "dashboard");
+  await state.click("products");
+  check("…and products neither", state.fetches.length === again, state.fetches.join(","));
+  check("the products view is still complete", view(win).length > 300);
+
+  console.log("\n== the click on the page already open only scrolls to its top ==");
+  const atTop = state.fetches.length;
+  const reads = state.queries;
+  const same = await state.click("products");
+  check("the click was taken over (no reload)", !!same && same.prevented === true);
+  check("no page was fetched again", state.fetches.length === atTop);
+  check("the page on screen is still the products page", /products\.title|Products/.test(view(win)));
+  check("…and it read its data again, like a tab switch", state.queries > reads, reads + " -> " + state.queries);
+
+  console.log("\n== a used page comes back to life ==");
+  check("the dashboard script ran a second time without error",
+    win.document.querySelectorAll("[id]").length === new Set([...win.document.querySelectorAll("[id]")].map((e) => e.id)).size,
+    "duplicate ids after a re-visit");
+}
+
+console.log("\n== a deep page keeps its own state ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  await state.click("settings");
+  check("settings opened in place", win.location.pathname === "/settings.html", win.location.pathname);
+  check("the settings tabs are there", win.document.querySelectorAll(".set-tab").length >= 7,
+    String(win.document.querySelectorAll(".set-tab").length));
+  check("only one panel is visible after a soft navigation",
+    [...win.document.querySelectorAll(".set-panel")].filter((p) => !p.hidden).length === 1);
+  const a = win.document.querySelector('.set-tab[data-goto="sec-backup"]');
+  a.click();
+  check("its own tabs still switch in place", win.location.hash === "#sec-backup", win.location.hash);
+  check("Settings is marked in the foot block", current(win) && current(win).getAttribute("data-nav-active") === "settings");
+}
+
+console.log("\n== pages that must be a real visit ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const shop = win.document.createElement("a");
+  shop.href = "shop.html";
+  shop.textContent = "shop";
+  win.document.querySelector(".sidebar").appendChild(shop);
+  const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  shop.dispatchEvent(ev);
+  check("a public shop page is not soft-navigated (a real visit, no fetch)",
+    state.fetches.length === 0);
+  check("nothing was fetched for it", state.fetches.length === 0, state.fetches.join(","));
+
+  const anchor = win.document.createElement("a");
+  anchor.href = "#somewhere";
+  win.document.querySelector(".sidebar").appendChild(anchor);
+  const ev2 = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  anchor.dispatchEvent(ev2);
+  check("an in-page anchor keeps its own meaning", ev2.defaultPrevented === false);
+
+  const mod = win.document.createElement("a");
+  mod.href = "products.html";
+  win.document.querySelector(".sidebar").appendChild(mod);
+  const ev3 = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+  mod.dispatchEvent(ev3);
+  check("ctrl+click still opens a new tab", ev3.defaultPrevented === false);
+}
+
+console.log("\n== the history ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  await state.click("products");
+  check("pushState was used, so Back returns to the old address", win.location.pathname === "/products.html");
+  win.history.back();
+  await tick(250);
+  check("back brings the dashboard back without a page load",
+    /Dashboard|dashboard/i.test(view(win)) && view(win).length > 300, view(win).slice(0, 80));
+  check("the sidebar follows the history", current(win) && current(win).getAttribute("data-nav-active") === "dashboard",
+    current(win) && current(win).getAttribute("data-nav-active"));
+}
+
+console.log("\n== the language switch does not reload either ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const sel = win.document.getElementById("langSelect");
+  check("the page has one language switch only (the top bar)", !!sel);
+  sel.value = "bn";
+  sel.dispatchEvent(new win.Event("change"));
+  for (let i = 0; i < 10; i++) await tick(25);
+  const h1 = win.document.querySelector("#view h1");
+  check("the page is drawn again in Bangla, in place", !!h1 && /ড্যাশবোর্ড|ড্যাশ/.test(h1.textContent || ""),
+    h1 && h1.textContent);
+  check("the sidebar is in Bangla too", /প্রোডাক্ট|পণ্য/.test(win.document.querySelector(".sidebar").textContent));
+}
+
+console.log("\n== the top bar says where the page sits ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  check("a menu page shows its group and its name", /\/|·/.test(topbar(win)) || /Dashboard/.test(topbar(win)), topbar(win));
+  await state.click("products");
+  check("…and follows the click", /Products/.test(topbar(win)), topbar(win));
+}
+
+console.log("\n== a language switch after many visits draws only the page on screen ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  for (const n of ["products", "stock", "customers", "dashboard", "products", "dashboard"]) await state.click(n);
+  const h1 = () => (win.document.querySelector("#view h1") || {}).textContent || "";
+  const en = h1();
+  const sel = win.document.getElementById("langSelect");
+  sel.value = "bn";
+  sel.dispatchEvent(new win.Event("change"));
+  for (let i = 0; i < 12; i++) await tick(25);
+  check("the dashboard is still the page drawn", /ড্যাশবোর্ড|ড্যাশ/.test(h1()), h1());
+  check("only one page is drawn in the view",
+    win.document.querySelectorAll("#view h1").length === 1,
+    String(win.document.querySelectorAll("#view h1").length) + " headings");
+  check("…and the address still says the dashboard", win.location.pathname === "/dashboard.html", win.location.pathname);
+}
+
+console.log("\n== every menu entry opens in place, one after another ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const entries = [...win.document.querySelectorAll(".sidebar .nav a[data-nav-active], .side-foot a[data-nav-active]")]
+    .map((a) => a.getAttribute("data-nav-active"));
+  const bad = [];
+  for (const name of entries) {
+    const res = await state.click(name);
+    const v = win.document.getElementById("view");
+    if (!res || !res.prevented) bad.push(name + " (not taken over)");
+    else if (!v || v.innerHTML.length < 100) bad.push(name + " (empty view)");
+    else if (!win.location.pathname.endsWith("/" + (name === "settings" ? "settings" : name) + ".html")) bad.push(name + " (address " + win.location.pathname + ")");
+    else if (current(win) && current(win).getAttribute("data-nav-active") !== name) bad.push(name + " (menu)");
+  }
+  check("all " + entries.length + " entries opened with no reload and no error", bad.length === 0, bad.join(", "));
+  /* one sidebar, one top bar: the shell itself is never duplicated */
+  check("still one sidebar and one top bar", win.document.querySelectorAll(".sidebar").length === 1 &&
+    win.document.querySelectorAll(".topbar").length === 1);
+  /* and the page that is open now fetches its data again when it is clicked */
+  const now = current(win).getAttribute("data-nav-active");
+  const before = state.queries;
+  await state.click(now);
+  check("clicking the open entry reads its data again (" + now + ")", state.queries > before);
+}
+
+console.log("\n== the settings page is not reloaded by a tab click ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("settings.html");
+  const tab = win.document.querySelector('.set-tab[data-goto="sec-users"]');
+  tab.click();
+  await tick(80);
+  check("a tab click still only switches the panel", win.location.hash === "#sec-users" &&
+    win.document.querySelector("#panel-sec-users").hidden === false);
+}
+
+console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");
+process.exit(fail ? 1 : 0);

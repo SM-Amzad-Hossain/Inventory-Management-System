@@ -2155,10 +2155,11 @@ const SETLANG_KEY = "ims.lang.announced";
 function setLang(lang) {
   if (!I18N[lang]) return;
   localStorage.setItem(LANG_KEY, lang);
-  // only a real change may reload the page. applyLang() alone is called by
-  // openModal(), applyLang() in settings.html, Shell.boot() ... and every page
-  // listens for "langchange" with location.reload() - that reload used to hit
-  // the modal the moment it opened, so "Create user" looked dead.
+  // only a real change announces itself. applyLang() alone is called by
+  // openModal(), Shell.boot() ... and every page listens for "langchange" to
+  // draw itself again - that announcement used to come with a location.reload()
+  // and hit the modal the moment it opened, so "Create user" looked dead. The
+  // page is redrawn in place now, never reloaded.
   sessionStorage.setItem(SETLANG_KEY, lang);
   applyLang();
 }

@@ -576,14 +576,24 @@
             }
         }
 
+        // Re-open this page from the sidebar: re-read the orders, no reload
+        let leaving = false;
+        window.__pageLeave = () => { leaving = true; };
+        window.__pageRefresh = async () => {
+            if (leaving) return;
+            await reload();
+        };
+
         (async function main() {
             const s = await Shell.boot({ active: "shop-orders", title: "shopord.title" });
             if (!s) return;
             if (!(await requirePermission("sales", "view"))) return;
             await reload();
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                Shell.render(Shell._options || {});
+                applyLang();
+                reload();
             });
         })();
     </script>

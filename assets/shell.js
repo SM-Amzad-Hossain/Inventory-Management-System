@@ -3,7 +3,7 @@
    Usage in a page:
      <div id="app"></div>
      <script src="shell.js"></script> ... page script ...
-     Shell.mount({ active: "products", title: "products.title" });
+     Shell.boot({ active: "products", title: "products.title" });
    ========================================================================== */
 const NAV = [
   {
@@ -63,6 +63,17 @@ const NAV = [
      Settings itself is the first item of the foot block - see sideFoot(). */
 ];
 
+/* The pages a menu click must open as a real visit, never as a tab: the public
+   shop (its own header/footer, its own script, no #app) and the login page.
+   They are named here because the router has to know before it fetches one.
+   shop-orders.html is *not* one of them - it is the shop's order inbox, an
+   admin page like the rest. */
+const REAL_VISITS = new Set([
+  "index.html", "shop.html", "shop-products.html", "shop-product.html",
+  "shop-cart.html", "shop-checkout.html", "shop-order.html", "shop-track.html",
+  "shop-wishlist.html", "shop-contact.html"
+]);
+
 /* The foot of the sidebar: Settings and Log out, pinned under the last nav
    group. Settings is still gated by the "settings" permission (the nav always
    was), and Log out is what the icon in the top bar did. */
@@ -73,7 +84,7 @@ function sideFootHTML(active) {
   return (
     '<div class="side-foot">' +
     (settingsOk
-      ? '<a href="settings.html"' + (onSettings ? ' class="active"' : "") + ">" +
+      ? '<a href="settings.html" data-nav-active="settings"' + (onSettings ? ' class="active"' : "") + ">" +
         SVG.settings + "<span>" + esc(tr("nav.settings")) + "</span></a>"
       : "") +
     '<button type="button" class="side-logout" id="sideLogout">' +
@@ -89,6 +100,14 @@ const Shell = {
   async boot(options = {}) {
     this.session = await requireLogin();
     if (!this.session) return null;
+    // every page can be opened again without a reload (see Shell.navigate): the
+    // page script of a returned-to page boots itself a second time, and it gets
+    // a clean view instead of the one it rendered before it left.
+    this._options = options;
+    this.paintView();
+    this.mountRouter();
+    this.rememberEntry();
+    this.keepSelf();
     // A login made in the Supabase dashboard has no profiles row, and my_role()
     // then answers 'viewer' — every button hidden, with nothing to fix. This RPC
     // creates the row (the first one in an empty database becomes the admin) and
@@ -130,6 +149,8 @@ const Shell = {
   render({ active = "", title = "" } = {}) {
     const root = $("app");
     if (!root) return;
+    this.active = active;
+    this.title = title;
     const s = Settings.cache || Settings.defaults;
     const brandName = s.trade_name || s.company_name || tr("app.name");
     // a logo set in Settings -> Company profile; blank keeps the initials tile
@@ -140,7 +161,8 @@ const Shell = {
         .filter((l) => !l.module || Perm.can(l.module, "view"))
         .map(
           (l) =>
-            '<a href="' + l.href + '"' + (l.active === active ? ' class="active"' : "") + ">" +
+            '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
+            (l.active === active ? ' class="active"' : "") + ">" +
             (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
         )
         .join("");
@@ -170,7 +192,7 @@ const Shell = {
       '<div class="main">' +
       '<header class="topbar">' +
       '<button class="menu-btn" id="menuBtn" type="button" aria-label="menu">' + SVG.menu + "</button>" +
-      '<div class="page-title" id="topTitle">' + esc(title ? tr(title) : "") + "</div>" +
+      '<div class="page-title" id="topTitle">' + this.crumbs(active, title) + "</div>" +
       '<div class="spacer"></div>' +
       '<select id="langSelect" class="lang-select" data-lang-select aria-label="' + esc(tr("common.language")) + '">' + langs + "</select>" +
       '<div class="user-chip"><div class="avatar" id="avatar">?</div><span id="userEmail"></span>' +
@@ -214,22 +236,428 @@ const Shell = {
     }
   },
 
+  /* ------------------------------------------------------------- routing
+     A menu click no longer reloads the document. The page it goes to is
+     fetched, its view is swapped in and its script is evaluated - a "soft"
+     navigation, like the Settings tabs but for the rest of the sidebar. The
+     address changes with the History API, so a bookmark, a refresh and
+     back/forward all land on the page they name. The first visit of a page in
+     this tab fetches it (and it is then kept); every later visit runs the copy
+     already in hand, like a tab that was only switched to. A page that cannot
+     work that way (one from another folder, or a public shop page with its own
+     header) gets a real navigation. */
+
+  /** The view of this page, emptied for a fresh render (also when the page is
+      opened again through a menu click: it mounts itself into the view). */
+  paintView() {
+    const v = this.view();
+    if (!v) return;
+    v.innerHTML = "";
+  },
+
+  /**
+   * Register the page this document *is*, so coming back to it through the
+   * sidebar is instant (its script is right here, no fetch, no reload).
+   */
+  keepSelf() {
+    const file = location.href.split(/[?#]/)[0];
+    if (this.pageCopy(file)) return;
+    const body = document.body;
+    const info = this.pageInfo(body);
+    if (!info.title) info.docTitle = (document.title || "").replace(/\s*-\s*Inventory$/, "").trim();
+    this.keepPage(file, {
+      urls: [...document.querySelectorAll("script[src]")].map((s) => s.getAttribute("src"))
+        .filter((src) => !/^(https?:)?\/\//i.test(src)),
+      inline: [...body.querySelectorAll("script:not([src])")].map((s) => s.textContent).join("\n;\n"),
+      page: info,
+      title: document.title
+    });
+  },
+
+  /* The address of a document that was opened the normal way is part of the
+     history too, so Back from the next page lands on it (and popstate can then
+     serve it from the copy in hand, not a network document). */
+  rememberEntry() {
+    try {
+      const href = location.href.split("#")[0];
+      if (history.state && history.state.href === href) return;
+      history.replaceState({ href }, "", location.href);
+    } catch (e) {
+      /* file://: the browser's own history is enough */
+    }
+  },
+
+  mountRouter() {
+    if (this._router) return;
+    this._router = true;
+
+    // moving through history gives back the page - no reload, no network page
+    window.addEventListener("popstate", () => {
+      const url = location.href;
+      this.navigate(url, { push: false });
+    });
+    // a browser that restores from its cache (bfcache) must not keep a stale menu
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) this.refresh();
+    });
+  },
+
+  /**
+   * Open `href` the way a tab would: fetch the page, swap the view, run its
+   * script. `push:false` is a history move (the address is already right).
+   */
+  async navigate(href, { push = true } = {}) {
+    let url;
+    try {
+      url = new URL(href, location.href);
+    } catch (e) {
+      location.href = href;
+      return;
+    }
+    // only a page next to this one, and only an admin page: the public shop has
+    // its own header/footer and must be a real visit
+    const here = location.href.split(/[?#]/)[0];
+    const there = url.href.split(/[?#]/)[0];
+    const sameFolder = there.slice(0, there.lastIndexOf("/")) === here.slice(0, here.lastIndexOf("/"));
+    const file = there.slice(there.lastIndexOf("/") + 1);
+    if (!sameFolder || !/\.html$/.test(file) || REAL_VISITS.has(file)) {
+      if (push) location.href = url.href;
+      return;
+    }
+
+    const key = String(href);
+    /* "the page already open" is about what is on screen, not about the
+       address: after a soft navigation the address is the new page while the
+       old one may still be drawn */
+    const openFile = this.activeHref ? this.activeHref.split(/[?#]/)[0] : here;
+    const sameFile = there === openFile;
+    const v = this.view();
+
+    // a click on the page already open goes to its top and re-reads its data:
+    // the same page in a tab switcher, but never a stale list
+    if (sameFile) {
+      if (!push) return;
+      if (url.hash && document.getElementById(url.hash.slice(1))) {
+        document.getElementById(url.hash.slice(1)).scrollIntoView({ block: "start" });
+      } else if (v) {
+        try { v.scrollIntoView({ block: "start" }); } catch (e) { window.scrollTo(0, 0); }
+      }
+      await this.refresh();
+      return;
+    }
+
+    // 1. away: the current page says goodbye (it stops its timers, forgets
+    //    its handlers) and the view shows the click was taken
+    if (this.active && typeof window.__pageLeave === "function") {
+      try { window.__pageLeave(); } catch (e) { /* a page that does not listen */ }
+    }
+    window.__pageLeave = null;
+    this._pageLangDraw = null;                 // the page that is leaving draws no more
+    this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
+    if (v) {
+      v.innerHTML = '<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>";
+    }
+    Drawer.close();
+
+    // 2. there: what that page says about itself, and its own script. The copy
+    //    is kept, so a second visit does not hit the network at all.
+    let page;
+    try {
+      let copy = this.pageCopy(there);
+      /* a copy without its script (nothing to run) is worth re-reading once */
+      if (!copy || !copy.inline || !copy.inline.trim()) {
+        delete this.pages[there];
+        copy = await this.loadPage(url.href, there);
+      }
+      page = copy.page;
+    } catch (err) {
+      this.failNavigation(key, err);
+      return;
+    }
+
+    // 3. the address and the shell first, so a slow page already looks right
+    if (push) {
+      try {
+        history.pushState({ href: url.href }, "", url.href);
+      } catch (e) {
+        /* file://: the address bar keeps the old URL, the page still opens */
+      }
+    }
+    this.active = page.active;
+    this.title = page.title || page.docTitle || "";
+    if (page.title) this.setTitle(page.title);
+    else if (page.docTitle) {
+      const el = $("topTitle");
+      if (el) el.textContent = page.docTitle.replace(/\s*-\s*Inventory$/, "");
+      document.title = page.docTitle;
+    }
+    this.markNav(page.active);
+    applyLang();                                // labels already on the page that stay
+    this.paintCrumb(page.active);
+
+    // 4. run the new page's own scripts, in order, the way the document would:
+    //    they boot, load their data and render into the (now empty) view
+    const token = (this._navToken || 0) + 1;
+    this._navToken = token;
+    this.paintView();                          // a fresh view for the new page
+    try {
+      await this.runPageFiles(this.pageCopy(there), url.href);
+    } catch (err) {
+      this.failNavigation(key, err);
+      return;
+    }
+    this.lastNav = { key, file, at: Date.now() };
+    /* the click that started a navigation is over before its script has even
+       been read: mark the menu now, not only inside the new page's render() */
+    if (this._navToken === token) {
+      this.markNav(this.active);
+      this.paintCrumb(this.active);
+    }
+    window.scrollTo(0, 0);
+    this.activeHref = url.href;
+    if (this.onNavigated) this.onNavigated(url);
+  },
+
+  /* The pages this tab has already visited: what the page says about itself
+     and its own script. A few KB each - never the whole HTML, never the data.
+     A getter, so a second copy of this file (the document's and the one a
+     navigation runs) cannot end up with two different stores. */
+  get pages() {
+    if (!window.__imsPages) window.__imsPages = {};
+    return window.__imsPages;
+  },
+
+  pageCopy(file) {
+    return this.pages[file] || null;
+  },
+
+  keepPage(file, copy) {
+    this.pages[file] = copy;
+  },
+
+  /** The skeleton, its <script src> files (in order) and its <title>. */
+  async loadPage(href, file) {
+    const res = await fetch(href, { credentials: "same-origin" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const html = await res.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const body = doc.body;
+    if (!body || !body.querySelector("#app")) {
+      location.href = href;                    // not one of ours: a real visit
+      throw new Error("not an app page");
+    }
+    /* every file the page asks for (one the document already loaded is not
+       fetched again - see runPageFiles) and its own inline script */
+    const urls = [...doc.querySelectorAll("script[src]")]
+      .map((s) => s.getAttribute("src"))
+      // the supabase library comes from a CDN and the document already has it
+      .filter((src) => !/^(https?:)?\/\//i.test(src));
+    const inline = [...body.querySelectorAll("script:not([src])")].map((s) => s.textContent).join("\n;\n");
+    const info = this.pageInfo(body);
+    if (!info.title) info.docTitle = (doc.title || "").replace(/\s*-\s*Inventory$/, "").trim();
+    const copy = { urls, inline, page: info, title: doc.title || "" };
+    this.keepPage(file, copy);
+    return copy;
+  },
+
+  /**
+   * Run the scripts the page carries, in its own order.
+   *
+   *  - a shared file the document already loaded (config.js, assets/*.js) is
+   *    not run again: its names are taken, and a second run would only be a
+   *    redeclaration error;
+   *  - a file only this page loads (users.js, backup.js) runs once, then stays
+   *    loaded for the tab, the way it would in a browser;
+   *  - the page's own inline script runs on every visit, wrapped in a function
+   *    so its top-level names are fresh - the browser keeps one global scope
+   *    for the whole document, and two pages both declare `state`.
+   */
+  async runPageFiles(copy, href) {
+    if (this.running === href) return;         // a page cannot boot itself twice
+    if (!copy) throw new Error("No copy of " + href);
+    this.running = href;
+    try {
+      const booted = this.bootScripts();
+      for (const src of copy.urls) {
+        const abs = new URL(src, href).href;
+        if (booted.has(abs) || this.assets[abs]) continue;    // already in hand
+        const res = await fetch(abs, { credentials: "same-origin" });
+        if (!res.ok) throw new Error("HTTP " + res.status + " " + src);
+        const code = await res.text();
+        this.assets[abs] = true;
+        (0, eval)(code + "\n//# sourceURL=" + abs);
+      }
+      if (copy.inline && copy.inline.trim()) {
+        (0, eval)("(function(){\n" + copy.inline + "\n})()\n//# sourceURL=" + href);
+      }
+    } finally {
+      this.running = null;
+    }
+  },
+
+  /** The files this document itself loaded (<script src> in the head). */
+  bootScripts() {
+    if (this._bootScripts) return this._bootScripts;
+    const set = new Set();
+    document.querySelectorAll("script[src]").forEach((el) => {
+      try { set.add(new URL(el.getAttribute("src"), location.href).href); } catch (e) { /* relative */ }
+    });
+    this._bootScripts = set;
+    return set;
+  },
+
+  /** The page scripts already loaded in this tab. */
+  assets: {},
+
+  /**
+   * Read what a page wants to say about itself: <body data-shell-active="...">
+   * and data-shell-title="i18n.key". A page that names neither is a page whose
+   * script calls Shell.boot() with its own options - then the file name and
+   * the title the script sets are used (see Shell.setTitle / paintCrumb).
+   */
+  pageInfo(body) {
+    const active = body.getAttribute("data-shell-active") || "";
+    const title = body.getAttribute("data-shell-title") || "";
+    return { active, title };
+  },
+
+  /** A navigation that failed: put the old page back and let the browser do it. */
+  failNavigation(key, err) {
+    const kept = this.savingView;
+    const v = this.view();
+    if (v && kept && kept.html) {
+      v.innerHTML = kept.html;
+      reportError(err);
+      return;
+    }
+    location.href = key;                        // nothing to restore: a real visit
+  },
+
+  /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
+  markNav(active) {
+    if (!active) return;
+    document.querySelectorAll(".sidebar .nav a, .side-foot a").forEach((a) => {
+      a.classList.toggle("active", a.getAttribute("data-nav-active") === active);
+    });
+  },
+
+  repaintNav() {
+    if (!this.active) return;
+    this.markNav(this.active);
+  },
+
+  /** The breadcrumb in the top bar (falls back to the plain title). */
+  paintCrumb(active) {
+    const el = $("topTitle");
+    if (!el) return;
+    el.innerHTML = this.crumbs(active, this.title);
+  },
+
+  navLabel(active) {
+    for (const g of NAV) {
+      for (const l of g.links) if (l.active === active) return tr(l.key);
+    }
+    if (active === "settings") return tr("nav.settings");
+    return "";
+  },
+
+  /**
+   * "Group / Page" in the top bar, e.g. *Inventory / Products*. The group is
+   * what a menu click leaves behind while the next page loads, so the bar
+   * always says where the click went; a page that is not in the menu (an
+   * invoice) keeps its own title.
+   */
+  crumbs(active, titleKey) {
+    const label = active ? this.navLabel(active) : "";
+    if (!label) return esc(titleKey ? tr(titleKey) : "");
+    const group = (NAV.find((g) => g.links.some((l) => l.active === active)) || {}).group;
+    return (group ? esc(tr(group)) + ' <span class="crumb-sep">/</span> ' : "") + esc(label);
+  },
+
+  /** Re-read the open page: its data, not the document (a menu click on it). */
+  async refresh() {
+    if (typeof window.__pageRefresh === "function") {
+      try { await window.__pageRefresh(); } catch (e) { reportError(e); }
+    }
+  },
+
+  /**
+   * A page hands the shell the one thing it must do when the language changes
+   * (draw itself again in the new language). Two things make this worth a
+   * method instead of a plain addEventListener: a page script runs again on
+   * every visit, so plain listeners piled up one per visit - and after a soft
+   * navigation the old page's listener must be forgotten, or it would draw a
+   * page that is no longer on screen.
+   */
+  onLangChange(draw) {
+    this._pageLangDraw = draw;
+    if (this._langWired) return;
+    this._langWired = true;
+    document.addEventListener("langchange", (e) => {
+      if (!this._pageLangDraw) return;
+      try { this._pageLangDraw(e); } catch (err) { reportError(err); }
+    });
+  },
+
   wireChrome() {
     // the ☰ drawer: opening used to close itself (the document click listener
     // treated the button as "outside the sidebar"), and the ::after backdrop
     // covered the links. Drawer (core.js) owns it now.
     Drawer.wire();
+    this.wireNav();
     const langSelect = $("langSelect");
     if (langSelect) {
       langSelect.onchange = () => {
+        /* no reload: setLang() announces "langchange" and every page redraws
+           itself in the new language (its own listener does Shell.render +
+           its data again). A page with no listener keeps its text until the
+           next visit — the shell is redrawn here in any case. */
+        const pageDraws = this._pageLangDraw;
         setLang(langSelect.value);
-        location.reload();
+        if (!pageDraws) {
+          Shell.render(Shell._options || {});
+          applyLang();
+        }
+        this.repaintNav();
       };
     }
     const out = $("logoutBtn");
     if (out) out.onclick = () => logout();
     const sideOut = $("sideLogout");
     if (sideOut) sideOut.onclick = () => logout();
+  },
+
+  /**
+   * The sidebar and the foot: one click opens the page in place. One bubbling
+   * listener on the <aside> serves every link in it, so a re-render (which
+   * puts a new <aside> in the page) rebinds it by itself - see the _navEl
+   * guard below. A click that a link already handled (defaultPrevented) or
+   * one the browser means for another tab is left alone.
+   */
+  wireNav() {
+    const side = $("sidebar");
+    if (!side) return;
+    /* a re-render (Shell.render after a soft navigation) puts a new <aside> in
+       the page: the listener belongs to the element, not to the shell */
+    if (this._navEl === side) return;
+    this._navEl = side;
+    /* Every click inside the sidebar and the foot block arrives here, whether
+       it hit a link or something inside it. `closest` walks up from whatever
+       was clicked, and the <a> is the one that carries the href. */
+    side.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const node = e.target;
+      const a = node && node.closest ? node.closest("a[href]") : null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      if (!side.contains(a)) return;
+      const href = a.getAttribute("href") || "";
+      // an in-page anchor (#sec-db), a link off the app, a javascript: link:
+      // all of those keep their own meaning
+      if (!href || href.startsWith("#") || /^(mailto:|tel:|javascript:)/i.test(href)) return;
+      if (/^https?:\/\//i.test(href) && !href.startsWith(location.origin)) return;
+      e.preventDefault();
+      this.navigate(href);
+    });
   },
 
   /** The main content container. */
