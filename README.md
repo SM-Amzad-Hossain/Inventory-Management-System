@@ -718,7 +718,7 @@ assets/shop.css    storefront styles (hero, product cards, cart, checkout, foote
 assets/shop.js     storefront: shop settings, cart + wishlist storage, product cards
 assets/i18n.js     every English + বাংলা string
 assets/core.js     Supabase client, helpers, toasts, modals, settings, QR drawing
-assets/shell.js    sidebar + topbar shared by all pages
+assets/shell.js    sidebar + topbar shared by all pages, and the in-place router
 vendor/qrcode.js   QR code generator (MIT)
 sql/               database schema, triggers and functions
 harness/           node checks (jsdom for the pages, PGlite for the SQL); see below
@@ -736,7 +736,15 @@ node app-checks.mjs     # every script parses, i18n en/bn parity, error messages
 node stock-check.mjs    # the stock CHECK, against a real Postgres (PGlite)
 node stock-fix.mjs      # the "Allow 0" card: appears, fixes, repeats the sale
 node settings-sections.mjs  # every Settings tab, the panel it opens, and its own Save
+node nav-router.mjs     # a sidebar click opens the page in place (no reload)
 ```
+
+`nav-router.mjs` boots the real `dashboard.html` in jsdom, then clicks the real
+sidebar links: the address changes with the History API, the view is swapped, the
+next page's own script runs and its data is read again — and a page already
+visited is served from the copy in hand, with no second fetch. It also holds
+Back/Forward, the "you clicked the page you are on" case, pages that must stay a
+real visit (the public shop) and the language switch.
 
 `stock-check.mjs` runs `sql/01…03` on an empty database, puts the old strict
 `CHECK (quantity > 0)` back, and proves the sale of the last unit fails until

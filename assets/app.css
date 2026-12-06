@@ -214,6 +214,8 @@ p { margin: 0 0 10px; }
 }
 
 .topbar .page-title { font-size: 15px; font-weight: 600; }
+/* "Inventory / Products": the group the page sits in, then the page */
+.topbar .page-title .crumb-sep { color: var(--muted); font-weight: 400; margin: 0 2px; }
 .topbar .spacer { flex: 1 1 auto; }
 
 .menu-btn {

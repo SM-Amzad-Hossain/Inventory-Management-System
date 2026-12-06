@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body data-shell-active="categories" data-shell-title="cat.title">
     <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -139,6 +139,21 @@
             }
         }
 
+            // This page's script also runs when the page is opened again from
+            // the sidebar (Shell.navigate keeps the document, not just the URL):
+            // it says goodbye on the way out, and re-reads its data on the way
+            // back, so what is on screen is never a stale copy.
+            let leaving = false;
+            window.__pageLeave = () => { leaving = true; };
+            window.__pageRefresh = async () => {
+                if (leaving) return;
+                try {
+                    await load();
+                    renderShell();
+                } catch (err) {
+                    reportError(err);
+                }
+            };
         (async function main() {
             const s = await Shell.boot({ active: "categories", title: "cat.title" });
             if (!s) return;
@@ -151,9 +166,12 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
             }
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                // no reload any more: the shell and this page are drawn again
+                Shell.render(Shell._options || {});
+                applyLang();
+                renderShell();
             });
         })();
     </script>

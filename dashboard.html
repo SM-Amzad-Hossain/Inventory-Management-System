@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body data-shell-active="dashboard" data-shell-title="dash.title">
     <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -197,6 +197,21 @@
             );
         }
 
+        // Re-open this page from the sidebar: run the same load + render again
+        // instead of a document reload. `leaving` stops a refresh that was
+        // already in flight when the user clicked another page.
+        let leaving = false;
+        async function refreshPage() {
+            if (leaving) return;
+            try {
+                render(await loadAll());
+            } catch (err) {
+                reportError(err);
+            }
+        }
+        window.__pageLeave = () => { leaving = true; };
+        window.__pageRefresh = refreshPage;
+
         (async function main() {
             const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
             if (!s) return;
@@ -210,9 +225,11 @@
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
                     "<p class=\"note mt-1\">" + esc(tr("set.sqlHint")) + "</p></div></div>");
             }
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                Shell.render(Shell._options || {});
+                applyLang();
+                refreshPage();
             });
         })();
     </script>

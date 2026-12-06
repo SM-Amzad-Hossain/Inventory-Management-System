@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body data-shell-active="settings" data-shell-title="set.title">
     <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -523,28 +523,47 @@
             $("signOutBtn").onclick = () => logout();
             $("myRole").textContent = Perm.label(Perm.role);
             $("appLang").onchange = (e) => {
+                /* the language card draws the page again in place; the top bar's
+                   own listener does the same for that switch */
                 setLang(e.target.value);
-                location.reload();
             };
             wireTabs();
             mountModules();
-            // The health check probes ~40 tables and every function: it is worth
-            // one run per tab, not one per visit to this page. A reload of the
-            // page keeps the answer for 5 minutes (the Clear button below
-            // starts over), so the page opens at once.
-            (function dbCheckCached() {
+            if (!cached("dbcheck")) dbCheckCached();
+            // The health check probes ~40 tables and every function: it runs
+            // once and the answer is kept for 5 minutes, so a tab switch or a
+            // language switch never starts another forty requests.
+            function dbCheckCached() {
                 const kept = cached("dbcheck");
                 if (kept) {
                     renderDbCheck(kept);
                     const again = $("recheckBtn");
-                    if (again) again.onclick = () => { clearCache(); location.reload(); };
+                    if (again) again.onclick = () => { clearCache(); startDbCheck(); };
                     return;
+                }
+                startDbCheck();
+            }
+
+            function startDbCheck() {
+                const host = $("dbCheck");
+                if (host && !host.querySelector(".badge")) {
+                    host.innerHTML = '<div class="note">' + esc(tr("common.loading")) + "</div>";
                 }
                 checkDatabase().then((result) => {
                     remember("dbcheck", result);
                     renderDbCheck(result);
                 });
-            })();
+            }
+
+            /* after a redraw the card is empty again: fill it from the answer in
+               hand, never with another round of forty requests */
+            function paintDbIfNeeded() {
+                const host = $("dbCheck");
+                if (!host) return;
+                const kept = cached("dbcheck");
+                if (kept) renderDbCheck(kept);
+                else dbCheckCached();
+            }
 
             function renderDbCheck({ missing, missingColumns, missingFns, stockCheck }) {
                 const host = $("dbCheck");
@@ -605,7 +624,7 @@
                 const fixBtn = $("fixStockBtn");
                 if (fixBtn) fixBtn.onclick = fixStockCheck;
                 const again2 = $("recheckBtn");
-                if (again2) again2.onclick = () => { clearCache(); location.reload(); };
+                if (again2) again2.onclick = () => { clearCache(); startDbCheck(); };
             }
         }
 
@@ -830,6 +849,20 @@
             }
         }
 
+        // Re-open this page from the sidebar: re-read the settings, redraw the
+        // tab that was open (never a document reload)
+        let leaving = false;
+        window.__pageLeave = () => { leaving = true; };
+        window.__pageRefresh = async () => {
+            if (leaving) return;
+            try {
+                await load();
+                renderShell();
+            } catch (err) {
+                reportError(err);
+            }
+        };
+
         (async function main() {
             const wantPw = new URLSearchParams(location.search).get("pw") === "1";
             const s = await Shell.boot({ active: "settings", title: "set.title" });
@@ -850,9 +883,11 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
             }
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                Shell.render(Shell._options || {});
+                applyLang();
+                renderShell();
             });
         })();
     </script>

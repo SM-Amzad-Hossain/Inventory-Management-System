@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="assets/app.css">
 </head>
 
-<body>
+<body data-shell-active="stock" data-shell-title="stock.title">
     <div id="app"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -451,6 +451,24 @@
             }
         }
 
+        // Re-open this page from the sidebar: the same load + paint, no reload
+        let leaving = false;
+        async function refreshPage() {
+            if (leaving) return;
+            try {
+                renderShell();
+                await Promise.all([loadProducts(), loadMovements()]);
+                state.loading = false;
+                paintStats();
+                paintPicker();
+                renderRows();
+            } catch (err) {
+                reportError(err);
+            }
+        }
+        window.__pageLeave = () => { leaving = true; };
+        window.__pageRefresh = refreshPage;
+
         (async function main() {
             const s = await Shell.boot({ active: "stock", title: "stock.title" });
             if (!s) return;
@@ -468,9 +486,11 @@
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");
             }
-            document.addEventListener("langchange", (e) => {
+            Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
-                location.reload();
+                Shell.render(Shell._options || {});
+                applyLang();
+                refreshPage();
             });
         })();
     </script>
