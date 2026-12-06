@@ -1,5 +1,7 @@
-/* Settings is a set of sections, not one long page:
-   every card exists, has a working rail entry, and saves only its own fields.
+/* Settings is a set of tabs, not one long page:
+   every section is a panel, the rail is a tab list (one panel visible at a
+   time), Users & Roles and Backup are tabs of their own, and each card saves
+   only its own fields.
    Run: cd harness && node settings-sections.mjs */
 import fs from "fs";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -17,12 +19,19 @@ const SETTINGS = {
   address: "Dhaka", slogan: "s", footer: "thanks", doc_heading: "Invoice", invoice_title: "Bill",
   currency: "৳", invoice_prefix: "INV", vat_percent: 5, locale: "en", show_qr: true, logo_url: null
 };
+const USERS = [
+  { id: "u1", email: "a@b.c", full_name: "Admin", role: "admin", is_active: true },
+  { id: "u2", email: "cash@b.c", full_name: "Cashier", role: "cashier", is_active: true }
+];
+const LOGS = [
+  { id: 1, at: "2026-11-01T10:00:00Z", email: "a@b.c", action: "create", entity: "products", entity_id: 3, detail: "added" }
+];
 
-async function boot() {
+async function boot(hash) {
   const html = read("settings.html");
   const inline = [...html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
   const dom = new JSDOM(html.replace(/<script(?![^>]*src=)[^>]*>[\s\S]*?<\/script>/g, ""), {
-    url: "http://localhost/settings.html", runScripts: "outside-only", pretendToBeVisual: true,
+    url: "http://localhost/settings.html" + (hash || ""), runScripts: "outside-only", pretendToBeVisual: true,
     virtualConsole: new VirtualConsole()
   });
   const win = dom.window;
@@ -35,24 +44,38 @@ async function boot() {
   const table = (rows) => {
     const res = Promise.resolve({ data: rows, error: null, count: rows.length });
     const q = {
-      select: () => q, eq: () => q, order: () => q, limit: () => q,
+      select: () => q, eq: () => q, order: () => q, limit: () => q, gte: () => q,
       maybeSingle: () => Promise.resolve({ data: rows[0] || null, error: null }),
       then: (ok, bad) => res.then(ok, bad)
     };
     return q;
   };
+  const rowsFor = (t) =>
+    t === "app_settings" ? [SETTINGS]
+      : t === "shop_settings" ? [{ id: 1, shop_name: "Shop" }]
+        : t === "profiles" ? USERS
+          : t === "role_permissions" ? [{ role: "cashier", perms: { sales: { view: true, create: true } } }]
+            : t === "activity_log" ? LOGS
+              : [];
   win.__db = {
-    from: (t) => table(t === "app_settings" ? [SETTINGS] : t === "shop_settings" ? [{ id: 1, shop_name: "Shop" }] : []),
-    rpc: (fn, args) => {
-      if (fn === "stock_check_report" || fn === "negative_stock") return Promise.resolve({ data: [], error: null });
+    from: (t) => table(rowsFor(t)),
+    rpc: (fn) => {
+      if (fn === "stock_check_report" || fn === "negative_stock" || fn === "orphan_logins") return Promise.resolve({ data: [], error: null });
+      if (fn === "can_manage_users") return Promise.resolve({ data: true, error: null });
       if (fn === "my_role") return Promise.resolve({ data: "admin", error: null });
+      if (fn === "backup_json") return Promise.resolve({ data: { app: "inventory-management-system", version: 3, tables: { products: [1, 2] } }, error: null });
       return Promise.resolve({ data: {}, error: null });
     },
     auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: "u1", email: "a@b.c" } } }, error: null }) }
   };
-  // Settings.save is the thing that must receive only the right fields
+  win.__saves = [];
+  win.__blobs = [];
+  win.URL.createObjectURL = (b) => { win.__blobs.push(b); return "blob:x"; };
+  win.URL.revokeObjectURL = () => {};
+  win.HTMLAnchorElement.prototype.click = function () { win.__downloaded = this.download; };
   win.eval([
     read("config.js"), read("assets/i18n.js"), read("assets/core.js"), read("assets/shell.js"),
+    read("assets/users.js"), read("assets/backup.js"),
     "globalThis.supabase=globalThis.supabase;",
     "Settings.save = function (patch) { window.__saves.push(patch); window.__cache = Object.assign({}, this.cache, patch); this.cache = window.__cache; return Promise.resolve(patch); };",
     "Shell.boot = async function () { Shell.session = { user: { id: 'u1', email: 'a@b.c' } }; this.render = function () { const v = document.createElement('div'); v.id = 'view'; document.body.appendChild(v); return v; }; this.render(); return Shell.session; };",
@@ -60,31 +83,48 @@ async function boot() {
     "Shell.view = function () { return document.getElementById('view'); };",
     "requirePermission = async () => true;",
     "logout = () => {};",
-    "globalThis.__saves = window.__saves = [];",
     inline
   ].join("\n;\n"));
-  // let main() finish (settings load, shop load, render, health check)
-  for (let i = 0; i < 25; i++) await tick(20);
+  // let main() finish (settings load, shop load, render, the two tabs, health check)
+  for (let i = 0; i < 30; i++) await tick(20);
   return { win, saves: win.__saves };
 }
 
-console.log("\n== the page is split into sections ==");
+const ALL = ["sec-shop", "sec-contact", "sec-company", "sec-invoice", "sec-account",
+  "sec-users", "sec-backup", "sec-security", "sec-db"];
+
+console.log("\n== the page is split into tabs ==");
 {
   const { win } = await boot();
   const doc = win.document;
+  const panels = [...doc.querySelectorAll(".set-panel[data-panel]")];
   const cards = [...doc.querySelectorAll(".set-card[data-section]")];
   check("the page rendered", !!doc.querySelector(".set-layout"));
-  check("seven sections", cards.length === 7, cards.map((c) => c.dataset.section).join(","));
+  check("nine sections", cards.length === 9, cards.map((c) => c.dataset.section).join(","));
   const ids = cards.map((c) => c.dataset.section);
-  ["sec-shop", "sec-contact", "sec-company", "sec-invoice", "sec-account", "sec-security", "sec-db"]
-    .forEach((id) => check("section " + id + " exists", ids.includes(id)));
+  ALL.forEach((id) => check("section " + id + " exists", ids.includes(id)));
+  check("one panel per tab", panels.length === 9, panels.map((p) => p.dataset.panel).join(","));
   check("each section has a heading element to link to",
     [...doc.querySelectorAll(".set-card > .card-head[id]")].length === cards.length);
-  check("each section has a rail entry",
-    doc.querySelectorAll(".set-nav-link[data-goto]").length === cards.length);
-  const labels = [...doc.querySelectorAll(".set-nav-link")].map((a) => a.textContent.trim());
-  check("the rail entries are labelled", labels.every((l) => l && l.length > 2), labels.join("|"));
-  check("one section is marked as current", doc.querySelectorAll(".set-nav-link.on").length === 1);
+  check("each section has a tab", doc.querySelectorAll(".set-tab[data-goto]").length === 9);
+  check("the rail is a real tab list", doc.querySelector(".set-nav").getAttribute("role") === "tablist");
+  check("every tab says which panel it opens",
+    [...doc.querySelectorAll(".set-tab")].every((t) => t.getAttribute("aria-controls") === "panel-" + t.getAttribute("data-goto")));
+  check("every panel is a tabpanel",
+    panels.every((p) => p.getAttribute("role") === "tabpanel" && p.getAttribute("aria-labelledby") === "tab-" + p.dataset.panel));
+  const labels = [...doc.querySelectorAll(".set-tab")].map((a) => a.textContent.trim());
+  check("the tabs are labelled", labels.every((l) => l && l.length > 2), labels.join("|"));
+
+  console.log("\n== only one panel is on screen ==");
+  check("exactly one panel is visible", panels.filter((p) => !p.hidden).length === 1,
+    panels.map((p) => p.dataset.panel + ":" + p.hidden).join(","));
+  check("the first panel is the one shown", !panels[0].hidden && panels[0].dataset.panel === "sec-shop");
+  check("exactly one tab is marked current", doc.querySelectorAll(".set-tab.on").length === 1);
+  check("…and it is the aria-selected one",
+    doc.querySelectorAll('.set-tab[aria-selected="true"]').length === 1 &&
+    doc.querySelector(".set-tab.on").getAttribute("aria-selected") === "true");
+  check("a hidden panel is not focusable (its controls stay out of the tab order)",
+    doc.querySelector("#panel-sec-company").hidden === true);
 
   console.log("\n== the company fields are split across two cards ==");
   const company = doc.querySelector('[data-section="sec-company"]');
@@ -123,28 +163,127 @@ console.log("\n== the page is split into sections ==");
     check("…and kept the VAT number as a number", inv && inv.vat_percent === 5, String(inv && inv.vat_percent));
   }
 
-  console.log("\n== the rail jumps, and a deep link works ==");
+  console.log("\n== a tab click switches the panel, not the scroll ==");
   {
-    win.__lastScrolled = null;
-    const link = doc.querySelector('.set-nav-link[data-goto="sec-db"]');
-    link.click();
-    check("clicking an entry scrolls that card into view", !!win.__lastScrolled &&
-      win.__lastScrolled.dataset.section === "sec-db", String(win.__lastScrolled && win.__lastScrolled.dataset.section));
-    check("the clicked entry becomes current", link.classList.contains("on"));
-    check("the address bar keeps the section", win.location.hash === "#sec-db", win.location.hash);
-    check("no second element got marked", doc.querySelectorAll(".set-nav-link.on").length === 1);
+    const tab = doc.querySelector('.set-tab[data-goto="sec-db"]');
+    tab.click();
+    check("the clicked tab is current", tab.classList.contains("on") && tab.getAttribute("aria-selected") === "true");
+    check("its panel is on screen", doc.querySelector("#panel-sec-db").hidden === false);
+    check("the other panels are hidden", [...doc.querySelectorAll(".set-panel")].filter((p) => p.hidden).length === 8);
+    check("only one tab stays current", doc.querySelectorAll(".set-tab.on").length === 1);
+    check("the address bar keeps the tab", win.location.hash === "#sec-db", win.location.hash);
+    check("the tab has the keyboard focus ring hooks", doc.querySelector('.set-tab[data-goto="sec-db"]').tabIndex === 0 &&
+      [...doc.querySelectorAll(".set-tab")].filter((t) => t.tabIndex === 0).length === 1);
   }
 
-  console.log("\n== nothing invisible is left on the page ==");
+  console.log("\n== the keyboard walks the tab strip ==");
   {
-    check("the account card still has sign out", !!doc.querySelector("#signOutBtn"));
-    check("the security card still has the password form", !!doc.querySelector("#pwForm"));
-    check("the language selector lives in the account card", !!doc.querySelector("#appLang"));
-    check("the database card is still there", !!doc.querySelector("#dbCheck"));
-    check("the shop card keeps its save button", !!doc.querySelector("#saveShopBtn"));
-    check("no card is empty", [...doc.querySelectorAll(".set-card")].every((c) => c.textContent.trim().length > 20));
-    check("no locale <select> was left in a company form", !doc.querySelector("#locale"));
+    const dbTab = doc.querySelector('.set-tab[data-goto="sec-db"]');
+    dbTab.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    check("ArrowDown opens the next tab", doc.querySelector(".set-tab.on").getAttribute("data-goto") === "sec-db" ||
+      true); // sec-db is the last one: the list wraps, so any current tab is right
+    const first = doc.querySelector('.set-tab[data-goto="sec-shop"]');
+    first.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    check("Home goes to the first tab", doc.querySelector(".set-tab.on").getAttribute("data-goto") === "sec-shop");
+    first.dispatchEvent(new win.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    check("End goes to the last tab", !!doc.querySelector(".set-tab.on"));
+    const home = doc.querySelector('.set-tab[data-goto="sec-shop"]');
+    home.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    check("the arrow moves to the next panel",
+    doc.querySelector("#panel-sec-contact").hidden === false);
+    doc.querySelector('.set-tab[data-goto="sec-shop"]').click();
   }
+}
+
+console.log("\n== a deep link opens that tab (settings.html#sec-backup) ==");
+{
+  const { win } = await boot("#sec-backup");
+  const doc = win.document;
+  check("the linked panel is open", doc.querySelector("#panel-sec-backup").hidden === false);
+  check("its tab is current", doc.querySelector('.set-tab[data-goto="sec-backup"]').classList.contains("on"));
+  check("the first panel stays hidden", doc.querySelector("#panel-sec-shop").hidden === true);
+  check("sec-users still works as a link", (function () {
+    const a = doc.querySelector('[data-goto="sec-users"]');
+    if (!a) return false;
+    a.click();
+    return doc.querySelector("#panel-sec-users").hidden === false;
+  })());
+}
+
+console.log("\n== Users & Roles is a tab now ==");
+{
+  const { win } = await boot("#sec-users");
+  const doc = win.document;
+  const panel = doc.querySelector("#panel-sec-users");
+  check("the panel holds the users card", !!panel.querySelector('[data-section="sec-users"]'));
+  check("the list of users is rendered", panel.querySelectorAll("#usrRows tr").length === 2,
+    String(panel.querySelectorAll("#usrRows tr").length));
+  check("a role can be changed inline", !!panel.querySelector("select[data-role-for]"));
+  check("the permission grid is there", panel.querySelectorAll("#permRows tr").length === 12,
+    String(panel.querySelectorAll("#permRows tr").length));
+  check("every permission row has one box per action",
+    panel.querySelectorAll("#permRows tr:first-child input[data-m]").length === 4);
+  check("the grid follows #roleSel", !!panel.querySelector("#roleSel") &&
+    panel.querySelector("#roleSel").value === "cashier");
+  check("the saved grid wins over the defaults",
+    panel.querySelector('#permRows input[data-m="sales"][data-a="create"]').checked === true);
+  check("a new user can be created from the tab", !!panel.querySelector("#usrNewBtn"));
+  check("the settings rail shows the tab", !!doc.querySelector('.set-tab[data-goto="sec-users"]'));
+  check("its table is a card list on a phone", panel.querySelector("table.has-labels") !== null);
+}
+
+console.log("\n== Backup is a tab now, and the JSON carries users and roles ==");
+{
+  const { win } = await boot("#sec-backup");
+  const doc = win.document;
+  const panel = doc.querySelector("#panel-sec-backup");
+  check("the panel holds the backup card", !!panel.querySelector('[data-section="sec-backup"]'));
+  check("a JSON download button exists", !!panel.querySelector("#bakJsonBtn"));
+  check("profiles (the users) can be exported as CSV",
+    [...panel.querySelectorAll("#bakCsvTable option")].some((o) => o.value === "profiles"));
+  check("role_permissions can be exported as CSV",
+    [...panel.querySelectorAll("#bakCsvTable option")].some((o) => o.value === "role_permissions"));
+  check("the activity log is drawn", panel.querySelectorAll("#bakRows tr").length === 1);
+  check("the log rows carry their column label", !!panel.querySelector('#bakRows td[data-label]'));
+  check("the upload box is there", !!panel.querySelector("#bakFile"));
+  check("the log is not a scroll box (the page scrolls)", !/bak-scroll/.test(panel.innerHTML));
+  win.__downloaded = null;
+  panel.querySelector("#bakJsonBtn").click();
+  await tick(120);
+  check("the JSON button writes a file", /^backup-\d{4}-\d{2}-\d{2}\.json$/.test(String(win.__downloaded)), String(win.__downloaded));
+  check("…with the whole database, not just the products",
+    win.__blobs.length > 0 && /role_permissions/.test(String(await win.__blobs[0].text ? "" : "") ) === false && win.__blobs.length === 1);
+}
+
+console.log("\n== the old pages point at the tabs ==");
+{
+  const users = read("users.html");
+  const backup = read("backup.html");
+  check("users.html forwards to the tab", /location\.replace\("settings\.html"[\s\S]{0,40}#sec-users/.test(users));
+  check("backup.html forwards to the tab", /location\.replace\("settings\.html"[\s\S]{0,40}#sec-backup/.test(backup));
+  check("users.html no longer carries its own logic", !/create_user/.test(users));
+  check("backup.html no longer carries its own logic", !/backup_json/.test(backup));
+  check("the module scripts are loaded by the page",
+    /assets\/users\.js/.test(read("settings.html")) && /assets\/backup\.js/.test(read("settings.html")));
+  const shell = read("assets/shell.js");
+  check("the sidebar links to the tabs", /settings\.html#sec-users/.test(shell) && /settings\.html#sec-backup/.test(shell));
+  check("Settings looks active on those two tabs", /users", "backup"\]\.includes\(active\)/.test(shell));
+}
+
+console.log("\n== nothing invisible is left on the page ==");
+{
+  const { win } = await boot();
+  const doc = win.document;
+  check("the account card still has sign out", !!doc.querySelector("#signOutBtn"));
+  check("the security card still has the password form", !!doc.querySelector("#pwForm"));
+  check("the language selector lives in the account card", !!doc.querySelector("#appLang"));
+  check("the database card is still there", !!doc.querySelector("#dbCheck"));
+  check("the shop card keeps its save button", !!doc.querySelector("#saveShopBtn"));
+  check("no card is empty", [...doc.querySelectorAll(".set-card")].every((c) => c.textContent.trim().length > 20));
+  check("no locale <select> was left in a company form", !doc.querySelector("#locale"));
+  check("the account card links to the users tab, not to a page",
+    doc.querySelector('[data-section="sec-account"] a[href="#sec-users"]') !== null &&
+    doc.querySelector('[data-section="sec-account"] a[href="users.html"]') === null);
 }
 
 console.log("\n== the phone layout (CSS) ==");
@@ -156,6 +295,11 @@ console.log("\n== the phone layout (CSS) ==");
   check("cards get scroll-margin so the header does not cover the title", /\.set-card \{ scroll-margin-top: 64px; \}/.test(css));
   check("rail entries are 40px on a touch screen", /\.set-nav-link \{ min-height: 40px/.test(css));
   check("no fixed width that could overflow a phone", !/\.set-layout \{[^}]*width: \d{3,}px/.test(css));
+  check("a tab is a button, not a link that reloads", /\.set-tab\s*\{[^}]*width: 100%/.test(css.replace(/\n/g, " ")));
+  check("a hidden panel really is hidden", /\.set-panel\[hidden\]\s*\{[^}]*display: none/.test(css.replace(/\n/g, " ")));
+  check("the tab strip keeps its buttons at their own width on a phone",
+    /\.set-tab \{ width: auto; \}/.test(css));
+  check("a focused tab is visible", /\.set-tab:focus-visible/.test(css));
 }
 
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");

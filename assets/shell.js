@@ -62,8 +62,11 @@ const NAV = [
   {
     group: "nav.system",
     links: [
-      { href: "users.html", key: "nav.users", icon: "shield", active: "users", module: "users" },
-      { href: "backup.html", key: "nav.backup", icon: "download", active: "backup", module: "backup" }
+      /* Users & Roles and Backup live inside Settings as tabs now. The links
+         stay in the sidebar (they are shortcuts to a tab, not to a page), and
+         `active` marks the Settings item itself, because both open it. */
+      { href: "settings.html#sec-users", key: "nav.users", icon: "shield", active: "users", module: "users" },
+      { href: "settings.html#sec-backup", key: "nav.backup", icon: "download", active: "backup", module: "backup" }
       /* Settings is the first item of the foot block below the nav - see
          sideFoot() - so it is not repeated here. */
     ]
@@ -75,10 +78,12 @@ const NAV = [
    was), and Log out is what the icon in the top bar did. */
 function sideFootHTML(active) {
   const settingsOk = Perm.can("settings", "view");
+  // the two tabs inside Settings mark Settings as open too
+  const onSettings = ["settings", "users", "backup"].includes(active);
   return (
     '<div class="side-foot">' +
     (settingsOk
-      ? '<a href="settings.html"' + (active === "settings" ? ' class="active"' : "") + ">" +
+      ? '<a href="settings.html"' + (onSettings ? ' class="active"' : "") + ">" +
         SVG.settings + "<span>" + esc(tr("nav.settings")) + "</span></a>"
       : "") +
     '<button type="button" class="side-logout" id="sideLogout">' +
