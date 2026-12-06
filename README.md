@@ -31,10 +31,10 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `attendance.html` | Daily attendance sheet, present / late / half-day / absent / leave |
 | `leaves.html` | Leave requests with approval; unpaid leave feeds the payroll |
 | `payroll.html` | Monthly payroll — build, review, pay from an account |
-| `users.html` | Create users, change roles inline, reset passwords, permission grid |
-| `backup.html` | JSON / CSV download and the activity log |
+| `users.html` | Redirects to *Settings → Users & roles* (the tab holds it now) |
+| `backup.html` | Redirects to *Settings → Backup & activity* |
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
-| `settings.html` | Sections: shop, contact & delivery, company, invoice & currency, account, password, database |
+| `settings.html` | Tabs: shop, contact & delivery, company, invoice & currency, account, **users & roles**, **backup & activity**, password, database |
 
 ## On a phone, a tablet, a laptop
 
@@ -407,25 +407,34 @@ Run `sql/08-rpc.sql` after 01 … 07 to get `set_order_status()`, `order_counts(
 name, mobile, website, address, slogan — and the **Logo URL** the sidebar shows (the same
 tile preview is drawn under the field, so what you see is what the bar will show).
 
-Settings is **not one long page**: each topic is its own card with its own *Save*, and a
-rail on the left jumps to it (`#sec-invoice` and friends are real anchors, so a link can
-open the right card):
+Settings is **a set of tabs, not one long page**: the rail on the left is a real tab list
+(`role="tablist"`, arrow keys / Home / End work) and picking a tab shows only that
+section. The address carries the tab (`settings.html#sec-backup` is a real deep link), so
+a bookmark or a link in a chat still opens the right one. Each card keeps its own *Save*:
 
-| Card | What it holds |
+| Tab | What it holds |
 |---|---|
 | *Shop website* | name, banner, about, theme, open/closed — the view the public pages read |
 | *Contact & delivery* | phone, WhatsApp, email, map, delivery charge, minimum order, social links |
 | *Company profile* | name, trade name, mobile, website, address, slogan, logo |
 | *Invoice & currency* | document heading, invoice title, prefix, currency, VAT %, QR toggle |
 | *Your account* | your role, the signed-in email, the app language, sign out |
+| *Users & roles* | the people, inline role change, create / reset / delete, the permission grid |
+| *Backup & activity* | JSON + CSV download, upload & import, the activity log |
 | *Password* | change your own password |
 | *Database setup* | the health check and the stock-rule repair |
 
+*Users & roles* and *Backup & activity* used to be pages of their own; they are tabs now,
+gated by their own permission (`users`, `backup`) — a role without it does not even see the
+tab. The old `users.html` / `backup.html` addresses still work: they forward to the tab.
+A backup file carries the users (profiles) and the roles (`role_permissions`) as well as
+the business tables; passwords never leave Supabase Authentication, so after a restore
+everyone signs in with the password they already have.
+
 The two company forms are separate on purpose: a *Save* in the invoice card cannot write a
 half-finished company name, and neither sends the language (that switch is in *Your
-account* and applies at once). Below 900px the rail becomes a swipeable bar pinned under
-the header — no sideways scroll, no card hidden behind it (`scroll-margin-top` keeps the
-title visible when a rail entry scrolls the card into view).
+account* and applies at once). Below 900px the rail becomes a swipeable tab bar pinned
+under the header — no sideways scroll, no card hidden behind it.
 Run `sql/09-brand.sql` once to add the `logo_url` column; without it the field is
 simply not saved and the sidebar keeps the initials.
 
@@ -472,9 +481,9 @@ view, by contrast, has no reason to be definer at all.
 
 ## Backup
 
-`backup.html` downloads either the whole database as one JSON document (via the
-`backup_json()` function, every table) or a single table as CSV, and it also takes a
-backup **back in**:
+*Settings → Backup & activity* (`backup.html` forwards there) downloads either the whole
+database as one JSON document (via the `backup_json()` function, every table — users
+included) or a single table as CSV, and it also takes a backup **back in**:
 
 * **Upload a backup** — a real file field (tap anywhere on the box, or drop a file on
   it) for a `.json` made by this page. The file is read in the browser and checked
@@ -488,12 +497,11 @@ backup **back in**:
   reported as *n rows imported* or *ok imported / failed*.
 * the import itself is written to the activity log, so the next person can see it.
 
-The activity log on the same page stays short: it draws **10 rows at a time** with a
-pager (*Page 2 of 48*, Previous / Next), and the body scrolls inside its own card
-(sticky column headers) instead of growing the page — on a phone that card is a
-fixed-height area of 62vh. Rows still turn into *label → value* cards ≤700px, the column
-heads sort on click, and the search / action filter are unchanged. The count reads
-`10 / 480` rather than "items".
+The activity log on the same tab stays short: it draws **10 rows at a time** with a
+pager (*Page 2 of 48*, Previous / Next), so the card never grows into an endless page and
+no box inside the page scrolls on its own. Rows turn into *label → value* cards ≤700px,
+the column heads sort on click, and the search / action filter are unchanged. The count
+reads `10 / 480` rather than "items".
 
 **Paging is one shared thing.** `pagerHTML()`, `pageSlice()`, `paintPager()` and
 `wirePager()` in `core.js` draw and drive the pager, so *Activity log* and *Stock In /
@@ -725,7 +733,7 @@ cd harness && npm i
 node app-checks.mjs     # every script parses, i18n en/bn parity, error messages
 node stock-check.mjs    # the stock CHECK, against a real Postgres (PGlite)
 node stock-fix.mjs      # the "Allow 0" card: appears, fixes, repeats the sale
-node settings-sections.mjs  # every Settings section, its rail entry, and its own Save
+node settings-sections.mjs  # every Settings tab, the panel it opens, and its own Save
 ```
 
 `stock-check.mjs` runs `sql/01…03` on an empty database, puts the old strict

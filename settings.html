@@ -16,6 +16,8 @@
     <script src="assets/i18n.js"></script>
     <script src="assets/core.js"></script>
     <script src="assets/shell.js"></script>
+    <script src="assets/users.js"></script>
+    <script src="assets/backup.js"></script>
     <script>
         const TABLES = [
             "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
@@ -65,6 +67,14 @@
             confirm_order: { p_order_id: -1, p_account_id: null },
             create_user: { p_user: {} },
             set_user_role: { p_user_id: "00000000-0000-0000-0000-000000000000", p_role: "probe" },
+            // the Users & roles tab: a probe may not create or delete anything.
+            // delete_user(-1) / free_orphan_login("") find no row and do nothing;
+            // a password needs a real user id, so set_user_password(-1) only
+            // tests the argument names. All three are admin-only in the SQL.
+            delete_user: { p_user_id: "00000000-0000-0000-0000-000000000000" },
+            set_user_password: { p_user_id: "00000000-0000-0000-0000-000000000000", p_password: null, p_must_change: false },
+            repair_user_logins: {},
+            free_orphan_login: { p_email: "" },
             is_admin: {},
             can_manage_users: {},
             // harmless: it only creates the caller's own row, and Shell.boot()
@@ -266,15 +276,25 @@
            Every settings card is a section with an id, so the rail on the left
            (and the bar under the title on a phone) can jump straight to it
            instead of scrolling one long page. */
+        /* One entry per tab, in the order the rail shows them. `module` is the
+           permission that opens the tab: a role without it does not see the
+           tab at all (its panel is not in the DOM either). */
         const SECTIONS = [
             { id: "sec-shop", key: "set.secPublic" },
             { id: "sec-contact", key: "set.secDelivery" },
             { id: "sec-company", key: "set.secCompany" },
             { id: "sec-invoice", key: "set.secInvoice" },
             { id: "sec-account", key: "set.secAccount" },
+            { id: "sec-users", key: "set.secUsers", module: "users" },
+            { id: "sec-backup", key: "set.secBackup", module: "backup" },
             { id: "sec-security", key: "set.secSecurity" },
             { id: "sec-db", key: "set.secDatabase" }
         ];
+
+        /** The tabs this user may open (the permission of the module). */
+        function mySections() {
+            return SECTIONS.filter((sec) => !sec.module || Perm.can(sec.module, "view"));
+        }
 
         function sectionHead(id, title, extra) {
             return '<div class="card-head" id="' + id + '"><h2>' + esc(tr(title)) + "</h2>" +
@@ -331,31 +351,61 @@
                 "</div></div></section>";
         }
 
+        /** No sql/06-shop.sql: the tab still opens and says what is missing. */
+        function shopMissingSection(id) {
+            return '<section class="card set-card" data-section="' + id + '">' +
+                sectionHead(id, id === "sec-shop" ? "set.shopTab" : "set.secDelivery") +
+                '<div class="card-body"><div class="badge bad">' +
+                esc(tr("err.missingTableFile", { file: "sql/06-shop.sql" })) + "</div>" +
+                '<p class="note mt-1">' + esc(tr("set.shopHint")) + "</p></div></section>";
+        }
+
         /**
-         * The page: a rail of sections on the left (the same list at the top of
-         * the page on a phone), then one card per section. Each card keeps its
-         * own save button, so a change to the invoice prefix cannot ride along
-         * with a half-finished shop description.
+         * The page: a tab list on the left (a swipeable bar under the title on a
+         * phone) and one panel per tab. Each card keeps its own save button, so
+         * a change to the invoice prefix cannot ride along with a half-finished
+         * shop description.
          */
         function renderShell() {
             const s = Settings.cache || Settings.defaults;
             const email = (Shell.session && Shell.session.user && Shell.session.user.email) || "—";
-            const nav = SECTIONS.map((sec, i) =>
-                '<a class="set-nav-link' + (i === 0 ? " on" : "") + '" href="#' + sec.id +
-                '" data-goto="' + sec.id + '">' + esc(tr(sec.key)) + "</a>").join("");
+            /* the rail is a tab list: one panel at a time, so only the tab the
+               user picked is on screen */
+            const secs = mySections();
+            const cur = activeTab && secs.some((sec) => sec.id === activeTab) ? activeTab : secs[0].id;
+            const tabs = secs.map((sec) =>
+                '<button class="set-nav-link set-tab' + (sec.id === cur ? " on" : "") + '" type="button" role="tab"' +
+                ' id="tab-' + sec.id + '" aria-controls="panel-' + sec.id + '"' +
+                ' aria-selected="' + (sec.id === cur ? "true" : "false") + '"' +
+                ' tabindex="' + (sec.id === cur ? "0" : "-1") + '"' +
+                ' data-goto="' + sec.id + '">' + esc(tr(sec.key)) + "</button>").join("");
+            const hidden = (id) => (id === cur ? "" : " hidden");
 
             Shell.set(
                 '<div class="page-head"><div><h1>' + esc(tr("set.title")) + "</h1>" +
-                '<div class="sub">' + esc(tr("set.sub")) + "</div></div></div>" +
+                '<div class="sub">' + esc(tr("set.sub")) + "</div></div>" +
+                '<div class="spacer"></div>' +
+                '<p class="note" style="max-width:340px;margin:0">' + esc(tr("set.tabsHint")) + "</p></div>" +
 
                 '<div class="set-layout">' +
-                '<nav class="set-nav" aria-label="' + esc(tr("set.title")) + '">' +
-                '<div class="set-nav-head">' + esc(tr("set.sections")) + "</div>" + nav + "</nav>" +
+                '<nav class="set-nav" role="tablist" aria-label="' + esc(tr("set.sections")) + '">' +
+                '<div class="set-nav-head">' + esc(tr("set.sections")) + "</div>" + tabs + "</nav>" +
                 '<div class="set-stack">' +
 
-                (shop.missing ? "" : shopSection()) +
-                (shop.missing ? "" : contactSection()) +
+                /* every tab is a panel; a panel can hold one card (company,
+                   invoice …) or two (Users & Roles, Backup) */
+                '<div class="set-panel" role="tabpanel" id="panel-sec-shop" data-panel="sec-shop"' +
+                ' aria-labelledby="tab-sec-shop"' + hidden("sec-shop") + ">" +
+                (shop.missing ? shopMissingSection("sec-shop") : shopSection()) +
+                "</div>" +
 
+                '<div class="set-panel" role="tabpanel" id="panel-sec-contact" data-panel="sec-contact"' +
+                ' aria-labelledby="tab-sec-contact"' + hidden("sec-contact") + ">" +
+                (shop.missing ? shopMissingSection("sec-contact") : contactSection()) +
+                "</div>" +
+
+                '<div class="set-panel" role="tabpanel" id="panel-sec-company" data-panel="sec-company"' +
+                ' aria-labelledby="tab-sec-company"' + hidden("sec-company") + ">" +
                 '<section class="card set-card" data-section="sec-company">' +
                 sectionHead("sec-company", "set.company") +
                 '<div class="card-body"><form id="setForm" class="form-grid">' +
@@ -377,8 +427,10 @@
                 '<input id="slogan" maxlength="120" value="' + esc(s.slogan || "") + '"></div>' +
                 '<div class="btn-row" style="grid-column:1/-1">' +
                 '<button class="btn btn-primary" type="submit">' + (SVG.settings || "") + esc(tr("set.saveCompany")) + "</button>" +
-                "</div></form></div></section>" +
+                "</div></form></div></section></div>" +
 
+                '<div class="set-panel" role="tabpanel" id="panel-sec-invoice" data-panel="sec-invoice"' +
+                ' aria-labelledby="tab-sec-invoice"' + hidden("sec-invoice") + ">" +
                 '<section class="card set-card" data-section="sec-invoice">' +
                 sectionHead("sec-invoice", "set.secInvoice") +
                 '<div class="card-body"><form id="invForm" class="form-grid">' +
@@ -401,14 +453,18 @@
                 "<span>" + esc(tr("set.qr")) + "</span></label>" +
                 '<div class="btn-row" style="grid-column:1/-1">' +
                 '<button class="btn btn-primary" type="submit">' + (SVG.receipt || "") + esc(tr("set.saveInvoice")) + "</button>" +
-                "</div></form></div></section>" +
+                "</div></form></div></section></div>" +
 
+                '<div class="set-panel" role="tabpanel" id="panel-sec-account" data-panel="sec-account"' +
+                ' aria-labelledby="tab-sec-account"' + hidden("sec-account") + ">" +
                 '<section class="card set-card" data-section="sec-account">' +
                 sectionHead("sec-account", "set.account") +
                 '<div class="card-body">' +
                 '<div class="field mb-1"><label>' + esc(tr("usr.yourRole")) + "</label>" +
                 '<div><span class="badge ok" id="myRole">—</span> ' +
-                '<a class="note" href="users.html">' + esc(tr("usr.permTitle")) + "</a></div></div>" +
+                (Perm.can("users", "view")
+                    ? '<a class="note" href="#sec-users" data-goto="sec-users">' + esc(tr("usr.permTitle")) + "</a>"
+                    : "") + "</div></div>" +
                 '<div class="field mb-1"><label>' + esc(tr("set.sessionEmail")) + "</label>" +
                 '<div class="btn-row"><div class="user-chip"><div class="avatar">' + esc(initials(email)) + "</div><span>" +
                 esc(email) + "</span></div></div></div>" +
@@ -417,8 +473,23 @@
                 LANGS.map((l) => '<option value="' + l.code + '"' + (l.code === currentLang() ? " selected" : "") + ">" + esc(l.label) + "</option>").join("") +
                 "</select></div>" +
                 '<button class="btn btn-danger btn-block" id="signOutBtn">' + (SVG.logout || "") + esc(tr("set.signOut")) + "</button>" +
-                "</div></section>" +
+                "</div></section></div>" +
 
+                /* Users & Roles and Backup are tabs now: their cards come from
+                   assets/users.js and assets/backup.js, and their panel body is
+                   painted after this HTML is in place. A role that may not open
+                   them gets neither the tab nor the panel. */
+                (Perm.can("users", "view")
+                    ? '<div class="set-panel" role="tabpanel" id="panel-sec-users" data-panel="sec-users"' +
+                      ' aria-labelledby="tab-sec-users"' + hidden("sec-users") + "></div>"
+                    : "") +
+                (Perm.can("backup", "view")
+                    ? '<div class="set-panel" role="tabpanel" id="panel-sec-backup" data-panel="sec-backup"' +
+                      ' aria-labelledby="tab-sec-backup"' + hidden("sec-backup") + "></div>"
+                    : "") +
+
+                '<div class="set-panel" role="tabpanel" id="panel-sec-security" data-panel="sec-security"' +
+                ' aria-labelledby="tab-sec-security"' + hidden("sec-security") + ">" +
                 '<section class="card set-card" data-section="sec-security">' +
                 sectionHead("sec-security", "usr.myPassword") +
                 '<div class="card-body"><p class="note mb-1">' + esc(tr("usr.myPasswordSub")) + "</p>" +
@@ -428,12 +499,14 @@
                 '<div class="field"><label for="mePw2">' + esc(tr("usr.confirmPw")) + "</label>" +
                 '<input id="mePw2" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></div>' +
                 '<div class="btn-row"><button class="btn btn-primary" type="submit">' +
-                (SVG.shield || "") + esc(tr("usr.changePw")) + "</button></div></form></div></section>" +
+                (SVG.shield || "") + esc(tr("usr.changePw")) + "</button></div></form></div></section></div>" +
 
+                '<div class="set-panel" role="tabpanel" id="panel-sec-db" data-panel="sec-db"' +
+                ' aria-labelledby="tab-sec-db"' + hidden("sec-db") + ">" +
                 '<section class="card set-card" data-section="sec-db">' +
                 sectionHead("sec-db", "set.sql") +
                 '<div class="card-body" id="dbCheck"><div class="note">' + esc(tr("common.loading")) + "</div>" +
-                '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></section>" +
+                '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></section></div>" +
 
                 "</div></div>"
             );
@@ -453,7 +526,8 @@
                 setLang(e.target.value);
                 location.reload();
             };
-            wireSectionNav();
+            wireTabs();
+            mountModules();
             // The health check probes ~40 tables and every function: it is worth
             // one run per tab, not one per visit to this page. A reload of the
             // page keeps the answer for 5 minutes (the Clear button below
@@ -535,55 +609,98 @@
             }
         }
 
-        /**
-         * The section rail: clicking an entry scrolls to that card (and not a
-         * pixel further, so a phone does not land under the sticky header), and
-         * the entry of the card in view is marked as you scroll. A deep link
-         * (#sec-db) works too - that is how "Settings -> Database health" is
-         * pointed at from other pages.
-         */
-        function wireSectionNav() {
-            const links = $$(".set-nav-link");
-            if (!links.length) return;
-            const mark = (id) => links.forEach((a) =>
-                a.classList.toggle("on", a.getAttribute("data-goto") === id));
+        /* ---------------------------------------------------------- the tabs
+           One panel at a time: a click (or the arrow keys) shows that panel and
+           hides the others, and the address carries the tab (#sec-backup), so a
+           deep link - from the sidebar, a bookmark, another page - opens it.
+           Nothing is scrolled: the tab strip stays where the user left it. */
+        let activeTab = "";
 
-            const go = (id, smooth) => {
-                const head = $(id);
-                const card = head && head.closest("section");
-                if (!card) return false;
-                card.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
-                mark(id);
-                return true;
-            };
+        function tabIds() {
+            return mySections().map((sec) => sec.id);
+        }
 
-            links.forEach((a) => {
-                a.onclick = (e) => {
-                    e.preventDefault();
-                    const id = a.getAttribute("data-goto");
-                    if (!go(id, true)) return;
-                    // keep the URL shareable without jumping twice
-                    try {
-                        history.replaceState(null, "", "#" + id);
-                    } catch (err) {
-                        /* file:// or an old browser: the scroll still happened */
+        /** Show one panel and mark its tab. Returns false for an unknown id. */
+        function showTab(id, opts) {
+            const o = opts || {};
+            const ids = tabIds();
+            if (!ids.includes(id)) return false;
+            activeTab = id;
+            ids.forEach((other) => {
+                const panel = $("panel-" + other);
+                const tab = $("tab-" + other);
+                const on = other === id;
+                if (panel) panel.hidden = !on;
+                if (tab) {
+                    tab.classList.toggle("on", on);
+                    tab.setAttribute("aria-selected", on ? "true" : "false");
+                    tab.tabIndex = on ? 0 : -1;
+                }
+            });
+            if (o.focus) {
+                const tab = $("tab-" + id);
+                if (tab && tab.focus) tab.focus();
+            }
+            if (o.hash !== false) {
+                try {
+                    history.replaceState(null, "", "#" + id);
+                } catch (err) {
+                    /* file:// or an old browser: the tab still switched */
+                }
+            }
+            return true;
+        }
+
+        function wireTabs() {
+            const tabs = $$(".set-tab");
+            if (!tabs.length) return;
+            tabs.forEach((tab, i) => {
+                tab.onclick = () => showTab(tab.getAttribute("data-goto"));
+                tab.onkeydown = (e) => {
+                    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+                    if (!step) {
+                        if (e.key === "Home" || e.key === "End") {
+                            e.preventDefault();
+                            const ids = tabIds();
+                            showTab(e.key === "Home" ? ids[0] : ids[ids.length - 1], { focus: true });
+                        }
+                        return;
                     }
+                    e.preventDefault();
+                    const ids = tabIds();
+                    const next = (i + step + ids.length) % ids.length;
+                    showTab(ids[next], { focus: true });
                 };
             });
-
-            // which card is on screen? the first one whose top is above the fold
-            const cards = $$(".set-card[data-section]");
-            if ("IntersectionObserver" in window) {
-                const io = new IntersectionObserver((entries) => {
-                    const seen = entries.filter((x) => x.isIntersecting)
-                        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-                    if (seen) mark(seen.target.getAttribute("data-section"));
-                }, { rootMargin: "-72px 0px -60% 0px", threshold: 0 });
-                cards.forEach((c) => io.observe(c));
-            }
-
+            /* a link inside a card ("Role permissions" in the account card) */
+            $$("[data-goto]").forEach((el) => {
+                if (el.classList.contains("set-tab")) return;
+                el.onclick = (e) => {
+                    e.preventDefault();
+                    showTab(el.getAttribute("data-goto"));
+                    const head = $(el.getAttribute("data-goto"));
+                    if (head && head.scrollIntoView) head.scrollIntoView({ block: "start" });
+                };
+            });
             const wanted = (location.hash || "").replace("#", "");
-            if (wanted && $(wanted)) setTimeout(() => go(wanted, false), 60);
+            const ids = tabIds();
+            if (wanted && ids.includes(wanted)) showTab(wanted, { hash: false });
+            else showTab(ids[0], { hash: false });
+            window.addEventListener("hashchange", () => {
+                const id = (location.hash || "").replace("#", "");
+                if (id && tabIds().includes(id)) showTab(id, { hash: false });
+            });
+        }
+
+        /** Paint the two tabs whose content is a module (users.js, backup.js). */
+        function mountModules() {
+            if (Perm.can("users", "view") && $("panel-sec-users")) {
+                URole.host = $("panel-sec-users");
+                URole.mount(URole.host).catch(reportError);
+            }
+            if (Perm.can("backup", "view") && $("panel-sec-backup")) {
+                Backup.mount($("panel-sec-backup")).catch(reportError);
+            }
         }
 
         /** Show exactly what the sidebar will show: the image in its tile, or

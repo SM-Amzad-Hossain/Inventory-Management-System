@@ -335,6 +335,25 @@ p { margin: 0 0 10px; }
   font-weight: 600;
 }
 .set-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* The rail is a real tab list: one panel at a time. A <button>, so the whole
+   row is the target and the keyboard can walk it with the arrow keys. */
+.set-tab {
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  font-size: 13px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.set-tab:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+/* a panel that holds more than one card (Users & Roles, Backup) */
+.set-panel[hidden] { display: none !important; }
+.set-multi { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.set-multi > .card { margin-bottom: 0; }
+.set-sub { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.set-sub h3 { font-size: 15px; margin-bottom: 4px; }
 .set-card { scroll-margin-top: 14px; }
 /* a section's title is the anchor other pages link to */
 .set-card > .card-head { scroll-margin-top: 14px; }
@@ -355,6 +374,7 @@ p { margin: 0 0 10px; }
   }
   .set-nav::-webkit-scrollbar { display: none; }
   .set-nav-head { display: none; }
+  .set-tab { width: auto; }
   .set-nav-link {
     flex: 0 0 auto;
     white-space: nowrap;
@@ -983,36 +1003,13 @@ td.empty {
 .mv-dot.in { background: var(--ok); }
 .mv-dot.out { background: var(--bad); }
 
-/* --------------------------------------------------------- backup page
-   Two panes: backup in/out on the left, the activity log on the right. The
-   log is the only thing that can grow without limit, so it scrolls inside its
-   own card and draws one page (25 rows) at a time - the page itself never
-   gets a long scrollbar because of it. */
-.bak-layout {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  align-items: start;
-}
-.bak-pane { min-width: 0; }
-.bak-log { min-width: 0; }
-.bak-log > .card-head .count { color: var(--muted); font-size: 12.5px; }
+/* -------------------------------------------------- backup & activity
+   One tab of Settings: download and upload, then the activity log underneath.
+   The log draws one page (10 rows) at a time, so the card - and the page -
+   stays a fixed length without any box scrolling inside itself. */
 .bak-toolbar { gap: 8px; }
 .bak-toolbar .search { flex: 1 1 200px; max-width: none; }
 .bak-toolbar select { flex: 0 0 auto; }
-.bak-scroll {
-  max-height: min(62vh, 560px);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-/* a sticky header keeps the column names visible while the log scrolls */
-.bak-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--surface);
-  box-shadow: inset 0 -1px 0 var(--line);
-}
 /* The row labels below are always there (not only on a phone): labelless cells
    are "labelled" by core.js's global MutationObserver, so a redraw would throw
    the computed labels away. Here they are written by renderRows() itself, which
@@ -1196,7 +1193,6 @@ td.empty {
 
 /* the backup page: side by side only when both panes can breathe */
 @media (max-width: 1189px) {
-  .bak-layout { grid-template-columns: minmax(0, 1fr); }
 }
 /* the stock page: two panes only when there is room for both */
 @media (max-width: 1179px) {
@@ -1309,6 +1305,10 @@ td.empty {
   }
   table.table.has-labels td:empty { display: none; }
   table.table.has-labels td[data-label=""]::before { content: none; }
+  /* the permission grid on a phone: the box sits at the end of its row, so a
+     label is what tells four identical checkboxes apart */
+  table.table.has-labels.perm-table td:not(:first-child)::before { font-weight: 600; }
+  table.table.has-labels.perm-table input[type="checkbox"] { width: 20px; height: 20px; }
   table.table.has-labels td.num, table.table.has-labels td.actions { text-align: end; }
   table.table.has-labels td.actions { justify-content: flex-end; flex-wrap: wrap; }
   table.table.has-labels td.actions::before { content: none; }
@@ -1341,7 +1341,6 @@ td.empty {
 
   /* the backup page on a phone: the log keeps a fixed height and scrolls
      inside itself (no long page), the picker is a full-width tap target */
-  .bak-scroll { max-height: 62vh; }
   .bak-table thead { display: none; }
   .bak-table tr { margin: 8px 10px; }
   .bak-table td.bak-who { max-width: none; }

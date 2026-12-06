@@ -657,7 +657,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ backup
--- Everything in one JSON document. Run it from the Backup page, or with
+-- Everything in one JSON document (users and roles included). Run it from
+-- Settings -> Backup & activity, or with
 --   select public.backup_json();
 -- Paid plans can also call supabase's own pg_dump; this works on the free one.
 create or replace function public.backup_json()
@@ -678,16 +679,21 @@ begin
     'expense_categories','expenses','loans','loan_payments',
     'departments','designations','employees','attendance','leave_requests',
     'salaries','payroll_runs','salary_advances','performance_notes',
-    'employee_documents','role_permissions'
+    'employee_documents','role_permissions','profiles'
   ] loop
     execute format('select coalesce(jsonb_agg(r), ''[]''::jsonb) from public.%I r', v_t)
       into v_rows;
     v_tables := jsonb_set(v_tables, array[v_t], v_rows, true);
   end loop;
 
+  -- the users and their roles travel too: profiles.id points at auth.users,
+  -- and a password lives in auth (never in a backup). Everything the app
+  -- itself needs - the role, the name, the phone, whether a login is active -
+  -- is in profiles, and the permission grid is in role_permissions.
+
   return jsonb_build_object(
     'app', 'inventory-management-system',
-    'version', 3,
+    'version', 4,
     'exported_at', now(),
     'tables', v_tables
   );
