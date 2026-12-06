@@ -487,7 +487,9 @@ const Shell = {
    *    not run again: its names are taken, and a second run would only be a
    *    redeclaration error;
    *  - a file only this page loads (users.js, backup.js) runs once, then stays
-   *    loaded for the tab, the way it would in a browser;
+   *    loaded for the tab, the way it would in a browser - and it is run as a
+   *    classic <script> (a script element), not by eval: `const URole` has to
+   *    become a *global* binding, or the page script cannot see it;
    *  - the page's own inline script runs on every visit, wrapped in a function
    *    so its top-level names are fresh - the browser keeps one global scope
    *    for the whole document, and two pages both declare `state`.
@@ -505,14 +507,61 @@ const Shell = {
         if (!res.ok) throw new Error("HTTP " + res.status + " " + src);
         const code = await res.text();
         this.assets[abs] = true;
-        (0, eval)(code + "\n//# sourceURL=" + abs);
+        await this.runClassic(code, abs);
       }
       if (copy.inline && copy.inline.trim()) {
-        (0, eval)("(function(){\n" + copy.inline + "\n})()\n//# sourceURL=" + href);
+        await this.runClassic("(function(){\n" + copy.inline + "\n})()", href);
       }
     } finally {
       this.running = null;
     }
+  },
+
+  /**
+   * Run a file the way a <script src> would. Done with a script element and not
+   * with eval() on purpose: eval() gives a file its own scope, so `const URole`
+   * stayed private to users.js and settings.html said "URole is not defined".
+   * A classic script shares the document's global scope, so a top-level const
+   * there is the same name the page script reads.
+   */
+  runClassic(code, url) {
+    if (!code || !code.trim()) return Promise.resolve();
+    const body = document.body || document.head || document.documentElement;
+    if (this.scriptsRun()) {
+      /* an inline <script> runs the moment it is inserted, so the file is
+         already done when appendChild() returns */
+      const tag = document.createElement("script");
+      tag.textContent = code + "\n//# sourceURL=" + url;
+      body.appendChild(tag);
+      tag.remove();
+      return Promise.resolve();
+    }
+    /* no script execution here (a page under a strict CSP, an emulator): eval
+       still runs the code, it just cannot make a top-level const global */
+    try {
+      (0, eval)(code + "\n//# sourceURL=" + url);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return Promise.resolve();
+  },
+
+  /** Does a script element actually run in this document? Asked once. */
+  scriptsRun() {
+    if (this._scriptsRun !== undefined) return this._scriptsRun;
+    this._scriptsRun = false;
+    try {
+      const body = document.body || document.head || document.documentElement;
+      const probe = document.createElement("script");
+      probe.textContent = "window.__imsScriptProbe = 1;";
+      body.appendChild(probe);
+      probe.remove();
+      this._scriptsRun = window.__imsScriptProbe === 1;
+      try { delete window.__imsScriptProbe; } catch (e) { /* not deletable */ }
+    } catch (e) {
+      this._scriptsRun = false;
+    }
+    return this._scriptsRun;
   },
 
   /** The files this document itself loaded (<script src> in the head). */

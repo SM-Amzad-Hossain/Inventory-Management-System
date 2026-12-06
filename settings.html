@@ -711,15 +711,37 @@
             });
         }
 
-        /** Paint the two tabs whose content is a module (users.js, backup.js). */
+        /**
+         * Paint the two tabs whose content is a module (users.js, backup.js).
+         *
+         * Both are separate files this page loads itself, so they are looked up
+         * with typeof: a tab that cannot find its file says so in its own card
+         * instead of taking the whole Settings page down with a ReferenceError
+         * ("URole is not defined" - which is what happened when the router
+         * opened Settings in place and the file was read in the wrong scope).
+         */
         function mountModules() {
             if (Perm.can("users", "view") && $("panel-sec-users")) {
-                URole.host = $("panel-sec-users");
-                URole.mount(URole.host).catch(reportError);
+                if (typeof URole === "undefined") mountMissing("panel-sec-users", "assets/users.js");
+                else {
+                    URole.host = $("panel-sec-users");
+                    URole.mount(URole.host).catch(reportError);
+                }
             }
             if (Perm.can("backup", "view") && $("panel-sec-backup")) {
-                Backup.mount($("panel-sec-backup")).catch(reportError);
+                if (typeof Backup === "undefined") mountMissing("panel-sec-backup", "assets/backup.js");
+                else Backup.mount($("panel-sec-backup")).catch(reportError);
             }
+        }
+
+        /** A module tab whose file did not arrive: one quiet card, no crash. */
+        function mountMissing(id, file) {
+            const host = $(id);
+            if (!host) return;
+            host.innerHTML = '<section class="card"><div class="card-head"><h3>' +
+                esc(tr(id === "panel-sec-users" ? "set.secUsers" : "set.secBackup")) +
+                '</h3></div><div class="card-body"><div class="badge bad">' + esc(file) + "</div>" +
+                '<p class="note mt-1">' + esc(tr("set.moduleMissing")) + "</p></div></section>";
         }
 
         /** Show exactly what the sidebar will show: the image in its tile, or
