@@ -34,7 +34,7 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `users.html` | Create users, change roles inline, reset passwords, permission grid |
 | `backup.html` | JSON / CSV download and the activity log |
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
-| `settings.html` | Company profile, invoice heading + title, currency, language, QR toggle, DB health check |
+| `settings.html` | Sections: shop, contact & delivery, company, invoice & currency, account, password, database |
 
 ## On a phone, a tablet, a laptop
 
@@ -404,9 +404,28 @@ Run `sql/08-rpc.sql` after 01 … 07 to get `set_order_status()`, `order_counts(
 `order_next_status()` and `can_set_order_status()`.
 
 **Company profile.** `settings.html` → *Company profile* edits the company name, trade
-name, document heading, invoice title, mobile, website, address, slogan, footer,
-currency / prefix / VAT, language — and the **Logo URL** the sidebar shows (the same
+name, mobile, website, address, slogan — and the **Logo URL** the sidebar shows (the same
 tile preview is drawn under the field, so what you see is what the bar will show).
+
+Settings is **not one long page**: each topic is its own card with its own *Save*, and a
+rail on the left jumps to it (`#sec-invoice` and friends are real anchors, so a link can
+open the right card):
+
+| Card | What it holds |
+|---|---|
+| *Shop website* | name, banner, about, theme, open/closed — the view the public pages read |
+| *Contact & delivery* | phone, WhatsApp, email, map, delivery charge, minimum order, social links |
+| *Company profile* | name, trade name, mobile, website, address, slogan, logo |
+| *Invoice & currency* | document heading, invoice title, prefix, currency, VAT %, QR toggle |
+| *Your account* | your role, the signed-in email, the app language, sign out |
+| *Password* | change your own password |
+| *Database setup* | the health check and the stock-rule repair |
+
+The two company forms are separate on purpose: a *Save* in the invoice card cannot write a
+half-finished company name, and neither sends the language (that switch is in *Your
+account* and applies at once). Below 900px the rail becomes a swipeable bar pinned under
+the header — no sideways scroll, no card hidden behind it (`scroll-margin-top` keeps the
+title visible when a rail entry scrolls the card into view).
 Run `sql/09-brand.sql` once to add the `logo_url` column; without it the field is
 simply not saved and the sidebar keeps the initials.
 
@@ -706,6 +725,7 @@ cd harness && npm i
 node app-checks.mjs     # every script parses, i18n en/bn parity, error messages
 node stock-check.mjs    # the stock CHECK, against a real Postgres (PGlite)
 node stock-fix.mjs      # the "Allow 0" card: appears, fixes, repeats the sale
+node settings-sections.mjs  # every Settings section, its rail entry, and its own Save
 ```
 
 `stock-check.mjs` runs `sql/01…03` on an empty database, puts the old strict
