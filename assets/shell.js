@@ -5,11 +5,12 @@
      <script src="shell.js"></script> ... page script ...
      Shell.boot({ active: "products", title: "products.title" });
    ========================================================================== */
+/* The menu is a strip of small tabs (see sideNavHTML): Dashboard is the home
+   tab behind the brand, and every other page is a tab of its own - a group is
+   a section, and opening it lists that section's pages, the way Settings does
+   it. `group` is the tab a page belongs to, and it is where the arrow of the
+   bottom bar points - it is never a link itself. */
 const NAV = [
-  {
-    group: "nav.main",
-    links: [{ href: "dashboard.html", key: "nav.dashboard", icon: "dashboard", active: "dashboard", module: "dashboard" }]
-  },
   {
     group: "nav.inventory",
     links: [
@@ -156,11 +157,10 @@ const Shell = {
     // a logo set in Settings -> Company profile; blank keeps the initials tile
     const logoUrl = String(s.logo_url || "").trim();
 
-    /* The menu is built the way Settings is: the groups (Main, Inventory,
-       Parties, Trade, Money, Reports, HRM) are the tabs, and only one group's
-       links are shown at a time - no scrolling a list of 21 rows to find a
-       page. The tab of the group you are in is the one that is open, so the
-       sidebar always says where you are. */
+    /* The menu is built the way Settings is, tab by tab: Dashboard is the home
+       (behind the brand), every section (Inventory, Parties, Trade, Money,
+       Reports, HRM) is a tab, and opening one lists its own pages. One panel at
+       a time, so the page you are on is always in the tab that is open. */
     const groups = this.navGroups();
     const current = this.groupOf(active, groups);
     this.navTab = current.id;
@@ -203,8 +203,11 @@ const Shell = {
       '<div class="brand-text"><div class="brand-name">' + esc(brandName) + "</div>" +
       '<div class="brand-sub">' + esc(s.slogan || tr("app.tagline")) + "</div></div></div>" +
       '<div class="nav">' +
+      '<div class="nav-home" id="navHome">' + this.navHomeHTML(active) + "</div>" +
       '<div class="nav-tabs" role="tablist" aria-label="' + esc(tr("nav.menu")) + '">' + navHtml + "</div>" +
-      '<div class="nav-panel" id="navPanel" role="tabpanel">' + linksHtml + "</div>" +
+      '<div class="nav-panel" id="navPanel" role="tabpanel">' +
+      (linksHtml || (current.id === "home" ? '<div class="nav-empty">' + esc(tr("nav.pickSection")) + "</div>" : "")) +
+      "</div>" +
       "</div>" +
 
       sideFootHTML(active) +
@@ -634,22 +637,28 @@ const Shell = {
     })).filter((g) => g.links.length);
   },
 
-  /** The group a page belongs to (the open tab), or the first one. */
+  /**
+   * The tab of a page: "home" for the dashboard (the link above the tab strip),
+   * otherwise the section the page sits in. `active` may also be a section id
+   * (a tab clicked by hand), so the tab is what is asked for when it is one.
+   */
   groupOf(active, groups) {
     const list = groups || this.navGroups();
-    const hit = active ? list.find((g) => g.links.some((l) => l.active === active)) : null;
-    return hit || list[0] || { id: "g0", key: "nav.main", links: [] };
+    if (!active || active === "dashboard") return { id: "home", key: "nav.dashboard", links: [] };
+    const tab = list.find((g) => g.id === active);
+    if (tab) return tab;
+    const hit = list.find((g) => g.links.some((l) => l.active === active));
+    return hit || list[0] || { id: "home", key: "nav.dashboard", links: [] };
   },
 
   /**
    * Switch the menu tab. No page is opened and nothing is fetched: only the
    * <aside> is redrawn, which is why this is instant and why the page behind
-   * it keeps its place.
+   * it keeps its place. The dashboard is the "home" tab: it opens no page
+   * either, it only folds the panel back.
    */
   showNavGroup(id) {
-    const groups = this.navGroups();
-    const g = groups.find((x) => x.id === id);
-    if (!g) return;
+    if (id !== "home" && !this.navGroups().some((x) => x.id === id)) return;
     this.navTab = id;
     const side = $("sidebar");
     if (!side) return;
@@ -659,17 +668,27 @@ const Shell = {
       tab.setAttribute("aria-selected", on ? "true" : "false");
       tab.tabIndex = on ? 0 : -1;
     });
+    const active = this.pendingNav || this.active;
+    /* the Dashboard row reads as chosen only on the dashboard, and it takes the
+       place of the panel when the home tab is the one that is open */
+    const home = $("navHome");
+    if (home) {
+      const dash = home.querySelector("a");
+      if (dash) dash.classList.toggle("active", active === "dashboard" && id === "home");
+      home.classList.toggle("only", id === "home");
+    }
     const panel = $("navPanel");
     if (!panel) return;
-    const active = this.pendingNav || this.active;
-    panel.innerHTML = g.links
-      .map(
-        (l) =>
-          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
-          (l.active === active ? ' class="active"' : "") + ">" +
-          (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
-      )
-      .join("");
+    panel.innerHTML = id === "home"
+      ? '<div class="nav-empty">' + esc(tr("nav.pickSection")) + "</div>"
+      : this.navGroups().find((g) => g.id === id).links
+          .map(
+            (l) =>
+              '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
+              (l.active === active ? ' class="active"' : "") + ">" +
+              (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
+          )
+          .join("");
     const first = panel.querySelector("a.active") || panel.querySelector("a");
     if (first) this.revealNav(first);
   },
@@ -677,7 +696,7 @@ const Shell = {
   /** Which tab is open right now. */
   currentNavGroup() {
     const on = $("sidebar") && $("sidebar").querySelector(".nav-tab.on");
-    return on ? on.getAttribute("data-nav-group") : this.navTab || "g0";
+    return on ? on.getAttribute("data-nav-group") : this.navTab || "home";
   },
 
   /** The tab of the page that is on screen (a menu click may load slowly). */
@@ -739,10 +758,15 @@ const Shell = {
   /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
   markNav(active) {
     if (!active) return;
-    /* a page in another group: its tab opens, or the menu would mark a row
-       that is not in the panel on screen */
+    /* the tab of that page opens (the dashboard's own tab shows nothing), or the
+       menu would mark a row that is not in the panel on screen */
     const g = this.groupOf(active);
     if (g && g.id && g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
+    const home = $("navHome");
+    if (home) {
+      const dash = home.querySelector("a");
+      if (dash) dash.classList.toggle("active", active === "dashboard");
+    }
     document.querySelectorAll(".sidebar .nav a, .side-foot a").forEach((a) => {
       const on = a.getAttribute("data-nav-active") === active;
       a.classList.toggle("active", on);
@@ -910,7 +934,10 @@ const Shell = {
       const tab = e.target.closest ? e.target.closest(".nav-tab") : null;
       if (tab && side.contains(tab)) {
         e.preventDefault();
-        this.showNavGroup(tab.getAttribute("data-nav-group"));
+        const id = tab.getAttribute("data-nav-group");
+        /* the open section clicked again folds back to the dashboard: one tap
+           away from home, without a link that is not a page */
+        this.showNavGroup(id === this.currentNavGroup() ? "home" : id);
         tab.focus();
         return;
       }
@@ -927,6 +954,20 @@ const Shell = {
       e.preventDefault();
       this.navigate(href);
     });
+  },
+
+  /**
+   * The one permanent row of the menu: Dashboard. It is not a section, so it is
+   * not a tab - it sits above them, the way Settings' own header sits above its
+   * tabs, and it reads as chosen on the dashboard only.
+   */
+  navHomeHTML(active) {
+    if (!Perm.can("dashboard", "view")) return "";
+    return (
+      '<a href="dashboard.html" data-nav-active="dashboard" class="nav-home-link' +
+      (active === "dashboard" ? " active" : "") + '">' +
+      (SVG.dashboard || "") + "<span>" + esc(tr("nav.dashboard")) + "</span></a>"
+    );
   },
 
   /** The main content container. */
