@@ -38,7 +38,7 @@ async function makeApp() {
   const state = { fetches: [], logins: 0, queries: 0 };
 
   win.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-  win.scrollTo = () => {};
+  win.scrollTo = (x, y) => { win.__scrolledTo = y; };
   win.Element.prototype.scrollIntoView = function () { win.__scrolled = this; };
   win.eval("globalThis.supabase={createClient:()=>globalThis.__db};");
   win.localStorage.setItem("ims.lang", "en");
@@ -99,6 +99,14 @@ async function makeApp() {
     win.document.body.appendChild(tag);
     win.eval(inline);
     for (let i = 0; i < 20; i++) await tick(25);
+  };
+  state.clickNow = (active) => {
+    const a = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
+      win.document.querySelector('.side-foot a[data-nav-active="' + active + '"]');
+    if (!a) return null;
+    const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented, link: a };
   };
   state.click = async (active) => {
     const a = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
@@ -290,6 +298,50 @@ console.log("\n== every menu entry opens in place, one after another ==");
   const before = state.queries;
   await state.click(now);
   check("clicking the open entry reads its data again (" + now + ")", state.queries > before);
+}
+
+console.log("\n== a click answers before the page has loaded ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const first = state.clickNow("products");
+  check("the menu holds the click at once", !!first && first.prevented === true);
+  check("the row that was clicked is marked straight away", first.link.classList.contains("active"),
+    first.link.className);
+  check("…and it says its page is coming", first.link.classList.contains("pending"));
+  const bar = win.document.getElementById("navProgress");
+  check("a bar runs under the top bar", !!bar && bar.classList.contains("on"));
+  const v = win.document.getElementById("view").innerHTML;
+  check("the view shows the shape of a page, not the word Loading",
+    /class="sk"/.test(v) && /sk-bar/.test(v) &&
+    !/Loading/.test(win.document.getElementById("view").textContent || ""));
+  check("the page starts at the top straight away", win.__scrolledTo === 0, String(win.__scrolledTo));
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("the bar stops when the page is on screen", !bar.classList.contains("on"));
+  check("the pending mark is gone", !win.document.querySelector(".nav a.pending"));
+  check("the products page is drawn", /Products/.test(view(win)));
+  check("it arrived instead of snapping in", win.document.body.classList.contains("view-in"));
+
+  /* a row near the bottom of a menu taller than the screen: the sidebar must
+     be scrolled to it, not left at the top */
+  const side = win.document.getElementById("sidebar");
+  const link = win.document.querySelector('.sidebar .nav a[data-nav-active="payroll"]');
+  const foot = side.querySelector(".side-foot");
+  Object.defineProperty(side, "clientHeight", { value: 500, configurable: true });
+  Object.defineProperty(foot, "offsetHeight", { value: 80, configurable: true });
+  side.getBoundingClientRect = () => ({ top: 0, bottom: 500, left: 0, right: 200, height: 500 });
+  Object.defineProperty(link, "offsetHeight", { value: 38, configurable: true });
+  link.getBoundingClientRect = () => ({ top: 900, bottom: 938, left: 0, right: 200, height: 38 });
+  side.scrollTop = 0;
+  state.clickNow("payroll");
+  check("the sidebar scrolls the clicked row into view", side.scrollTop > 0, "scrollTop " + side.scrollTop);
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("…and the page itself was not pushed down", win.__scrolledTo === 0);
+  for (let i = 0; i < 20; i++) await tick(25);
+  const side2 = win.document.getElementById("sidebar");
+  check("after the page is on screen the menu still shows that row",
+    side2 !== side && side2.scrollTop > 0 && !!win.document.querySelector(".sidebar .nav a.active[data-nav-active='payroll']"),
+    "scrollTop " + side2.scrollTop);
 }
 
 console.log("\n== the settings page is not reloaded by a tab click ==");

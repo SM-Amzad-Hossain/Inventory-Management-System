@@ -216,7 +216,7 @@
             const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
             if (!s) return;
             if (!(await requirePermission("dashboard", "view"))) return;
-            Shell.set('<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>");
+            Shell.set(Shell.loadingHTML());
             try {
                 const data = await loadAll();
                 render(data);
