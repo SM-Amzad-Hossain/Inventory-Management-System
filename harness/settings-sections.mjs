@@ -73,15 +73,17 @@ async function boot(hash) {
   win.URL.createObjectURL = (b) => { win.__blobs.push(b); return "blob:x"; };
   win.URL.revokeObjectURL = () => {};
   win.HTMLAnchorElement.prototype.click = function () { win.__downloaded = this.download; };
+  win.console.error = (...a) => console.log("   (page error)", String(a[0]).slice(0, 400));
   win.eval([
     read("config.js"), read("assets/i18n.js"), read("assets/core.js"), read("assets/shell.js"),
-    read("assets/users.js"), read("assets/backup.js"),
+    read("assets/theme.js"), read("assets/users.js"), read("assets/backup.js"), read("assets/activity.js"),
     "globalThis.supabase=globalThis.supabase;",
     "Settings.save = function (patch) { window.__saves.push(patch); window.__cache = Object.assign({}, this.cache, patch); this.cache = window.__cache; return Promise.resolve(patch); };",
     "Shell.boot = async function () { Shell.session = { user: { id: 'u1', email: 'a@b.c' } }; this.render = function () { const v = document.createElement('div'); v.id = 'view'; document.body.appendChild(v); return v; }; this.render(); return Shell.session; };",
     "Shell.render = function () { const v = document.createElement('div'); v.id = 'view'; document.body.appendChild(v); return v; };",
     "Shell.view = function () { return document.getElementById('view'); };",
     "requirePermission = async () => true;",
+    "globalThis.__tr = tr;",
     "logout = () => {};",
     inline
   ].join("\n;\n"));
@@ -90,8 +92,8 @@ async function boot(hash) {
   return { win, saves: win.__saves };
 }
 
-const ALL = ["sec-shop", "sec-contact", "sec-company", "sec-invoice", "sec-account",
-  "sec-users", "sec-backup", "sec-security", "sec-db"];
+const ALL = ["sec-shop", "sec-contact", "sec-company", "sec-theme", "sec-invoice", "sec-account",
+  "sec-users", "sec-backup", "sec-activity", "sec-security", "sec-db"];
 
 console.log("\n== the page is split into tabs ==");
 {
@@ -100,13 +102,13 @@ console.log("\n== the page is split into tabs ==");
   const panels = [...doc.querySelectorAll(".set-panel[data-panel]")];
   const cards = [...doc.querySelectorAll(".set-card[data-section]")];
   check("the page rendered", !!doc.querySelector(".set-layout"));
-  check("nine sections", cards.length === 9, cards.map((c) => c.dataset.section).join(","));
+  check("eleven sections", cards.length === 11, cards.map((c) => c.dataset.section).join(","));
   const ids = cards.map((c) => c.dataset.section);
   ALL.forEach((id) => check("section " + id + " exists", ids.includes(id)));
-  check("one panel per tab", panels.length === 9, panels.map((p) => p.dataset.panel).join(","));
+  check("one panel per tab", panels.length === 11, panels.map((p) => p.dataset.panel).join(","));
   check("each section has a heading element to link to",
     [...doc.querySelectorAll(".set-card > .card-head[id]")].length === cards.length);
-  check("each section has a tab", doc.querySelectorAll(".set-tab[data-goto]").length === 9);
+  check("each section has a tab", doc.querySelectorAll(".set-tab[data-goto]").length === 11);
   check("the rail is a real tab list", doc.querySelector(".set-nav").getAttribute("role") === "tablist");
   check("every tab says which panel it opens",
     [...doc.querySelectorAll(".set-tab")].every((t) => t.getAttribute("aria-controls") === "panel-" + t.getAttribute("data-goto")));
@@ -169,7 +171,7 @@ console.log("\n== the page is split into tabs ==");
     tab.click();
     check("the clicked tab is current", tab.classList.contains("on") && tab.getAttribute("aria-selected") === "true");
     check("its panel is on screen", doc.querySelector("#panel-sec-db").hidden === false);
-    check("the other panels are hidden", [...doc.querySelectorAll(".set-panel")].filter((p) => p.hidden).length === 8);
+    check("the other panels are hidden", [...doc.querySelectorAll(".set-panel")].filter((p) => p.hidden).length === 10);
     check("only one tab stays current", doc.querySelectorAll(".set-tab.on").length === 1);
     check("the address bar keeps the tab", win.location.hash === "#sec-db", win.location.hash);
     check("the tab has the keyboard focus ring hooks", doc.querySelector('.set-tab[data-goto="sec-db"]').tabIndex === 0 &&
@@ -243,8 +245,7 @@ console.log("\n== Backup is a tab now, and the JSON carries users and roles ==")
     [...panel.querySelectorAll("#bakCsvTable option")].some((o) => o.value === "profiles"));
   check("role_permissions can be exported as CSV",
     [...panel.querySelectorAll("#bakCsvTable option")].some((o) => o.value === "role_permissions"));
-  check("the activity log is drawn", panel.querySelectorAll("#bakRows tr").length === 1);
-  check("the log rows carry their column label", !!panel.querySelector('#bakRows td[data-label]'));
+  check("backup is only about files now", !panel.querySelector("#bakRows") && !/bak\.activity/.test(panel.innerHTML));
   check("the upload box is there", !!panel.querySelector("#bakFile"));
   check("the log is not a scroll box (the page scrolls)", !/bak-scroll/.test(panel.innerHTML));
   win.__downloaded = null;
@@ -253,6 +254,72 @@ console.log("\n== Backup is a tab now, and the JSON carries users and roles ==")
   check("the JSON button writes a file", /^backup-\d{4}-\d{2}-\d{2}\.json$/.test(String(win.__downloaded)), String(win.__downloaded));
   check("…with the whole database, not just the products",
     win.__blobs.length > 0 && /role_permissions/.test(String(await win.__blobs[0].text ? "" : "") ) === false && win.__blobs.length === 1);
+}
+
+console.log("\n== Activity is a tab of its own ==");
+{
+  const { win } = await boot("#sec-activity");
+  const doc = win.document;
+  const panel = doc.querySelector("#panel-sec-activity");
+  check("the activity tab exists", !!panel && !!panel.querySelector('[data-section="sec-activity"]'));
+  check("it is not inside the backup panel", !doc.querySelector("#panel-sec-backup [data-section='sec-activity']"));
+  check("the log is drawn", panel.querySelectorAll("#actRows tr").length === 1,
+    String(panel.querySelectorAll("#actRows tr").length));
+  check("the log rows carry their column label", !!panel.querySelector('#actRows td[data-label]'));
+  const i18n = read("assets/i18n.js");
+  check("every action has a translated name",
+    ["create", "update", "delete", "login", "backup"].every((k) =>
+      (i18n.match(new RegExp('"act\\.kind\\.' + k + '"', "g")) || []).length === 2));
+  check("its own tab, its own address", /set\.secActivity/.test(read("settings.html")) &&
+    /#sec-activity/.test(read("activity.html")));
+  check("users.js, backup.js and activity.js are all loaded by the page",
+    ["assets/users.js", "assets/backup.js", "assets/activity.js"].every((f) => read("settings.html").includes(f)));
+}
+
+console.log("\n== the theme tab sets the whole app ==");
+{
+  const { win } = await boot("#sec-theme");
+  const doc = win.document;
+  const panel = doc.querySelector("#panel-sec-theme");
+  check("the theme tab exists", !!panel && !!panel.querySelector('[data-section="sec-theme"]'));
+  const groups = ["t.groupBrand", "t.groupSidebar", "t.groupPage", "t.groupShape"];
+  check("it has a group for buttons, sidebar, page and corners",
+    groups.every((k) => (read("assets/i18n.js").match(new RegExp('"' + k + '"', "g")) || []).length === 2 &&
+      panel.innerHTML.includes(win.__tr(k))));
+  check("every colour has a picker and a hex box",
+    panel.querySelectorAll(".color-row input[type='color']").length ===
+    panel.querySelectorAll(".color-row input:not([type='color'])").length &&
+    panel.querySelectorAll(".color-row input[type='color']").length >= 9);
+  check("the font, its size and a custom family are there",
+    !!panel.querySelector("#th_font") && !!panel.querySelector("#th_fontScale") && !!panel.querySelector("#th_fontFamily"));
+  check("a preset fills the form", panel.querySelectorAll("[data-preset]").length >= 4);
+  /* picking a colour paints the live preview on <html> */
+  const box = panel.querySelector("#th_brand");
+  box.value = "#123456";
+  box.dispatchEvent(new win.Event("input"));
+  check("typing a colour repaints the app at once",
+    doc.documentElement.style.getPropertyValue("--brand").trim() === "#123456",
+    doc.documentElement.style.getPropertyValue("--brand"));
+  /* the slider */
+  const range = panel.querySelector("#th_fontScale");
+  range.value = "115";
+  range.dispatchEvent(new win.Event("input"));
+  check("the text size is a scale on the root font size",
+    doc.documentElement.style.getPropertyValue("--font-scale").trim() === "1.15",
+    doc.documentElement.style.getPropertyValue("--font-scale"));
+  /* save writes one object into app_settings.theme */
+  panel.querySelector("#themeSaveBtn").click();
+  await tick(150);
+  const saved = win.__saves.filter((p) => p && p.theme).pop();
+  check("Save writes the theme in one go", !!saved && saved.theme.brand === "#123456", JSON.stringify(saved && saved.theme));
+  check("…with the font and the scale", saved && saved.theme.fontScale === 115);
+  /* a preset is one click for the whole palette */
+  panel.querySelector('[data-preset="emerald"]').click();
+  await tick(120);
+  const after = doc.querySelector("#th_brand");
+  check("a preset fills every colour", after && after.value === "#047857", after && after.value);
+  check("Reset goes back to the stylesheet's own colours",
+    !!doc.querySelector("#themeResetBtn") && /themeResetBtn/.test(read("settings.html")));
 }
 
 console.log("\n== the old pages point at the tabs ==");

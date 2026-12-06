@@ -1,22 +1,20 @@
 /* ==========================================================================
-   backup.js - the backup + activity-log part of Settings (and of backup.html)
+   backup.js - the file part of Settings: download, upload, restore
 
-   It was a whole page of its own (backup.html). The user asked for it inside
-   Settings, next to the other sections, and for the sections to be tabs - so
-   the logic moved here and both pages use the same code:
+   The activity log used to live under these cards and made one tab answer two
+   questions ("give me a file" and "what happened yesterday"). It is its own
+   tab now - assets/activity.js - and this file only knows about files:
 
-     settings.html  ->  Backup.mount(host)        (one tab of the page)
+     settings.html  ->  Backup.mount(host)        (Settings -> Backup)
      backup.html    ->  redirects to settings.html#sec-backup
 
    Two rules kept the page honest and are kept here:
      - nothing is written before the file has been read and checked;
      - a row whose id already exists is updated, never silently duplicated.
-   If the SQL has not been run, every piece still renders: the tab says so,
-   and the activity log card just stays empty.
+   If the SQL has not been run, every piece still renders: the tab says so.
    ========================================================================== */
 const Backup = {
   MAX_MB: 25,
-  PAGE_SIZE: 10,
   /* tables a CSV export can pull */
   TABLES: [
     "products", "categories", "customers", "suppliers", "sales", "sale_items",
@@ -31,45 +29,19 @@ const Backup = {
   EXTRA: ["profiles", "role_permissions"],
 
   state: {
-    logs: [],
-    search: "",
-    kind: "",
-    sort: "",
-    page: 1,
     upload: null,        // { name, size, at, version, tables: [{ table, rows, known }], total }
     file: null,          // the chosen File, read again on import
-    busy: false,
-    missing: false       // activity_log is not in this database yet
-  },
-
-  /* ------------------------------------------------------------- loading */
-  async load() {
-    try {
-      const r = await db.from("activity_log")
-        .select("id,at,email,action,entity,entity_id,detail")
-        .order("at", { ascending: false })
-        .limit(500);
-      if (r && r.error) throw r.error;
-      this.state.logs = must(r) || [];
-      this.state.missing = false;
-    } catch (e) {
-      // 05-hrm.sql not run: the card says so instead of a red toast on open
-      this.state.logs = [];
-      this.state.missing = true;
-    }
-    return this.state.logs;
+    busy: false
   },
 
   /* --------------------------------------------------------------- view */
   /* One card: download + upload, then the activity log under it. The panel
      lives inside the Settings stack, so it is a card without a page head. */
   html() {
-    const st = this.state;
     return (
       '<section class="card set-card" data-section="sec-backup">' +
       '<div class="card-head" id="sec-backup"><h2>' + esc(tr("bak.title")) + "</h2>" +
-      '<div class="spacer"></div><span class="badge ' + (st.missing ? "warn" : "ok") + '">' +
-      esc(tr(st.missing ? "bak.noLog" : "bak.ready")) + "</span></div>" +
+      '<div class="spacer"></div><span class="badge ok">' + esc(tr("bak.ready")) + "</span></div>" +
       '<div class="card-body">' +
       '<p class="note mb-1">' + esc(tr("bak.hint")) + "</p>" +
 
@@ -105,28 +77,6 @@ const Backup = {
       '<button class="btn btn-primary" id="bakImportBtn" type="button" data-perm="backup:create">' + (SVG.download || "") + esc(tr("bak.import")) + "</button>" +
       "</div>" +
       '<p class="hint mt-2">' + esc(tr("bak.restoreWarn")) + "</p></div>" +
-
-      /* ---------- the activity log ---------- */
-      '<div class="set-sub"><h3>' + esc(tr("bak.activity")) + ' <span class="count" id="bakLogCount"></span></h3>' +
-      '<div class="toolbar bak-toolbar">' +
-      '<div class="search">' + (SVG.search || "") +
-      '<input id="bakSearch" type="search" placeholder="' + esc(tr("bak.user")) + " / " + esc(tr("bak.detail")) + '"></div>' +
-      '<select id="bakKind"><option value="">' + esc(tr("common.all")) + "</option>" +
-      ["create", "update", "delete", "login", "backup"].map((k) =>
-        '<option value="' + k + '">' + esc(k) + "</option>").join("") +
-      "</select>" +
-      '<button class="btn btn-sm btn-danger" id="bakClearBtn" type="button" data-perm="backup:delete">' + esc(tr("bak.clear")) + "</button>" +
-      "</div>" +
-      '<div class="table-wrap"><table class="table bak-table has-labels"><thead><tr>' +
-      '<th class="sortable" data-sort="at">' + esc(tr("bak.when")) + "</th>" +
-      '<th class="sortable" data-sort="email">' + esc(tr("bak.user")) + "</th>" +
-      '<th class="sortable" data-sort="action">' + esc(tr("bak.action")) + "</th>" +
-      "<th>" + esc(tr("bak.entity")) + "</th>" +
-      "<th>" + esc(tr("bak.detail")) + "</th>" +
-      '</tr></thead><tbody id="bakRows"></tbody></table></div>' +
-      pagerHTML() +
-      "</div>" +
-
       "</div></section>"
     );
   },
@@ -134,74 +84,22 @@ const Backup = {
   /** Paint the tab into a host element (the Settings panel). */
   async mount(host) {
     if (!host) return;
-    if (!this.state.logs.length && !this.state.missing) await this.load();
     host.innerHTML = this.html();
     Perm.apply(host);
     this.wire(host);
-    this.paintSort(host);
-    this.paint();
+    this.paintUpload();
+    this.paintCount();
   },
 
   /* ------------------------------------------------------------- painting */
-  countText(n, total) {
-    return String(n) + " / " + String(total);
+  /** How many rows a table has, in the note under the CSV button. */
+  countText(n) {
+    return String(n);
   },
 
-  paintSort(host) {
-    (host || document).querySelectorAll(".bak-table th[data-sort]").forEach((th) => {
-      const on = th.getAttribute("data-sort") === this.state.sort;
-      th.classList.toggle("sorted", on);
-      th.setAttribute("aria-sort", on ? "ascending" : "none");
-    });
-  },
-
-  visible() {
-    const st = this.state;
-    const list = st.logs.slice().sort((a, b) => {
-      if (!st.sort) return 0;             // the database order (newest first)
-      const x = String(a[st.sort] || "").toLowerCase();
-      const y = String(b[st.sort] || "").toLowerCase();
-      return x < y ? -1 : x > y ? 1 : 0;
-    });
-    return list.filter((l) => {
-      if (st.kind && l.action !== st.kind) return false;
-      if (!st.search) return true;
-      return ((l.email || "") + " " + (l.detail || "") + " " + (l.entity || "") + " " + (l.action || ""))
-        .toLowerCase().includes(st.search);
-    });
-  },
-
-  paint() {
-    const tb = $("bakRows");
-    if (!tb) return;
-    const st = this.state;
-    const rows = this.visible();
-    const paged = pageSlice(rows, st.page, this.PAGE_SIZE);
-    st.page = paged.page;
-    const count = $("bakLogCount");
-    if (count) count.textContent = this.countText(rows.length, st.logs.length);
-
-    if (!rows.length) {
-      tb.innerHTML = '<tr><td class="empty" colspan="5">' +
-        esc(tr(st.missing ? "bak.noLogHint" : st.logs.length ? "bak.noMatchFilter" : "bak.empty")) + "</td></tr>";
-    } else {
-      const kind = { create: "ok", update: "info", delete: "bad", login: "", backup: "warn" };
-      /* every cell carries its own label: on a phone the table becomes a card */
-      const cell = (label, value, cls) =>
-        '<td class="' + (cls || "") + '" data-label="' + esc(label) + '">' + value + "</td>";
-      const heads = [tr("bak.when"), tr("bak.user"), tr("bak.action"), tr("bak.entity"), tr("bak.detail")];
-      tb.innerHTML = paged.rows.map((l) => "<tr>" +
-        cell(heads[0], '<span class="text-muted nowrap">' + esc(fmtDate(String(l.at), true)) + "</span>") +
-        cell(heads[1], esc(l.email || "—"), "bak-who") +
-        cell(heads[2], '<span class="badge ' + (kind[l.action] || "") + '">' + esc(l.action) + "</span>") +
-        cell(heads[3], l.entity
-          ? "<code>" + esc(l.entity) + (l.entity_id ? " #" + esc(l.entity_id) : "") + "</code>"
-          : "—") +
-        cell(heads[4], esc(l.detail || "—"), "wrap") +
-        "</tr>").join("");
-    }
-    const host = tb.closest("section");
-    paintPager(host ? host.querySelector("[data-pager]") : null, paged.page, paged.pages);
+  paintCount() {
+    const out = $("bakCountOut");
+    if (out && !out.textContent) out.textContent = "";
   },
 
   /* -------------------------------------------------------------- wiring */
@@ -216,38 +114,12 @@ const Backup = {
     on("bakJsonBtn", "onclick", () => this.downloadJson());
     on("bakCsvBtn", "onclick", () => this.downloadCsv());
     on("bakCountBtn", "onclick", () => this.countRows());
-    on("bakSearch", "oninput", debounce((e) => {
-      st.search = e.target.value.trim().toLowerCase();
-      st.page = 1;
-      this.paint();
-    }, 150));
-    on("bakKind", "onchange", (e) => {
-      st.kind = e.target.value;
-      st.page = 1;
-      this.paint();
-    });
-    on("bakClearBtn", "onclick", () => this.clearLog());
     on("bakClear", "onclick", () => {
       st.upload = null;
       st.file = null;
       this.paintUpload();
     });
     on("bakImportBtn", "onclick", () => this.importBackup());
-
-    root.querySelectorAll(".bak-table th[data-sort]").forEach((th) => {
-      th.onclick = () => {
-        const key = th.getAttribute("data-sort");
-        st.sort = st.sort === key ? "" : key;
-        st.page = 1;
-        this.paintSort(root);
-        this.paint();
-      };
-    });
-    /* one page of ten rows; a page change starts at the top of the list */
-    wirePager(root.querySelector("[data-pager]"), (dir) => {
-      st.page += dir;
-      this.paint();
-    });
 
     const input = $("bakFile");
     const drop = $("bakDrop");
@@ -332,8 +204,6 @@ const Backup = {
       this.saveBlob(new Blob([text], { type: "application/json" }), "backup-" + todayISO() + ".json");
       toast(tr("bak.exported"), "ok");
       this.log("JSON backup downloaded");
-      await this.load();
-      this.paint();
     } catch (err) {
       reportError(err);
     } finally {
@@ -387,19 +257,6 @@ const Backup = {
       await db.rpc("log_activity", { p_action: "backup", p_entity: "database", p_detail: detail });
     } catch (e) {
       /* logging is optional */
-    }
-  },
-
-  async clearLog() {
-    if (!(await confirmDialog(tr("bak.clearConfirm")))) return;
-    try {
-      must(await db.from("activity_log").delete().gte("id", 0).select("id"));
-      toast(tr("bak.cleared"), "ok");
-      await this.load();
-      this.state.page = 1;
-      this.paint();
-    } catch (err) {
-      reportError(err);
     }
   },
 
@@ -549,9 +406,6 @@ const Backup = {
       st.upload = null;
       st.file = null;
       this.paintUpload();
-      await this.load();
-      st.page = 1;
-      this.paint();
     } catch (err) {
       reportError(err);
     } finally {

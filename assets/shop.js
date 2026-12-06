@@ -235,9 +235,25 @@ const Shop = {
     return s.shop_name || (Settings.cache && (Settings.cache.trade_name || Settings.cache.company_name)) || tr("shop.name");
   },
 
+  /**
+   * The shop's colours. Two layers, so the storefront and the admin app never
+   * drift apart:
+   *   - shop_settings.theme names a preset (emerald / indigo / …) - shop.css
+   *     has a rule for each name;
+   *   - app_settings.theme (Settings -> Theme) is the whole palette, written on
+   *     <html> as the same custom properties the admin app uses. Anything left
+   *     blank there keeps the shop's own colour.
+   */
   applyTheme() {
     const theme = (this.settings && this.settings.theme) || "emerald";
     document.documentElement.setAttribute("data-shop-theme", theme);
+    try {
+      if (typeof Theme !== "undefined" && Settings.cache && Settings.cache.theme) {
+        Theme.apply(Settings.cache.theme);
+      }
+    } catch (e) {
+      /* theme.js not on this page: the preset above is enough */
+    }
   },
 
   /** Products, categories and stats in one go; each part is optional. */
@@ -424,6 +440,9 @@ async function shopBoot(active) {
   } catch (e) {
     /* shop settings optional */
   }
+  /* the palette from Settings -> Theme is read after the shop's own preset, so
+     it wins - the storefront and the admin app show the same colours */
+  try { Shop.applyTheme(); } catch (e) { /* theme.js not here */ }
   shopShell(active);
   document.addEventListener("langchange", () => {
     shopShell(active);

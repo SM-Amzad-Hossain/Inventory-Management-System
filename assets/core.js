@@ -223,6 +223,7 @@ const SQL_FILES = {
   ],
   "08-rpc.sql": ["set_order_status", "order_counts", "order_next_status", "can_set_order_status"],
   "09-brand.sql": ["logo_url"],
+  "11-theme.sql": ["theme"],
   "10-shop-views.sql": ["shop_stats"]
 };
 
@@ -452,7 +453,9 @@ const Settings = {
     show_qr: true,
     invoice_title: "",
     doc_heading: "",
-    logo_url: ""
+    logo_url: "",
+    /* the colours and the type: see assets/theme.js. Empty = the stylesheet. */
+    theme: null
   },
   async load(force = false) {
     if (this.cache && !force) return this.cache;
@@ -461,6 +464,7 @@ const Settings = {
       if (kept) {
         this.cache = Object.assign({}, this.defaults, kept);
         if (this.cache.currency) Cur.symbol = this.cache.currency;
+        this.paintTheme();
         return this.cache;
       }
     }
@@ -469,6 +473,7 @@ const Settings = {
     this.cache = Object.assign({}, this.defaults, data || {});
     if (this.cache.currency) Cur.symbol = this.cache.currency;
     remember("settings", data || {});
+    this.paintTheme();
     return this.cache;
   },
 
@@ -484,6 +489,17 @@ const Settings = {
   },
   get(key) {
     return (this.cache && this.cache[key]) ?? this.defaults[key];
+  },
+
+  /**
+   * Put the saved colours on the page (assets/theme.js). Kept here so a page
+   * that resolves the settings - a boot, a cached read, a save - paints the
+   * theme without knowing it exists.
+   */
+  paintTheme() {
+    if (typeof Theme === "undefined" || !this.cache) return;
+    Theme.apply(this.cache.theme);
+    Theme.keep(this.cache.theme);
   },
   async save(patch) {
     const saveRow = async (row) => {
@@ -703,6 +719,9 @@ function pagerHTML() {
 }
 
 /** The rows of the current page, and how many pages there are in all. */
+/* every list shows ten rows a page: one number, used by every table */
+const PAGE_SIZE = 10;
+
 function pageSlice(list, page, size) {
   const pages = Math.max(1, Math.ceil((list || []).length / size));
   const n = Math.min(Math.max(1, page | 0), pages);

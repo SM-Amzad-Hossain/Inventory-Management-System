@@ -289,7 +289,8 @@ const URole = {
       if (pager) pager.classList.add("hidden");
       return;
     }
-    const paged = pageSlice(rows, st.page, Backup.PAGE_SIZE);
+    /* ten rows a page - the same number everywhere (core.js PAGE_SIZE) */
+    const paged = pageSlice(rows, st.page, PAGE_SIZE);
     st.page = paged.page;
     const heads = [tr("usr.email"), tr("common.name"), tr("usr.role"), tr("common.status"),
       tr("usr.lastLogin"), tr("common.actions")];

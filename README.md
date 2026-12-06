@@ -32,9 +32,10 @@ settings. Plain HTML + CSS + JavaScript on top of Supabase (no build step).
 | `leaves.html` | Leave requests with approval; unpaid leave feeds the payroll |
 | `payroll.html` | Monthly payroll — build, review, pay from an account |
 | `users.html` | Redirects to *Settings → Users & roles* (the tab holds it now) |
-| `backup.html` | Redirects to *Settings → Backup & activity* |
+| `backup.html` | Redirects to *Settings → Backup* |
+| `activity.html` | Redirects to *Settings → Activity* |
 | `shop-orders.html` | Public shop orders: review, make an invoice, cancel, read messages |
-| `settings.html` | Tabs: shop, contact & delivery, company, invoice & currency, account, **users & roles**, **backup & activity**, password, database |
+| `settings.html` | Tabs: shop, contact & delivery, company, **theme**, invoice & currency, account, **users & roles**, **backup**, **activity**, password, database |
 
 ## On a phone, a tablet, a laptop
 
@@ -95,6 +96,7 @@ label/value lists such as a report summary (`.no-head` keeps its two columns).
    sql/08-rpc.sql           shop order status: next step + manual override
    sql/09-brand.sql         app_settings.logo_url (the sidebar logo)
    sql/10-shop-views.sql    the shop views are security_invoker (linter fix)
+   sql/11-theme.sql         app_settings.theme (one palette for app + shop)
    ```
 
    The settings page shows a live check of what is missing.
@@ -419,16 +421,19 @@ a bookmark or a link in a chat still opens the right one. Each card keeps its ow
 | *Shop website* | name, banner, about, theme, open/closed — the view the public pages read |
 | *Contact & delivery* | phone, WhatsApp, email, map, delivery charge, minimum order, social links |
 | *Company profile* | name, trade name, mobile, website, address, slogan, logo |
+| *Theme* | the palette and the type of the whole app and the storefront (see below) |
 | *Invoice & currency* | document heading, invoice title, prefix, currency, VAT %, QR toggle |
 | *Your account* | your role, the signed-in email, the app language, sign out |
 | *Users & roles* | the people, inline role change, create / reset / delete, the permission grid |
-| *Backup & activity* | JSON + CSV download, upload & import, the activity log |
+| *Backup* | JSON + CSV download, upload & import |
+| *Activity* | who did what: search, filter by action, sort, ten rows a page |
 | *Password* | change your own password |
 | *Database setup* | the health check and the stock-rule repair |
 
-*Users & roles* and *Backup & activity* used to be pages of their own; they are tabs now,
+*Users & roles*, *Backup* and *Activity* used to be pages of their own; they are tabs now,
 gated by their own permission (`users`, `backup`) — a role without it does not even see the
-tab. The old `users.html` / `backup.html` addresses still work: they forward to the tab.
+tab. The old `users.html` / `backup.html` / `activity.html` addresses still work: they
+forward to their tab.
 A backup file carries the users (profiles) and the roles (`role_permissions`) as well as
 the business tables; passwords never leave Supabase Authentication, so after a restore
 everyone signs in with the password they already have.
@@ -439,6 +444,18 @@ account* and applies at once). Below 900px the rail becomes a swipeable tab bar 
 under the header — no sideways scroll, no card hidden behind it.
 Run `sql/09-brand.sql` once to add the `logo_url` column; without it the field is
 simply not saved and the sidebar keeps the initials.
+
+**Theme.** `settings.html` → *Theme* sets what used to be hard-coded in `assets/app.css`:
+the brand colour, the button fill, the sidebar (background, hover, text), the page and card
+backgrounds, the text colours, the corner radius, the typeface, an extra font family and a
+text size (85–130%). Every field is a CSS custom property, written on `<html>` by
+`assets/theme.js` — so the sidebar, the buttons, the tables, the print sheets and the
+storefront all follow one object. Five starting points (Indigo, Emerald, Rose, Amber,
+Slate) fill the whole palette in one click; a blank field keeps the stylesheet's own value,
+and *Default colours* goes all the way back. The draft repaints as you type and *Save* writes
+it once, into `app_settings.theme` (`sql/11-theme.sql`); until that column exists the form
+still shows and the app keeps its own colours. The shop reads the same object, so *Shop
+website* no longer has a colour list of its own.
 
 **Shop settings.** `settings.html` → *Shop website* edits the shop name, banner, about
 text, phone / WhatsApp / email / address, delivery charge, minimum order, free-delivery
@@ -719,6 +736,8 @@ assets/shop.js     storefront: shop settings, cart + wishlist storage, product c
 assets/i18n.js     every English + বাংলা string
 assets/core.js     Supabase client, helpers, toasts, modals, settings, QR drawing
 assets/shell.js    sidebar + topbar shared by all pages, and the in-place router
+assets/theme.js    one palette for the app and the shop (CSS custom properties)
+assets/activity.js Settings -> Activity: the log of who did what
 vendor/qrcode.js   QR code generator (MIT)
 sql/               database schema, triggers and functions
 harness/           node checks (jsdom for the pages, PGlite for the SQL); see below
