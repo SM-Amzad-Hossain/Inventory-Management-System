@@ -104,17 +104,31 @@ async function makeApp() {
     win.eval(inline);
     for (let i = 0; i < 20; i++) await tick(25);
   };
-  state.clickNow = (active) => {
-    const a = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
+  /* The menu is a tab strip now: the link of a page lives in its group's tab,
+     so the tab is opened first - exactly what a person does. */
+  state.openGroupOf = (active) => {
+    const link = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
       win.document.querySelector('.side-foot a[data-nav-active="' + active + '"]');
+    if (link) return link;
+    const groups = [...win.document.querySelectorAll(".nav-tab")];
+    const keys = win.eval("JSON.stringify(Shell.navGroups().map((g) => [g.id, g.links.map((l) => l.active)]))");
+    const pairs = JSON.parse(keys);
+    const hit = pairs.find(([, list]) => list.includes(active));
+    if (!hit) return null;
+    const tab = groups.find((t) => t.getAttribute("data-nav-group") === hit[0]);
+    if (tab) tab.click();
+    return win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]');
+  };
+
+  state.clickNow = (active) => {
+    const a = state.openGroupOf(active);
     if (!a) return null;
     const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
     a.dispatchEvent(ev);
     return { prevented: ev.defaultPrevented, link: a };
   };
   state.click = async (active) => {
-    const a = win.document.querySelector('.sidebar .nav a[data-nav-active="' + active + '"]') ||
-      win.document.querySelector('.side-foot a[data-nav-active="' + active + '"]') ||
+    const a = state.openGroupOf(active) ||
       win.document.querySelector('.sidebar .nav a[href="' + active + '.html"]');
     if (!a) return null;
     const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
@@ -136,7 +150,7 @@ console.log("\n== a menu click opens the page in place ==");
   check("the dashboard rendered into the shell", /Dashboard|dashboard/i.test(view(win)) && view(win).length > 300);
   check("the sidebar marks the dashboard", current(win) && current(win).getAttribute("data-nav-active") === "dashboard");
   check("every sidebar entry remembers the page it opens",
-    win.document.querySelectorAll(".sidebar .nav a[data-nav-active]").length >= 15);
+    win.eval("Shell.navGroups().reduce((n, g) => n + g.links.length, 0)") >= 15);
 
   const before = state.fetches.length;
   const res = await state.click("products");
@@ -265,7 +279,11 @@ console.log("\n== the language switch does not reload either ==");
   const h1 = win.document.querySelector("#view h1");
   check("the page is drawn again in Bangla, in place", !!h1 && /ড্যাশবোর্ড|ড্যাশ/.test(h1.textContent || ""),
     h1 && h1.textContent);
-  check("the sidebar is in Bangla too", /প্রোডাক্ট|পণ্য/.test(win.document.querySelector(".sidebar").textContent));
+  /* the menu's tabs are labelled too (the open one is Main, so the Bangla of
+     the other tabs is what a person sees in the strip) */
+  check("the sidebar is in Bangla too",
+    /মেইন|ইনভেন্টরি|স্টক|প্রোডাক্ট|পণ্য/.test(win.document.querySelector(".sidebar").textContent),
+    win.document.querySelector(".nav-tabs").textContent);
 }
 
 console.log("\n== the top bar says where the page sits ==");
@@ -299,10 +317,11 @@ console.log("\n== every menu entry opens in place, one after another ==");
 {
   const { win, state } = await makeApp();
   await state.open("dashboard.html");
-  const entries = [...win.document.querySelectorAll(".sidebar .nav a[data-nav-active], .side-foot a[data-nav-active]")]
-    .map((a) => a.getAttribute("data-nav-active"));
+  /* every entry of every tab, not just the open one */
+  const entries = win.eval("JSON.stringify(Shell.navGroups().flatMap((g) => g.links.map((l) => l.active)))");
+  const entryList = JSON.parse(entries);
   const bad = [];
-  for (const name of entries) {
+  for (const name of entryList) {
     const res = await state.click(name);
     const v = win.document.getElementById("view");
     if (!res || !res.prevented) bad.push(name + " (not taken over)");
@@ -310,7 +329,7 @@ console.log("\n== every menu entry opens in place, one after another ==");
     else if (!win.location.pathname.endsWith("/" + (name === "settings" ? "settings" : name) + ".html")) bad.push(name + " (address " + win.location.pathname + ")");
     else if (current(win) && current(win).getAttribute("data-nav-active") !== name) bad.push(name + " (menu)");
   }
-  check("all " + entries.length + " entries opened with no reload and no error", bad.length === 0, bad.join(", "));
+  check("all " + entryList.length + " entries opened with no reload and no error", bad.length === 0, bad.join(", "));
   /* one sidebar, one top bar: the shell itself is never duplicated */
   check("still one sidebar and one top bar", win.document.querySelectorAll(".sidebar").length === 1 &&
     win.document.querySelectorAll(".topbar").length === 1);
@@ -319,6 +338,48 @@ console.log("\n== every menu entry opens in place, one after another ==");
   const before = state.queries;
   await state.click(now);
   check("clicking the open entry reads its data again (" + now + ")", state.queries > before);
+}
+
+console.log("\n== the menu is a tab strip, like Settings ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const doc = win.document;
+  const tabs = [...doc.querySelectorAll(".nav-tab")];
+  check("one tab per group", tabs.length === 7, String(tabs.length));
+  check("the tab of the page you are on is open", doc.querySelector('.nav-tab.on').getAttribute("data-nav-group") === "g0");
+  check("a tab names its group and how many pages it holds",
+    tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() && /\d/.test(t.textContent)));
+  check("only the open group's links are in the panel", doc.querySelectorAll("#navPanel a").length === 1,
+    String(doc.querySelectorAll("#navPanel a").length));
+  check("the tab list is a real tablist", doc.querySelector(".nav-tabs").getAttribute("role") === "tablist");
+
+  /* switching a tab is instant and opens nothing */
+  const before = state.fetches.length;
+  const inv = tabs.find((t) => t.getAttribute("data-nav-group") === "g1");
+  inv.click();
+  for (let i = 0; i < 4; i++) await tick(15);
+  check("a tab switch fetches nothing", state.fetches.length === before);
+  check("…and opens no page", win.location.pathname === "/dashboard.html", win.location.pathname);
+  check("…but shows that group's links", doc.querySelectorAll("#navPanel a").length === 3,
+    String(doc.querySelectorAll("#navPanel a").length));
+  check("…and the tab reads as open", inv.classList.contains("on") && inv.getAttribute("aria-selected") === "true");
+  check("the dashboard is still on screen", /Dashboard|ড্যাশ/.test(doc.querySelector("#view").textContent.slice(0, 300)));
+
+  /* arrow keys walk the tabs */
+  inv.focus();
+  inv.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  check("the arrow key opens the next group", doc.querySelector(".nav-tab.on").getAttribute("data-nav-group") === "g2",
+    doc.querySelector(".nav-tab.on").getAttribute("data-nav-group"));
+
+  /* jumping to a page in another group opens that group's tab */
+  await state.click("reports");
+  const on = doc.querySelector(".nav-tab.on");
+  check("a page in another group opens its own tab",
+    doc.querySelector('#navPanel a[data-nav-active="reports"]') &&
+    doc.querySelector('#navPanel a[data-nav-active="reports"]').classList.contains("active"),
+    doc.querySelector("#navPanel").textContent.slice(0, 40));
+  check("…and the tab that was open follows the page", !!on);
 }
 
 console.log("\n== a click answers before the page has loaded ==");
@@ -346,7 +407,8 @@ console.log("\n== a click answers before the page has loaded ==");
   /* a row near the bottom of a menu taller than the screen: the sidebar must
      be scrolled to it, not left at the top */
   const side = win.document.getElementById("sidebar");
-  const link = win.document.querySelector('.sidebar .nav a[data-nav-active="payroll"]');
+  /* payroll lives in the HRM tab: open it first, as a person would */
+  const link = state.openGroupOf("payroll");
   const foot = side.querySelector(".side-foot");
   Object.defineProperty(side, "clientHeight", { value: 500, configurable: true });
   Object.defineProperty(foot, "offsetHeight", { value: 80, configurable: true });

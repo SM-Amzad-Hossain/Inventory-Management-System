@@ -156,20 +156,32 @@ const Shell = {
     // a logo set in Settings -> Company profile; blank keeps the initials tile
     const logoUrl = String(s.logo_url || "").trim();
 
-    const navHtml = NAV.map((g) => {
-      const links = g.links
-        .filter((l) => !l.module || Perm.can(l.module, "view"))
-        .map(
-          (l) =>
-            '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
-            (l.active === active ? ' class="active"' : "") + ">" +
-            (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
-        )
-        .join("");
-      return (
-        '<div class="nav-group"><div class="nav-group-title">' + esc(tr(g.group)) + "</div>" + links + "</div>"
-      );
-    }).join("");
+    /* The menu is built the way Settings is: the groups (Main, Inventory,
+       Parties, Trade, Money, Reports, HRM) are the tabs, and only one group's
+       links are shown at a time - no scrolling a list of 21 rows to find a
+       page. The tab of the group you are in is the one that is open, so the
+       sidebar always says where you are. */
+    const groups = this.navGroups();
+    const current = this.groupOf(active, groups);
+    this.navTab = current.id;
+    const navHtml = groups
+      .map(
+        (g) =>
+          '<button type="button" class="nav-tab' + (g.id === current.id ? " on" : "") + '" data-nav-group="' + g.id + '"' +
+          ' role="tab" aria-selected="' + (g.id === current.id ? "true" : "false") + '"' +
+          ' aria-controls="navPanel" tabindex="' + (g.id === current.id ? "0" : "-1") + '">' +
+          '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
+          '<span class="count">' + g.links.length + "</span></button>"
+      )
+      .join("");
+    const linksHtml = current.links
+      .map(
+        (l) =>
+          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
+          (l.active === active ? ' class="active"' : "") + ">" +
+          (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
+      )
+      .join("");
 
     /* the menu is rebuilt with the shell: keep it where it was, or a click on a
        row near the bottom would bring the sidebar back at its first row */
@@ -190,7 +202,10 @@ const Shell = {
         : '<div class="brand-logo">' + esc(initials(brandName)) + "</div>") +
       '<div class="brand-text"><div class="brand-name">' + esc(brandName) + "</div>" +
       '<div class="brand-sub">' + esc(s.slogan || tr("app.tagline")) + "</div></div></div>" +
-      '<nav class="nav">' + navHtml + "</nav>" +
+      '<div class="nav">' +
+      '<div class="nav-tabs" role="tablist" aria-label="' + esc(tr("nav.menu")) + '">' + navHtml + "</div>" +
+      '<div class="nav-panel" id="navPanel" role="tabpanel">' + linksHtml + "</div>" +
+      "</div>" +
 
       sideFootHTML(active) +
       "</aside>" +
@@ -432,7 +447,7 @@ const Shell = {
     window.scrollTo(0, 0);
     this.activeHref = url.href;
     this.pendingNav = "";                      // the row shows as the open one only
-    this.markNav(this.active);
+    this.markNav(this.active);                 // …and its group tab opens with it
     this.busy(false);                          // the page is on screen: bar off
     this.appear();                             // …and it arrives instead of snapping in
     if (this.onNavigated) this.onNavigated(url);
@@ -605,6 +620,73 @@ const Shell = {
     location.href = key;                        // nothing to restore: a real visit
   },
 
+  /* ------------------------------------------------------- the menu tabs
+     One group of the sidebar at a time. The groups are read from NAV and
+     filtered by permission, so a role that cannot see Sales does not get a
+     Trade tab with nothing in it.
+     ------------------------------------------------------------------ */
+
+  navGroups() {
+    return NAV.map((g, i) => ({
+      id: "g" + i,
+      key: g.group,
+      links: g.links.filter((l) => !l.module || Perm.can(l.module, "view"))
+    })).filter((g) => g.links.length);
+  },
+
+  /** The group a page belongs to (the open tab), or the first one. */
+  groupOf(active, groups) {
+    const list = groups || this.navGroups();
+    const hit = active ? list.find((g) => g.links.some((l) => l.active === active)) : null;
+    return hit || list[0] || { id: "g0", key: "nav.main", links: [] };
+  },
+
+  /**
+   * Switch the menu tab. No page is opened and nothing is fetched: only the
+   * <aside> is redrawn, which is why this is instant and why the page behind
+   * it keeps its place.
+   */
+  showNavGroup(id) {
+    const groups = this.navGroups();
+    const g = groups.find((x) => x.id === id);
+    if (!g) return;
+    this.navTab = id;
+    const side = $("sidebar");
+    if (!side) return;
+    side.querySelectorAll(".nav-tab").forEach((tab) => {
+      const on = tab.getAttribute("data-nav-group") === id;
+      tab.classList.toggle("on", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      tab.tabIndex = on ? 0 : -1;
+    });
+    const panel = $("navPanel");
+    if (!panel) return;
+    const active = this.pendingNav || this.active;
+    panel.innerHTML = g.links
+      .map(
+        (l) =>
+          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
+          (l.active === active ? ' class="active"' : "") + ">" +
+          (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
+      )
+      .join("");
+    const first = panel.querySelector("a.active") || panel.querySelector("a");
+    if (first) this.revealNav(first);
+  },
+
+  /** Which tab is open right now. */
+  currentNavGroup() {
+    const on = $("sidebar") && $("sidebar").querySelector(".nav-tab.on");
+    return on ? on.getAttribute("data-nav-group") : this.navTab || "g0";
+  },
+
+  /** The tab of the page that is on screen (a menu click may load slowly). */
+  syncNavTab() {
+    const groups = this.navGroups();
+    const g = this.groupOf(this.pendingNav || this.active, groups);
+    if (g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
+  },
+
   /** The sidebar entry a file belongs to (a page may say so itself). */
   navKeyFor(file) {
     const copy = this.pageCopy(file);
@@ -657,6 +739,10 @@ const Shell = {
   /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
   markNav(active) {
     if (!active) return;
+    /* a page in another group: its tab opens, or the menu would mark a row
+       that is not in the panel on screen */
+    const g = this.groupOf(active);
+    if (g && g.id && g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
     document.querySelectorAll(".sidebar .nav a, .side-foot a").forEach((a) => {
       const on = a.getAttribute("data-nav-active") === active;
       a.classList.toggle("active", on);
@@ -778,11 +864,12 @@ const Shell = {
   },
 
   /**
-   * The sidebar and the foot: one click opens the page in place. One bubbling
-   * listener on the <aside> serves every link in it, so a re-render (which
-   * puts a new <aside> in the page) rebinds it by itself - see the _navEl
-   * guard below. A click that a link already handled (defaultPrevented) or
-   * one the browser means for another tab is left alone.
+   * The sidebar and the foot. One bubbling listener on the <aside> serves every
+   * tab and every link in it, so a re-render (which puts a new <aside> in the
+   * page) rebinds it by itself - see the _navEl guard below. A click on a group
+   * tab switches the panel in place; a click on a page opens that page without
+   * a reload; a click a link already handled (defaultPrevented) or one the
+   * browser means for another tab is left alone.
    */
   wireNav() {
     const side = $("sidebar");
@@ -794,7 +881,39 @@ const Shell = {
     /* Every click inside the sidebar and the foot block arrives here, whether
        it hit a link or something inside it. `closest` walks up from whatever
        was clicked, and the <a> is the one that carries the href. */
+    side.addEventListener("keydown", (e) => {
+      const tab = e.target && e.target.closest ? e.target.closest(".nav-tab") : null;
+      if (!tab) return;
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      const tabs = Array.from(side.querySelectorAll(".nav-tab"));
+      const i = tabs.indexOf(tab);
+      if (!step) {
+        if (e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          const next = e.key === "Home" ? tabs[0] : tabs[tabs.length - 1];
+          if (next) {
+            this.showNavGroup(next.getAttribute("data-nav-group"));
+            next.focus();
+          }
+        }
+        return;
+      }
+      e.preventDefault();
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      if (next) {
+        this.showNavGroup(next.getAttribute("data-nav-group"));
+        next.focus();
+      }
+    });
     side.addEventListener("click", (e) => {
+      /* a menu tab: switch the group, stay on the page */
+      const tab = e.target.closest ? e.target.closest(".nav-tab") : null;
+      if (tab && side.contains(tab)) {
+        e.preventDefault();
+        this.showNavGroup(tab.getAttribute("data-nav-group"));
+        tab.focus();
+        return;
+      }
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const node = e.target;
       const a = node && node.closest ? node.closest("a[href]") : null;
