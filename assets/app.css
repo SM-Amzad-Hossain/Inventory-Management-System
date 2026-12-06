@@ -287,6 +287,88 @@ p { margin: 0 0 10px; }
 .page-head .spacer { flex: 1 1 auto; }
 .page-head h1 + .sub, .sub { color: var(--muted); font-size: 13px; }
 
+/* -------------------------------------------------------------- sections ---
+   Settings used to be one long column. Now each topic is its own card and a
+   rail on the left jumps to it; on a phone the same list runs across the top
+   (a sticky bar), so nothing hides behind the header. */
+.set-layout {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.set-nav {
+  position: sticky;
+  inset-block-start: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.set-nav-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 10px 8px;
+}
+.set-nav-link {
+  display: block;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  border-inline-start: 2px solid transparent;
+}
+.set-nav-link:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.set-nav-link.on {
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  border-inline-start-color: var(--brand-ink, var(--brand, #4338ca));
+  font-weight: 600;
+}
+.set-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.set-card { scroll-margin-top: 14px; }
+/* a section's title is the anchor other pages link to */
+.set-card > .card-head { scroll-margin-top: 14px; }
+
+@media (max-width: 900px) {
+  .set-layout { grid-template-columns: minmax(0, 1fr); }
+  /* the rail becomes a bar you swipe sideways - no wrapping to three rows */
+  .set-nav {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 6;
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .set-nav::-webkit-scrollbar { display: none; }
+  .set-nav-head { display: none; }
+  .set-nav-link {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-inline-start: 0;
+    border-bottom: 2px solid transparent;
+    padding: 8px 12px;
+  }
+  .set-nav-link.on { border-bottom-color: var(--brand-ink, var(--brand, #4338ca)); }
+  .set-card { scroll-margin-top: 64px; }
+}
+@media (hover: none) {
+  .set-nav-link { min-height: 40px; display: inline-flex; align-items: center; }
+}
+
 /* ---------------------------------------------------------------- cards */
 .card {
   background: var(--surface);
