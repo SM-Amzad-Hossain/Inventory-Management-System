@@ -300,7 +300,7 @@ p { margin: 0 0 10px; }
 }
 .set-nav {
   position: sticky;
-  inset-block-start: 12px;
+  inset-block-start: 66px;
   display: flex;
   flex-direction: column;
   gap: 2px;
