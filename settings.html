@@ -15,9 +15,12 @@
     <script src="config.js"></script>
     <script src="assets/i18n.js"></script>
     <script src="assets/core.js"></script>
+    <script src="assets/theme.js"></script>
+    <script>Theme.boot();</script>
     <script src="assets/shell.js"></script>
     <script src="assets/users.js"></script>
     <script src="assets/backup.js"></script>
+    <script src="assets/activity.js"></script>
     <script>
         const TABLES = [
             "categories", "products", "customers", "suppliers", "purchases", "purchase_items",
@@ -283,10 +286,12 @@
             { id: "sec-shop", key: "set.secPublic" },
             { id: "sec-contact", key: "set.secDelivery" },
             { id: "sec-company", key: "set.secCompany" },
+            { id: "sec-theme", key: "set.secTheme" },
             { id: "sec-invoice", key: "set.secInvoice" },
             { id: "sec-account", key: "set.secAccount" },
             { id: "sec-users", key: "set.secUsers", module: "users" },
             { id: "sec-backup", key: "set.secBackup", module: "backup" },
+            { id: "sec-activity", key: "set.secActivity", module: "backup" },
             { id: "sec-security", key: "set.secSecurity" },
             { id: "sec-db", key: "set.secDatabase" }
         ];
@@ -320,7 +325,10 @@
                 shopField("s_banner_url", "set.bannerUrl") +
                 shopField("s_banner_title", "set.bannerTitle", { max: 120, wide: true }) +
                 shopField("s_banner_text", "set.bannerText", { max: 200, wide: true }) +
-                shopField("s_theme", "shop.name", { type: "select", options: ["emerald", "indigo", "rose", "amber", "slate"] }) +
+                /* the shop's own colour preset is picked on the Theme tab now:
+                   one palette for the shop and the admin app */
+                '<div class="field"><label>' + esc(tr("set.themeTab")) + "</label>" +
+                '<a class="btn sm" href="#sec-theme" data-goto="sec-theme">' + (SVG.settings || "") + esc(tr("t.presets")) + "</a></div>" +
                 shopField("s_is_open", "set.open", { type: "check" }) +
                 shopField("s_closed_note", "set.closedNote", { max: 200, wide: true }) +
                 shopField("s_show_stock", "set.showStock", { type: "check" }) +
@@ -328,6 +336,217 @@
                 '<div class="btn-row mt-2"><button class="btn btn-primary" id="saveShopBtn" type="button"' +
                 (shop.missing ? " disabled" : "") + ">" + (SVG.store || "") + esc(tr("common.save")) + "</button></div>" +
                 "</div></section>";
+        }
+
+        /* ------------------------------------------------------------ theme
+           The colours and the type of the whole app - the admin screens and the
+           public shop - are set here. Every field is a CSS custom property
+           (assets/theme.js), so the sidebar, the buttons, the cards, the print
+           sheet and the storefront all follow one object. A blank field means
+           "keep the stylesheet's own value", so nothing breaks on a database
+           where sql/11-theme.sql has not run yet. */
+        const THEME_GROUPS = [
+            {
+                title: "t.groupBrand",
+                fields: [
+                    ["brand", "t.brand", "color"],
+                    ["brand600", "t.brandDark", "color"],
+                    ["brand50", "t.brandSoft", "color"]
+                ]
+            },
+            {
+                title: "t.groupSidebar",
+                fields: [
+                    ["side", "t.sidebarBg", "color"],
+                    ["side2", "t.sidebarHover", "color"],
+                    ["sideText", "t.sidebarText", "color"]
+                ]
+            },
+            {
+                title: "t.groupPage",
+                fields: [
+                    ["bg", "t.pageBg", "color"],
+                    ["surface", "t.cardBg", "color"],
+                    ["text", "t.textColor", "color"],
+                    ["muted", "t.mutedColor", "color"]
+                ]
+            },
+            {
+                title: "t.groupShape",
+                fields: [
+                    ["radius", "t.radius", "text"],
+                    ["btnRadius", "t.btnRadius", "text"]
+                ]
+            }
+        ];
+
+        /** The draft the form edits: saved theme, or a live preview with a change. */
+        let themeDraft = null;
+
+        function themeDraftNow() {
+            if (!themeDraft) {
+                const settings = Settings.cache || Settings.defaults;
+                themeDraft = Theme.clean(settings.theme);
+            }
+            return themeDraft;
+        }
+
+        function themeField(item) {
+            const key = item[0];
+            const label = item[1];
+            const kind = item[2];
+            const t = themeDraftNow();
+            const value = esc(t[key] || "");
+            if (kind === "color") {
+                /* a colour input plus a text box: the picker cannot show "empty",
+                   and empty is exactly what "the stylesheet's own colour" is */
+                return '<div class="field"><label for="th_' + key + '">' + esc(tr(label)) + "</label>" +
+                    '<div class="color-row">' +
+                    '<input class="color-dot" type="color" id="thc_' + key + '" value="' +
+                    esc(t[key] || "#4338ca") + '" aria-hidden="true" tabindex="-1">' +
+                    '<input id="th_' + key + '" maxlength="40" placeholder="#4338ca" value="' + value + '">' +
+                    "</div></div>";
+            }
+            return '<div class="field"><label for="th_' + key + '">' + esc(tr(label)) + "</label>" +
+                '<input id="th_' + key + '" maxlength="20" placeholder="12px" value="' + value + '"></div>';
+        }
+
+        function themeSection() {
+            const t = themeDraftNow();
+            const presets = Object.keys(Theme.PRESETS).map((name) =>
+                '<button class="btn sm' + (t.preset === name ? " btn-primary" : "") + '" type="button" data-preset="' +
+                name + '">' + esc(tr("t.preset." + name)) + "</button>").join("");
+            const fonts = Object.keys(Theme.FONTS).map((code) =>
+                '<option value="' + code + '"' + (t.font === code ? " selected" : "") + ">" +
+                esc(tr("t.font." + code)) + "</option>").join("");
+            return '<section class="card set-card" data-section="sec-theme">' +
+                sectionHead("sec-theme", "set.secTheme",
+                    '<button class="btn sm" id="themeResetBtn" type="button">' + (SVG.settings || "") + esc(tr("t.reset")) + "</button>") +
+                '<div class="card-body">' +
+                '<p class="note mb-1">' + esc(tr("t.hint")) + "</p>" +
+
+                '<div class="set-sub"><h3>' + esc(tr("t.presets")) + "</h3>" +
+                '<div class="btn-row">' + presets + "</div></div>" +
+
+                '<div class="set-sub"><h3>' + esc(tr("t.type")) + "</h3>" +
+                '<div class="form-grid">' +
+                '<div class="field"><label for="th_font">' + esc(tr("t.font")) + "</label>" +
+                '<select id="th_font">' + fonts + "</select></div>" +
+                '<div class="field"><label for="th_fontFamily">' + esc(tr("t.fontFamily")) + "</label>" +
+                '<input id="th_fontFamily" maxlength="60" placeholder="Poppins" value="' + esc(t.fontFamily || "") + '">' +
+                '<div class="note">' + esc(tr("t.fontFamilyHint")) + "</div></div>" +
+                '<div class="field"><label for="th_fontScale">' + esc(tr("t.fontScale")) + " <span class=\"badge\" id=\"th_fontScaleOut\">" +
+                t.fontScale + "%</span></label>" +
+                '<input id="th_fontScale" type="range" min="85" max="130" step="5" value="' + esc(t.fontScale) + '">' +
+                '<div class="note">' + esc(tr("t.fontScaleHint")) + "</div></div>" +
+                "</div></div>" +
+
+                THEME_GROUPS.map((g) =>
+                    '<div class="set-sub"><h3>' + esc(tr(g.title)) + "</h3>" +
+                    '<div class="form-grid">' + g.fields.map(themeField).join("") + "</div></div>"
+                ).join("") +
+
+                '<div class="theme-sample" id="themeSample">' +
+                '<div class="theme-sample-head">' + esc(tr("t.sampleTitle")) + "</div>" +
+                '<p class="note">' + esc(tr("t.sampleText")) + "</p>" +
+                '<div class="btn-row"><button class="btn btn-primary" type="button">' + esc(tr("t.sampleBtn")) + "</button>" +
+                '<button class="btn" type="button">' + esc(tr("common.cancel")) + "</button>" +
+                '<span class="badge ok">' + esc(tr("t.sampleBadge")) + "</span></div></div>" +
+
+                '<div class="btn-row mt-2">' +
+                '<button class="btn btn-primary" id="themeSaveBtn" type="button">' + (SVG.settings || "") + esc(tr("common.save")) + "</button>" +
+                '<button class="btn" id="themePreviewBtn" type="button">' + esc(tr("t.preview")) + "</button>" +
+                "</div></div></section>";
+        }
+
+        /** Read the form into the draft (no save, no request). */
+        function readThemeForm() {
+            const t = themeDraftNow();
+            THEME_GROUPS.forEach((g) => g.fields.forEach((item) => {
+                const el = $("th_" + item[0]);
+                if (el) t[item[0]] = el.value.trim();
+            }));
+            if ($("th_font")) t.font = $("th_font").value;
+            if ($("th_fontFamily")) t.fontFamily = $("th_fontFamily").value.trim();
+            if ($("th_fontScale")) t.fontScale = Number($("th_fontScale").value) || 100;
+            return Theme.clean(t);
+        }
+
+        /** Every change paints the draft at once - that is the whole point. */
+        function wireTheme() {
+            const panel = $("panel-sec-theme");
+            if (!panel) return;
+            const paint = (live) => {
+                themeDraft = readThemeForm();
+                if (live) Theme.preview(themeDraft);
+                const out = $("th_fontScaleOut");
+                if (out) out.textContent = themeDraft.fontScale + "%";
+            };
+            /* a colour picker writes into its text box, and the text box into the picker */
+            THEME_GROUPS.forEach((g) => g.fields.forEach((item) => {
+                const text = $("th_" + item[0]);
+                const dot = $("thc_" + item[0]);
+                if (text) text.oninput = () => {
+                    if (dot && /^#[0-9a-f]{6}$/i.test(text.value.trim())) dot.value = text.value.trim();
+                    paint(true);
+                };
+                if (dot) dot.oninput = () => { if (text) text.value = dot.value; paint(true); };
+            }));
+            ["th_font", "th_fontFamily", "th_fontScale"].forEach((id) => {
+                const el = $(id);
+                if (!el) return;
+                el.oninput = () => paint(true);
+                el.onchange = () => paint(true);
+            });
+            $$("[data-preset]", panel).forEach((btn) => {
+                btn.onclick = () => {
+                    /* a preset is a whole palette: it replaces every colour, and
+                       the form is redrawn from it */
+                    themeDraft = Theme.presetOf(btn.getAttribute("data-preset"));
+                    Theme.preview(themeDraft);
+                    renderShell();
+                    showTab("sec-theme", { hash: false });
+                };
+            });
+            const reset = $("themeResetBtn");
+            if (reset) reset.onclick = () => {
+                themeDraft = Theme.defaults();
+                Theme.clearPreview();
+                renderShell();
+                showTab("sec-theme", { hash: false });
+                toast(tr("t.resetDone"));
+            };
+            const preview = $("themePreviewBtn");
+            if (preview) preview.onclick = () => {
+                Theme.preview(readThemeForm());
+                toast(tr("t.previewDone"));
+            };
+            const save = $("themeSaveBtn");
+            if (save) save.onclick = saveTheme;
+        }
+
+        /** Write the theme into app_settings (one jsonb column, one round trip). */
+        async function saveTheme() {
+            const btn = $("themeSaveBtn");
+            if (btn) btn.disabled = true;
+            const draft = readThemeForm();
+            try {
+                await Settings.save({ theme: draft });
+                themeDraft = Theme.clean(Settings.cache && Settings.cache.theme);
+                Theme.apply(themeDraft);
+                toast(tr("t.saved"));
+                /* the storefront reads the same object from app_settings */
+                try {
+                    await db.from("shop_settings").update({ theme: draft.preset || "emerald" }).eq("id", 1);
+                } catch (e) {
+                    /* sql/06-shop.sql not run: the shop just keeps its old colour */
+                }
+                mountModules();
+            } catch (err) {
+                reportError(err);
+            } finally {
+                if ($("themeSaveBtn")) $("themeSaveBtn").disabled = false;
+            }
         }
 
         /** Phone, delivery and the social links the shop footer shows. */
@@ -429,6 +648,11 @@
                 '<button class="btn btn-primary" type="submit">' + (SVG.settings || "") + esc(tr("set.saveCompany")) + "</button>" +
                 "</div></form></div></section></div>" +
 
+                '<div class="set-panel" role="tabpanel" id="panel-sec-theme" data-panel="sec-theme"' +
+                ' aria-labelledby="tab-sec-theme"' + hidden("sec-theme") + ">" +
+                themeSection() +
+                "</div>" +
+
                 '<div class="set-panel" role="tabpanel" id="panel-sec-invoice" data-panel="sec-invoice"' +
                 ' aria-labelledby="tab-sec-invoice"' + hidden("sec-invoice") + ">" +
                 '<section class="card set-card" data-section="sec-invoice">' +
@@ -487,6 +711,10 @@
                     ? '<div class="set-panel" role="tabpanel" id="panel-sec-backup" data-panel="sec-backup"' +
                       ' aria-labelledby="tab-sec-backup"' + hidden("sec-backup") + "></div>"
                     : "") +
+                (Perm.can("backup", "view")
+                    ? '<div class="set-panel" role="tabpanel" id="panel-sec-activity" data-panel="sec-activity"' +
+                      ' aria-labelledby="tab-sec-activity"' + hidden("sec-activity") + "></div>"
+                    : "") +
 
                 '<div class="set-panel" role="tabpanel" id="panel-sec-security" data-panel="sec-security"' +
                 ' aria-labelledby="tab-sec-security"' + hidden("sec-security") + ">" +
@@ -528,6 +756,7 @@
                 setLang(e.target.value);
             };
             wireTabs();
+            wireTheme();
             mountModules();
             if (!cached("dbcheck")) dbCheckCached();
             // The health check probes ~40 tables and every function: it runs
@@ -732,6 +961,12 @@
                 if (typeof Backup === "undefined") mountMissing("panel-sec-backup", "assets/backup.js");
                 else Backup.mount($("panel-sec-backup")).catch(reportError);
             }
+            /* the activity log is its own tab: a fresh read every visit, since
+               what it shows is what changed since last time */
+            if (Perm.can("backup", "view") && $("panel-sec-activity")) {
+                if (typeof Activity === "undefined") mountMissing("panel-sec-activity", "assets/activity.js");
+                else Activity.mount($("panel-sec-activity")).catch(reportError);
+            }
         }
 
         /** A module tab whose file did not arrive: one quiet card, no crash. */
@@ -739,7 +974,8 @@
             const host = $(id);
             if (!host) return;
             host.innerHTML = '<section class="card"><div class="card-head"><h3>' +
-                esc(tr(id === "panel-sec-users" ? "set.secUsers" : "set.secBackup")) +
+                esc(tr(id === "panel-sec-users" ? "set.secUsers"
+                    : id === "panel-sec-activity" ? "set.secActivity" : "set.secBackup")) +
                 '</h3></div><div class="card-body"><div class="badge bad">' + esc(file) + "</div>" +
                 '<p class="note mt-1">' + esc(tr("set.moduleMissing")) + "</p></div></section>";
         }
@@ -844,7 +1080,7 @@
                 banner_url: $("s_banner_url").value.trim() || null,
                 banner_title: $("s_banner_title").value.trim() || null,
                 banner_text: $("s_banner_text").value.trim() || null,
-                theme: $("s_theme").value,
+                theme: (Settings.cache && Settings.cache.theme && Settings.cache.theme.preset) || "emerald",
                 is_open: $("s_is_open").checked,
                 closed_note: $("s_closed_note").value.trim() || null,
                 show_stock: $("s_show_stock").checked,

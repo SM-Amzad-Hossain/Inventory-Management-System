@@ -33,7 +33,16 @@
   --side-w: 248px;
   --top-h: 60px;
   --font: "Inter", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Settings -> Theme sets --font-scale (a number over 100 means "bigger");
+     every size below is a plain px, so the scale is applied through the root
+     font size and the rem-free sheet reads it as a zoom on the text only. */
+  --font-scale: 1;
 }
+
+/* The theme page writes the colours on <html> as inline custom properties, so
+   nothing here has to know about a preset. This rule only carries the two that
+   are not a straight swap: a text scale, and a card radius on the print sheet. */
+html { font-size: calc(14px * var(--font-scale, 1)); }
 
 * { box-sizing: border-box; }
 
@@ -44,12 +53,12 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 1em;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-html[lang="bn"] body { font-size: 14.5px; }
+html[lang="bn"] body { font-size: 1.035em; }
 
 a { color: var(--brand-600); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -121,7 +130,7 @@ p { margin: 0 0 10px; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.brand-sub { font-size: 11px; color: #94a3b8; letter-spacing: .04em; text-transform: uppercase; }
+.brand-sub { font-size: 11px; color: var(--side-text); opacity: .7; letter-spacing: .04em; text-transform: uppercase; }
 
 .nav { padding: 10px 8px 24px; }
 .nav-group { margin-top: 14px; }
@@ -129,7 +138,8 @@ p { margin: 0 0 10px; }
   font-size: 10.5px;
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: #64748b;
+  color: var(--side-text);
+  opacity: .65;
   padding: 0 10px 6px;
   font-weight: 600;
 }
@@ -264,6 +274,31 @@ body.view-in .content { animation: view-in .18s ease-out; }
   from { opacity: .55; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+/* ---- Settings -> Theme: a colour is a picker next to the same hex ---- */
+.color-row { display: flex; align-items: center; gap: 8px; }
+.color-row input[type="color"] {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+.color-row input:not([type="color"]) { flex: 1 1 auto; min-width: 0; text-transform: lowercase; }
+.theme-sample {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.theme-sample-head { font-weight: 600; color: var(--text); margin-bottom: 4px; }
+@media (max-width: 700px) {
+  .color-row input[type="color"] { flex: 0 0 48px; width: 48px; height: 44px; }
+}
+
 /* "Inventory / Products": the group the page sits in, then the page */
 .topbar .page-title .crumb-sep { color: var(--muted); font-weight: 400; margin: 0 2px; }
 .topbar .spacer { flex: 1 1 auto; }
@@ -523,6 +558,9 @@ input:focus, select:focus, textarea:focus {
 }
 input:disabled, select:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
 input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--brand-600); }
+/* the text-size slider (Settings -> Theme): a phone still gets a 44px thumb */
+input[type="range"] { width: 100%; padding: 0; border: 0; background: transparent; accent-color: var(--brand-600); height: 30px; }
+@media (max-width: 700px) { input[type="range"] { height: 44px; } }
 textarea { min-height: 70px; resize: vertical; }
 
 .search { position: relative; }

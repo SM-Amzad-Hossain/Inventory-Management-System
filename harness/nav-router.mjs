@@ -25,7 +25,7 @@ const exported = (src) => {
 /* what every admin page loads in its head. users.js and backup.js are *not*
    here: only settings.html loads them, and the router has to load them itself -
    that is the case that once said "URole is not defined". */
-const BOOT = ["config.js", "assets/i18n.js", "assets/core.js", "assets/shell.js"];
+const BOOT = ["config.js", "assets/i18n.js", "assets/core.js", "assets/theme.js", "assets/shell.js"];
 const ASSETS = BOOT;
 const assetSrc = ASSETS.map(read).join("\n;\n") + "\n;\n" + exported(ASSETS.map(read).join("\n;\n"));
 
@@ -189,6 +189,9 @@ console.log("\n== a page-only module is global, the way a <script src> is ==");
     win.eval("typeof Backup"));
   check("the users tab is mounted, not an error card", /URole|Users|ব্যবহার/.test(view(win)) &&
     !/is not defined/.test(view(win)), view(win).slice(0, 120));
+  check("…and so is the activity tab (its own file too)", win.eval("typeof Activity") === "object",
+    win.eval("typeof Activity"));
+  check("the theme tab is there", !!win.document.querySelector('#tab-sec-theme'));
 }
 
 console.log("\n== a deep page keeps its own state ==");
@@ -360,6 +363,25 @@ console.log("\n== a click answers before the page has loaded ==");
   check("after the page is on screen the menu still shows that row",
     side2 !== side && side2.scrollTop > 0 && !!win.document.querySelector(".sidebar .nav a.active[data-nav-active='payroll']"),
     "scrollTop " + side2.scrollTop);
+}
+
+console.log("\n== the theme follows you from page to page ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  /* the app_settings row of this mock has no theme; give the app one the way
+     Settings.load would (a jsonb object on the row) */
+  win.eval("Settings.cache = Object.assign({}, Settings.cache, { theme: { preset: 'emerald', brand: '#047857', brand600: '#059669', fontScale: 115 } });");
+  win.eval("Settings.paintTheme();");
+  check("the palette is written on <html>", win.document.documentElement.style.getPropertyValue("--brand").trim() === "#047857",
+    win.document.documentElement.style.getPropertyValue("--brand"));
+  check("…and the text scale too", win.document.documentElement.style.getPropertyValue("--font-scale").trim() === "1.15");
+  await state.click("products");
+  check("a soft navigation keeps it", win.document.documentElement.style.getPropertyValue("--brand").trim() === "#047857");
+  check("the theme is kept for the next document as well", !!win.localStorage.getItem("ims.theme"));
+  /* the storefront gets the same rules as a string */
+  const css = win.eval("Theme.css({ brand: '#123456', font: 'serif' }, 'html')");
+  check("the storefront can be given the same tokens", /html\{--brand:#123456;/.test(css), css.slice(0, 60));
 }
 
 console.log("\n== the settings page is not reloaded by a tab click ==");
