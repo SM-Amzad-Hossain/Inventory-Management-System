@@ -22,7 +22,11 @@ const exported = (src) => {
   const names = [...src.matchAll(/^(?:const|let|function)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
   return [...new Set(names)].map((n) => `try{globalThis.${n}=${n};}catch(e){}`).join("\n");
 };
-const ASSETS = ["config.js", "assets/i18n.js", "assets/core.js", "assets/shell.js", "assets/users.js", "assets/backup.js"];
+/* what every admin page loads in its head. users.js and backup.js are *not*
+   here: only settings.html loads them, and the router has to load them itself -
+   that is the case that once said "URole is not defined". */
+const BOOT = ["config.js", "assets/i18n.js", "assets/core.js", "assets/shell.js"];
+const ASSETS = BOOT;
 const assetSrc = ASSETS.map(read).join("\n;\n") + "\n;\n" + exported(ASSETS.map(read).join("\n;\n"));
 
 async function makeApp() {
@@ -32,7 +36,7 @@ async function makeApp() {
   vc.on("warn", (...a) => console.log("   (page warn)", String(a[0]).slice(0, 200)));
   const dom = new JSDOM(
     "<!doctype html><html><body><div id='app'></div></body></html>",
-    { url: "http://localhost/dashboard.html", runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc }
+    { url: "http://localhost/dashboard.html", runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc }
   );
   const win = dom.window;
   const state = { fetches: [], logins: 0, queries: 0 };
@@ -67,13 +71,8 @@ async function makeApp() {
     return { ok: true, status: 200, text: async () => read(file) };
   };
   /* the document really has loaded them: the head's <script src> tags */
-  const tags = "<script src=\"config.js\"></script><script src=\"assets/i18n.js\"></script>" +
-    "<script src=\"assets/core.js\"></script><script src=\"assets/shell.js\"></script><script src=\"assets/users.js\"></script>" +
-    "<script src=\"assets/backup.js\"></script>";
-  win.document.head.innerHTML = tags;
+  win.document.head.innerHTML = BOOT.map((f) => '<script src="' + f + '"></script>').join("");
   win.eval(assetSrc);
-  win.document.head.innerHTML = tags;
-  win.eval(exported(read("assets/users.js") + read("assets/backup.js") + read("assets/shell.js")));
   win.eval([
     "Shell.session = { user: { id: 'u1', email: 'a@b.c' } };",
     "requireLogin = async () => Shell.session;",
@@ -89,7 +88,12 @@ async function makeApp() {
     for (const tag of doc.querySelectorAll("script[src]")) {
       const src = tag.getAttribute("src");
       if (src.startsWith("http")) continue;                  // the CDN: stubbed above
-      win.eval(read(src) + "\n" + exported(read(src)));
+      /* a classic <script src> shares the document's scope: a top-level const
+         there must be a global, exactly as it is in the browser */
+      const el = win.document.createElement("script");
+      el.textContent = read(src);
+      win.document.body.appendChild(el);
+      el.remove();
     }
     const inline = [...html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n;\n");
     /* the real document carries its page script in <body>, so Shell.keepSelf()
@@ -171,6 +175,20 @@ console.log("\n== a menu click opens the page in place ==");
   check("the dashboard script ran a second time without error",
     win.document.querySelectorAll("[id]").length === new Set([...win.document.querySelectorAll("[id]")].map((e) => e.id)).size,
     "duplicate ids after a re-visit");
+}
+
+console.log("\n== a page-only module is global, the way a <script src> is ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  check("users.js has not run yet (the dashboard does not load it)", win.eval("typeof URole") === "undefined");
+  await state.click("settings");
+  check("after Settings, URole is a global", win.eval("typeof URole") === "object" || win.eval("typeof URole") === "function",
+    win.eval("typeof URole"));
+  check("…and Backup too", win.eval("typeof Backup") === "object" || win.eval("typeof Backup") === "function",
+    win.eval("typeof Backup"));
+  check("the users tab is mounted, not an error card", /URole|Users|ব্যবহার/.test(view(win)) &&
+    !/is not defined/.test(view(win)), view(win).slice(0, 120));
 }
 
 console.log("\n== a deep page keeps its own state ==");
