@@ -58,19 +58,9 @@ const NAV = [
       { href: "leaves.html", key: "nav.leaves", icon: "calendar", active: "leaves", module: "hrm" },
       { href: "payroll.html", key: "nav.payroll", icon: "wallet", active: "payroll", module: "payroll" }
     ]
-  },
-  {
-    group: "nav.system",
-    links: [
-      /* Users & Roles and Backup live inside Settings as tabs now. The links
-         stay in the sidebar (they are shortcuts to a tab, not to a page), and
-         `active` marks the Settings item itself, because both open it. */
-      { href: "settings.html#sec-users", key: "nav.users", icon: "shield", active: "users", module: "users" },
-      { href: "settings.html#sec-backup", key: "nav.backup", icon: "download", active: "backup", module: "backup" }
-      /* Settings is the first item of the foot block below the nav - see
-         sideFoot() - so it is not repeated here. */
-    ]
   }
+  /* No system group: every page it held is a tab of Settings now, and
+     Settings itself is the first item of the foot block - see sideFoot(). */
 ];
 
 /* The foot of the sidebar: Settings and Log out, pinned under the last nav

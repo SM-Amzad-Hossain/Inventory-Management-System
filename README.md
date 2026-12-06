@@ -57,7 +57,9 @@ so a dark or transparent PNG still reads on the navy bar), or the company initia
 when the box is blank or the link does not load. Under the last menu group, pinned to
 the foot of the bar, sit **Settings** and **Log out** — the two things you reach for
 once a day; the top bar keeps its own log-out icon for a wide screen, and on a phone
-the drawer's pair is the one a thumb reaches.
+the drawer's pair is the one a thumb reaches. There is **no *System* group**: *Users &
+roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
+Settings is the single way in to both.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces
