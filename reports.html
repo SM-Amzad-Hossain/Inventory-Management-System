@@ -232,7 +232,7 @@
 
         async function refresh() {
             const host = $("report");
-            if (host) host.innerHTML = '<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>";
+            if (host) host.innerHTML = Shell.loadingHTML();
             try {
                 await load();
                 renderReport();

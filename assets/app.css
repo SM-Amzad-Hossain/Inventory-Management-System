@@ -204,6 +204,7 @@ p { margin: 0 0 10px; }
   height: var(--top-h);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
+  position: relative;                 /* the loading bar sits on its edge */
   display: flex;
   align-items: center;
   gap: 12px;
@@ -214,6 +215,55 @@ p { margin: 0 0 10px; }
 }
 
 .topbar .page-title { font-size: 15px; font-weight: 600; }
+
+/* ---- a menu click that is on its way --------------------------------------
+   The sidebar entry turns at once and a thin bar runs under the top bar, so
+   the click is answered before the page has loaded. Nothing moves: the bar is
+   positioned, the layout stays where it is. */
+.nav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .12s linear;
+}
+.nav-progress.on { opacity: 1; }
+.nav-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--brand-600), transparent);
+  animation: nav-run 1s linear infinite;
+}
+@keyframes nav-run {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+/* the row that was clicked, while its page is still coming */
+.side-foot a.pending { opacity: .9; }
+.nav a.pending::after,
+.side-foot a.pending::after {
+  content: "";
+  margin-inline-start: auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .8;
+  animation: nav-dot .7s ease-in-out infinite alternate;
+}
+@keyframes nav-dot { from { opacity: .25; } to { opacity: .9; } }
+/* the page that has arrived: a short rise, so the swap is felt, not seen */
+body.view-in .content { animation: view-in .18s ease-out; }
+@keyframes view-in {
+  from { opacity: .55; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
 /* "Inventory / Products": the group the page sits in, then the page */
 .topbar .page-title .crumb-sep { color: var(--muted); font-weight: 400; margin: 0 2px; }
 .topbar .spacer { flex: 1 1 auto; }
@@ -808,6 +858,36 @@ td.empty {
   animation: fade-in .12s ease-out;
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---- the shape of a page while it boots -----------------------------------
+   A grey title, a card and six rows: the next page looks like it is arriving
+   instead of the app thinking about it. The bars sweep, so a slow connection
+   still reads as work in progress. */
+.sk { animation: fade-in .15s ease-out; }
+.sk-head { margin-bottom: 14px; }
+.sk-bar {
+  height: 10px;
+  border-radius: 6px;
+  margin: 0 0 10px;
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--line) 50%, var(--surface-2) 100%);
+  background-size: 300% 100%;
+  animation: sk-sweep 1.2s ease-in-out infinite;
+}
+.sk-head .sk-bar:last-child { margin-bottom: 0; }
+.sk-row { display: grid; grid-template-columns: 26% 1fr 18%; gap: 12px; align-items: center; }
+.sk-row .sk-bar { margin: 0 0 12px; }
+.sk-row:last-child .sk-bar { margin-bottom: 0; }
+@keyframes sk-sweep { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+/* a phone shows one column, so the row shape would lie: a plain bar is enough */
+@media (max-width: 700px) {
+  .sk-row { grid-template-columns: 1fr; gap: 0; }
+  .sk-row .sk-bar:nth-child(2), .sk-row .sk-bar:nth-child(3) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.view-in .content { animation: none; }
+  .sk-bar, .nav-progress::after, .nav a.pending::after { animation: none; }
+  .nav-progress::after { width: 100%; background: var(--brand-600); opacity: .5; }
+}
 .modal {
   background: var(--surface);
   border-radius: 14px;

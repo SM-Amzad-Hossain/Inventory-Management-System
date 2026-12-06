@@ -171,6 +171,11 @@ const Shell = {
       );
     }).join("");
 
+    /* the menu is rebuilt with the shell: keep it where it was, or a click on a
+       row near the bottom would bring the sidebar back at its first row */
+    const prevSide = $("sidebar");
+    const sideScroll = prevSide ? prevSide.scrollTop : 0;
+
     const langs = LANGS.map(
       (l) => '<option value="' + l.code + '"' + (l.code === currentLang() ? " selected" : "") + ">" + esc(l.label) + "</option>"
     ).join("");
@@ -191,6 +196,7 @@ const Shell = {
       "</aside>" +
       '<div class="main">' +
       '<header class="topbar">' +
+      '<div class="nav-progress" id="navProgress" aria-hidden="true"></div>' +
       '<button class="menu-btn" id="menuBtn" type="button" aria-label="menu">' + SVG.menu + "</button>" +
       '<div class="page-title" id="topTitle">' + this.crumbs(active, title) + "</div>" +
       '<div class="spacer"></div>' +
@@ -201,6 +207,12 @@ const Shell = {
       "</header>" +
       '<main class="content" id="view"></main>' +
       "</div></div>";
+
+    if (sideScroll) {
+      const side = $("sidebar");
+      if (side) side.scrollTop = sideScroll;
+    }
+    this.revealNav(document.querySelector('.sidebar a.active, .side-foot a.active'));
   },
 
   async loadProfile() {
@@ -354,10 +366,14 @@ const Shell = {
     window.__pageLeave = null;
     this._pageLangDraw = null;                 // the page that is leaving draws no more
     this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
-    if (v) {
-      v.innerHTML = '<div class="card"><div class="card-body text-muted">' + esc(tr("common.loading")) + "</div></div>";
-    }
+    if (v) v.innerHTML = this.loadingHTML();
+    /* the menu answers the click at once: the entry turns and a small bar runs
+       under the top bar until the page is on screen - a page that loads after
+       the click is not a page that ignored the click */
+    this.markNav(this.pendingNav = this.navKeyFor(there));
+    this.busy(true);
     Drawer.close();
+    window.scrollTo(0, 0);                     // a tab switch starts at the top
 
     // 2. there: what that page says about itself, and its own script. The copy
     //    is kept, so a second visit does not hit the network at all.
@@ -415,6 +431,10 @@ const Shell = {
     }
     window.scrollTo(0, 0);
     this.activeHref = url.href;
+    this.pendingNav = "";                      // the row shows as the open one only
+    this.markNav(this.active);
+    this.busy(false);                          // the page is on screen: bar off
+    this.appear();                             // …and it arrives instead of snapping in
     if (this.onNavigated) this.onNavigated(url);
   },
 
@@ -523,22 +543,103 @@ const Shell = {
 
   /** A navigation that failed: put the old page back and let the browser do it. */
   failNavigation(key, err) {
+    this.pendingNav = "";
+    this.busy(false);
     const kept = this.savingView;
     const v = this.view();
     if (v && kept && kept.html) {
       v.innerHTML = kept.html;
+      this.markNav(kept.active);                // the menu says the page that is really open
       reportError(err);
       return;
     }
     location.href = key;                        // nothing to restore: a real visit
   },
 
+  /** The sidebar entry a file belongs to (a page may say so itself). */
+  navKeyFor(file) {
+    const copy = this.pageCopy(file);
+    if (copy && copy.page && copy.page.active) return copy.page.active;
+    const name = String(file).split("/").pop().replace(/\.html$/, "");
+    for (const g of NAV) for (const l of g.links) {
+      if (l.href.split(/[?#]/)[0] === name + ".html") return l.active;
+    }
+    return name;
+  },
+
+  /**
+   * The placeholder while the next page boots: grey bars in the shape of a
+   * page (a title, a card, rows) instead of the word "Loading…". It reads as
+   * the page arriving, not as the app thinking.
+   */
+  loadingHTML() {
+    const bar = (w, h) => '<div class="sk-bar" style="width:' + w + (h ? ";height:" + h + "px" : "") + '"></div>';
+    return (
+      '<div class="sk" id="skView" role="status" aria-live="polite" aria-label="' + esc(tr("common.loading")) + '">' +
+      '<div class="sk-head">' + bar("38%", 20) + bar("22%", 12) + "</div>" +
+      '<div class="card"><div class="card-body">' +
+      bar("100%", 12) +
+      Array.from({ length: 6 }, () => '<div class="sk-row">' + bar("18%") + bar("100%") + bar("26%") + "</div>").join("") +
+      "</div></div></div>"
+    );
+  },
+
+  /** The new view slides in a few pixels, the way a tab's content arrives. */
+  appear() {
+    const v = this.view();
+    /* the <main> is rebuilt on every Shell.render (the page's own boot), so the
+       marker is put on the body instead - one element that outlives a page */
+    if (!v) return;
+    document.body.classList.remove("view-in");
+    void document.body.offsetWidth;            // restart the animation
+    document.body.classList.add("view-in");
+  },
+
+  /** A running bar under the top bar while a page is on its way. */
+  busy(on) {
+    const bar = $("navProgress");
+    if (!bar) return;
+    if (on) this._busyCount = (this._busyCount || 0) + 1;
+    else this._busyCount = Math.max(0, (this._busyCount || 0) - 1);
+    if (on) bar.classList.add("on");
+    else if (!this._busyCount) bar.classList.remove("on");
+  },
+
   /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
   markNav(active) {
     if (!active) return;
     document.querySelectorAll(".sidebar .nav a, .side-foot a").forEach((a) => {
-      a.classList.toggle("active", a.getAttribute("data-nav-active") === active);
+      const on = a.getAttribute("data-nav-active") === active;
+      a.classList.toggle("active", on);
+      // a row clicked while its page is still coming: the chosen row is the one
+      // that reads as chosen, with a dot pulsing at its end (see app.css)
+      a.classList.toggle("pending", on && !!this.pendingNav);
+      if (on) this.revealNav(a);
     });
+  },
+
+  /**
+   * Keep the chosen row in view. A menu of 21 entries is taller than a phone
+   * screen, so a click on a row near the bottom used to scroll the page to the
+   * top and leave the sidebar showing the *top* of the menu - the row that was
+   * clicked was then nowhere in sight and it looked as if the tab had not
+   * moved. Only the sidebar's own scroll box is touched, never the page.
+   */
+  revealNav(a) {
+    const side = $("sidebar");
+    if (!side || !a || !side.contains(a)) return;
+    try {
+      const top = a.getBoundingClientRect().top - side.getBoundingClientRect().top + side.scrollTop;
+      const bottom = top + a.offsetHeight;
+      const viewTop = side.scrollTop;
+      const viewBottom = viewTop + side.clientHeight;
+      const foot = side.querySelector(".side-foot");
+      const room = side.clientHeight - (foot ? foot.offsetHeight : 0);
+      if (top < viewTop + 8) side.scrollTop = Math.max(0, top - 8);
+      else if (bottom > viewBottom && bottom > viewTop + room) side.scrollTop = bottom - room;
+    } catch (e) {
+      /* no layout (a test, a hidden drawer): nothing to scroll */
+    }
   },
 
   repaintNav() {
@@ -667,7 +768,9 @@ const Shell = {
 
   setTitle(key) {
     const el = $("topTitle");
-    if (el) el.textContent = tr(key);
+    const active = this.active || (this._options && this._options.active) || "";
+    // "Group / Page", the same crumb a menu click leaves behind
+    if (el) el.innerHTML = this.crumbs(active, key);
     document.title = tr(key) + " - " + tr("app.name");
   },
 

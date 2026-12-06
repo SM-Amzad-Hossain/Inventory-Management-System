@@ -736,7 +736,7 @@ node app-checks.mjs     # every script parses, i18n en/bn parity, error messages
 node stock-check.mjs    # the stock CHECK, against a real Postgres (PGlite)
 node stock-fix.mjs      # the "Allow 0" card: appears, fixes, repeats the sale
 node settings-sections.mjs  # every Settings tab, the panel it opens, and its own Save
-node nav-router.mjs     # a sidebar click opens the page in place (no reload)
+node nav-router.mjs     # a sidebar click opens the page in place (no reload), and how it answers
 ```
 
 `nav-router.mjs` boots the real `dashboard.html` in jsdom, then clicks the real
