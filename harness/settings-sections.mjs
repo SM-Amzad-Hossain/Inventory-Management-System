@@ -266,8 +266,12 @@ console.log("\n== the old pages point at the tabs ==");
   check("the module scripts are loaded by the page",
     /assets\/users\.js/.test(read("settings.html")) && /assets\/backup\.js/.test(read("settings.html")));
   const shell = read("assets/shell.js");
-  check("the sidebar links to the tabs", /settings\.html#sec-users/.test(shell) && /settings\.html#sec-backup/.test(shell));
-  check("Settings looks active on those two tabs", /users", "backup"\]\.includes\(active\)/.test(shell));
+  check("the sidebar has no System group any more", !/nav\.system/.test(shell) && !/"System"/.test(shell));
+  check("…and no link of its own to the two tabs", !/settings\.html#sec-(users|backup)/.test(shell));
+  check("Settings is the way in (foot block), and looks active on both tabs",
+    /href="settings\.html"/.test(shell) && /users", "backup"\]\.includes\(active\)/.test(shell));
+  check("the settings page still carries both tabs",
+    /#sec-users/.test(read("settings.html")) || /set\.secUsers/.test(read("assets/i18n.js")));
 }
 
 console.log("\n== nothing invisible is left on the page ==");
