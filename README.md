@@ -445,12 +445,14 @@ under the header — no sideways scroll, no card hidden behind it.
 Run `sql/09-brand.sql` once to add the `logo_url` column; without it the field is
 simply not saved and the sidebar keeps the initials.
 
-**The menu is a tab strip too.** The sidebar is a small tab per group — *Main, Inventory,
-Parties, Trade, Money, Reports, HRM* — and the open tab lists its own pages, so the 21 menu
-entries never make one long list. Switching a tab is instant: it only redraws the sidebar, so
-no page is opened and the page behind it keeps its place, exactly like the Settings rail
-(arrow keys / Home / End walk the tabs). Opening a page from another group opens that group's
-tab, so the row you are on is always in the tab that is open.
+**The menu is a tab strip too.** *Dashboard* is the home row at the top of the sidebar — it
+is a page, not a section, so it never becomes a tab. Under it the sections are small tabs
+(*Inventory, Parties, Trade, Money, Reports, HRM*), and opening one lists its own pages, the
+way a Settings tab shows its section — one panel at a time, so the 21 menu entries never make
+one long list. Switching a tab is instant: it only redraws the sidebar, so no page is opened
+and the page behind it keeps its place (arrow keys / Home / End walk the tabs); clicking the
+open section again folds the panel back to the dashboard. Opening a page from another section
+opens that section's tab, so the row you are on is always in the tab that is open.
 
 **Theme.** `settings.html` → *Theme* sets what used to be hard-coded in `assets/app.css`:
 the brand colour, the button fill, the sidebar (background, hover, text), the page and card

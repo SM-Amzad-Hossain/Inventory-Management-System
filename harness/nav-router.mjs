@@ -346,17 +346,23 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   await state.open("dashboard.html");
   const doc = win.document;
   const tabs = [...doc.querySelectorAll(".nav-tab")];
-  check("one tab per group", tabs.length === 7, String(tabs.length));
-  check("the tab of the page you are on is open", doc.querySelector('.nav-tab.on').getAttribute("data-nav-group") === "g0");
+  check("one tab per section, dashboard is not one of them", tabs.length === 6, String(tabs.length));
+  check("the dashboard is the home row above the tabs",
+    !!doc.querySelector('#navHome a[href="dashboard.html"]') &&
+    [...doc.querySelectorAll(".nav-tab")].every((t) => !/Dashboard/.test(t.textContent)),
+    doc.querySelector("#navHome").innerHTML.slice(0, 80));
+  check("on the dashboard the home row reads as chosen",
+    doc.querySelector("#navHome a").classList.contains("active"));
+  check("…and no section tab is open", !doc.querySelector(".nav-tab.on"));
+  check("the panel says to pick a section",
+    doc.querySelector("#navPanel").textContent.trim().length > 10, JSON.stringify(doc.querySelector("#navPanel").textContent));
   check("a tab names its group and how many pages it holds",
     tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() && /\d/.test(t.textContent)));
-  check("only the open group's links are in the panel", doc.querySelectorAll("#navPanel a").length === 1,
-    String(doc.querySelectorAll("#navPanel a").length));
   check("the tab list is a real tablist", doc.querySelector(".nav-tabs").getAttribute("role") === "tablist");
 
   /* switching a tab is instant and opens nothing */
   const before = state.fetches.length;
-  const inv = tabs.find((t) => t.getAttribute("data-nav-group") === "g1");
+  const inv = tabs.find((t) => t.getAttribute("data-nav-group") === "g0");
   inv.click();
   for (let i = 0; i < 4; i++) await tick(15);
   check("a tab switch fetches nothing", state.fetches.length === before);
@@ -366,10 +372,18 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   check("…and the tab reads as open", inv.classList.contains("on") && inv.getAttribute("aria-selected") === "true");
   check("the dashboard is still on screen", /Dashboard|ড্যাশ/.test(doc.querySelector("#view").textContent.slice(0, 300)));
 
+  /* the open section clicked again folds back to the dashboard - no page opens */
+  inv.click();
+  check("clicking the open section folds the panel back home", !doc.querySelector(".nav-tab.on"));
+  check("…and the dashboard row takes its place again",
+    doc.querySelector("#navHome a").classList.contains("active"));
+  inv.click();
+  check("…and the section opens again", doc.querySelector(".nav-tab.on") === inv);
+
   /* arrow keys walk the tabs */
   inv.focus();
   inv.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-  check("the arrow key opens the next group", doc.querySelector(".nav-tab.on").getAttribute("data-nav-group") === "g2",
+  check("the arrow key opens the next group", doc.querySelector(".nav-tab.on").getAttribute("data-nav-group") === "g1",
     doc.querySelector(".nav-tab.on").getAttribute("data-nav-group"));
 
   /* jumping to a page in another group opens that group's tab */
