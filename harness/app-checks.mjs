@@ -136,5 +136,55 @@ check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn
     !/\.topbar-in\s*\{[^}]*padding/.test(five), (five.match(/\.topbar-in\s*\{[^}]*\}/) || [""])[0]);
 }
 
+/* 7. a card may never be widened by the table inside it (the dashboard's
+      "Need reorder" card had its Stock button pushed outside the card and a
+      scrollbar along the card's bottom): a grid track may shrink below its
+      child's content width, the card clips, and the two dashboard tables wrap
+      instead of scroll while they sit side by side. */
+{
+  const css = read("assets/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (sel) => {
+    const i = css.indexOf("\n" + sel + " {") >= 0 ? css.indexOf("\n" + sel + " {") : css.indexOf(sel + " {");
+    return i < 0 ? "" : css.slice(i, css.indexOf("}", i));
+  };
+  check("a grid track can shrink below a wide child's width",
+    /grid-template-columns:\s*minmax\(0,\s*2fr\)\s*minmax\(0,\s*1fr\)/.test(rule(".grid.side")),
+    rule(".grid.side").slice(0, 120));
+  check("…because every grid child carries min-width: 0",
+    /\.grid\s*>\s*\*\s*\{[^}]*min-width:\s*0/.test(css),
+    (css.match(/\.grid\s*>\s*\*\s*\{[^}]*\}/) || [""])[0]);
+  const wrap = rule(".table-wrap");
+  check("a table scrolls inside its card, never past it",
+    /max-width:\s*100%/.test(wrap) && /overflow-x:\s*auto/.test(wrap), wrap.slice(0, 140));
+  check("…and a sideways swipe does not scroll the page behind",
+    /overscroll-behavior-x:\s*contain/.test(wrap), wrap.slice(0, 160));
+
+  const dash = read("dashboard.html");
+  const tables = [...dash.matchAll(/<table class="table([^"]*)"/g)].map((m) => m[1].trim());
+  check("both dashboard cards hold a .fit table", tables.length === 2 && tables.every((c) => /\bfit\b/.test(c)), tables.join(" | "));
+  check("a .fit table wraps its text instead of scrolling",
+    /\.fit td\s*\{[^}]*white-space:\s*normal/.test(css) || /table\.table\.fit th, table\.table\.fit td \{[^}]*white-space:\s*normal/.test(css),
+    (css.match(/table\.table\.fit[^{]*\{[^}]*\}/g) || []).join(" | ").slice(0, 200));
+  check("…but a number and the action column still keep one line",
+    /table\.table\.fit td\.actions/.test(css) && /table\.table\.fit td\.num/.test(css),
+    (css.match(/table\.table\.fit[^{]*\{[^}]*\}/g) || []).join(" | ").slice(0, 200));
+
+  /* the wrap is only needed while the two cards share a row (>=1100px); below
+     that they stack and every table gets the page's full width again */
+  let sideRules = "";
+  const m = css.indexOf("@media (max-width: 1100px)");
+  if (m > -1) {
+    let depth = 0;
+    for (let j = m; j < css.length; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}") { depth--; if (!depth) { sideRules = css.slice(m, j); break; } }
+    }
+  }
+  check("below 1100px the stacked tables go back to normal", /\.fit th, table\.table\.fit td \{[^}]*nowrap/.test(sideRules), sideRules.slice(0, 120));
+  check("the card title cannot push the card's button out either",
+    /\.card > \.card-head > h2[^{]*\{[^}]*min-width:\s*0/.test(css),
+    (css.match(/\.card > \.card-head > h2[^{]*\{[^}]*\}/g) || [""])[0]);
+}
+
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");
 process.exit(fail ? 1 : 0);

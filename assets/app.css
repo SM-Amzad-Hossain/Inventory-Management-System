@@ -632,10 +632,20 @@ body.view-in .content { animation: view-in .18s ease-out; }
   background: var(--surface);
 }
 .card > .card-head .spacer { flex: 1 1 auto; }
+/* a long card title ("Need reorder", "Recent invoices", and their Bangla) takes
+   the next line instead of pushing the head's button out of the card */
+.card > .card-head > h2, .card > .card-head > h3 { min-width: 0; overflow-wrap: anywhere; }
 .card > .card-body { padding: 16px; }
 .card-body.tight { padding: 0; }
 
 .grid { display: grid; gap: 14px; }
+/* a track may never be pushed wider than its share by a wide child (a table,
+   a line editor): without this a long unbreakable cell made the 1fr column
+   overflow the card instead of the cell wrapping */
+.grid > * { min-width: 0; }
+/* …and the card that holds the table must be able to be narrower than the
+   table's own idea of its width, so .table-wrap gets to scroll instead */
+.grid > .card { min-width: 0; overflow: hidden; }
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -764,7 +774,15 @@ textarea { min-height: 70px; resize: vertical; }
 .icon-btn.ok:hover { background: var(--ok-bg); color: var(--ok); }
 
 /* ---------------------------------------------------------------- tables */
-.table-wrap { width: 100%; overflow-x: auto; }
+/* A wide table scrolls sideways inside its card - never the page. max-width
+   keeps the wrap from being stretched by its own table when it is a grid/flex
+   item, and chunked overscroll stops a swipe here from scrolling the page. */
+.table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 table.table {
   width: 100%;
   border-collapse: collapse;
@@ -777,6 +795,18 @@ table.table th, table.table td {
   vertical-align: middle;
   white-space: nowrap;
 }
+/* A table that has no room to scroll - one that sits in a narrow column (the
+   dashboard's two cards side by side) - wraps instead of pushing its last
+   column out of the card: .fit on the <table>. Numbers and the action column
+   stay on one line, and a long word (a product code) breaks rather than widen
+   the table. */
+table.table.fit th, table.table.fit td { white-space: normal; overflow-wrap: anywhere; }
+/* a little tighter than a full-width table: the four columns of "Need reorder"
+   (name, two numbers, one button) then fit even in the narrowest card that
+   still shares the row - around 1180px, where the card is ~265px */
+table.table.fit th, table.table.fit td { padding-inline: 10px; }
+table.table.fit td.num, table.table.fit th.num,
+table.table.fit td.actions, table.table.fit th.actions { white-space: nowrap; }
 table.table th {
   background: var(--surface-2);
   font-size: 11.5px;
@@ -1450,9 +1480,6 @@ td.empty {
    Every page is the same shell (sidebar, topbar, content) with cards, tables
    and grids inside it, so most of the work is here and not in the pages. */
 
-/* the backup page: side by side only when both panes can breathe */
-@media (max-width: 1189px) {
-}
 /* the stock page: two panes only when there is room for both */
 @media (max-width: 1179px) {
   .stock-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1466,6 +1493,11 @@ td.empty {
 @media (max-width: 1100px) {
   .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid.side, .grid.side-r { grid-template-columns: minmax(0, 1fr); }
+  /* the dashboard's two cards are stacked from here down, so each table has the
+     page's full width and takes its old one-line-per-cell form back: the .fit
+     wrap is only needed while the two cards share a row */
+  table.table.fit th, table.table.fit td { white-space: nowrap; }
+  table.table.fit td.wrap { white-space: normal; }
 }
 
 @media (max-width: 900px) {
