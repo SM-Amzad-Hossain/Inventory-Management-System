@@ -32,6 +32,9 @@
   --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 24px -12px rgba(15, 23, 42, .18);
   --side-w: 248px;
   --top-h: 60px;
+  /* the widest the page column ever gets; the top bar's inner row shares it,
+     so the bar and the page always end on the same line (see .content) */
+  --app-max: 1520px;
   --font: "Inter", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Settings -> Theme sets --font-scale (a number over 100 means "bigger");
      every size below is a plain px, so the scale is applied through the root
@@ -330,14 +333,23 @@ p { margin: 0 0 10px; }
   height: var(--top-h);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-  position: relative;                 /* the loading bar sits on its edge */
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 20px;
   position: sticky;
   top: 0;
   z-index: 30;
+  /* exactly the page's column: the bar's white surface, its bottom border and
+     the top of the content all end on the same line (see --app-max/.content) */
+  width: 100%;
+  max-width: var(--app-max);
+}
+/* The row inside the bar. It takes the bar's width; padding-inline mirrors the
+   content padding at every breakpoint, so the title's left edge sits exactly
+   above the page's left edge. */
+.topbar-in {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding-inline: 20px;
 }
 
 .topbar .page-title { font-size: 15px; font-weight: 600; }
@@ -478,7 +490,17 @@ body.view-in .content { animation: view-in .18s ease-out; }
 }
 .user-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.content { padding: 20px; max-width: 1440px; width: 100%; }
+/* ---- the top bar and the page: ONE width -------------------------------
+   The top bar used to reach the far edge of the window while the content
+   below it stopped at 1440px (1520px on a very wide screen), so on a large
+   monitor the bar was wider than the page under it and its right end hung
+   out over empty background. Both are now the same box - one max-width, one
+   left edge, the same inner padding - so the bar is exactly as wide as the
+   page and its row lines up with the content. Below 1520px the column IS the
+   window, so a laptop and a phone keep their full-width bar and the padding
+   still shrinks with the existing media queries. The column is `--app-max`:
+   one number, in one place, for both. */
+.content { padding: 20px; max-width: var(--app-max); width: 100%; }
 
 .page-head {
   display: flex;
@@ -1428,11 +1450,6 @@ td.empty {
    Every page is the same shell (sidebar, topbar, content) with cards, tables
    and grids inside it, so most of the work is here and not in the pages. */
 
-/* wide desktop: a little more room, but the sheet stays readable */
-@media (min-width: 1600px) {
-  .content { max-width: 1520px; }
-}
-
 /* the backup page: side by side only when both panes can breathe */
 @media (max-width: 1189px) {
 }
@@ -1486,6 +1503,7 @@ td.empty {
   body.nav-blocked { overflow: hidden; }
   .menu-btn { display: inline-flex; }
   .content { padding: 14px; }
+  .topbar-in { padding-inline: 14px; }
   .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .user-chip span { display: none; }
   .page-head h1 { font-size: 19px; }
@@ -1644,8 +1662,10 @@ td.empty {
   .toolbar .search { max-width: none; flex: 1 1 100%; }
   .toolbar .count { margin-inline-start: 0; }
   .page-head { align-items: flex-start; }
-  /* the top bar runs out of room: the language button stays, tighter */
-  .topbar { gap: 8px; padding: 0 12px; }
+  /* the top bar runs out of room: the language button stays, tighter. The
+     padding is NOT tightened here - the title must keep sitting exactly above
+     the page, which keeps its 14px down to 420px */
+  .topbar-in { gap: 8px; }
   .topbar select, .lang-select { min-width: 0; max-width: 104px; padding: 5px 6px; font-size: 12.5px; }
   .login-lang { top: 12px; inset-inline-end: 12px; }
   #roleBadge { display: none; }
@@ -1657,6 +1677,7 @@ td.empty {
 /* a phone in a pocket: 320-420px */
 @media (max-width: 420px) {
   .content { padding: 10px; }
+  .topbar-in { padding-inline: 10px; }
   .card { border-radius: 10px; }
   .page-head h1 { font-size: 17px; }
   .btn-row .btn, .btn-row .btn-primary { flex: 1 1 100%; }
