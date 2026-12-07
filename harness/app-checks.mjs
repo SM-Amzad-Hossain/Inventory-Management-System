@@ -71,5 +71,70 @@ check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn
   check("a non-stock CHECK keeps the generic hint", /sql\/01-schema\.sql/.test(other), other);
 }
 
+/* 6. the top bar and the page are one width: the bar must never be wider than
+      the content under it, and their inner paddings must stay in step at every
+      breakpoint (a bar that reached the window edge while the page stopped at
+      1520px left its right end hanging over empty background). */
+{
+  /* comments explain a lot in this sheet; a selector inside one is not a rule */
+  const css = read("assets/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  /* the body of the first real `sel { ... }` rule */
+  const rule = (sel) => {
+    const i = css.indexOf("\n" + sel + " {") >= 0 ? css.indexOf("\n" + sel + " {") : css.indexOf(sel + " {");
+    if (i < 0) return "";
+    return css.slice(i, css.indexOf("}", i));
+  };
+  const maxOf = (b) => (b.match(/max-width:\s*([^;]+);/) || [])[1] || "";
+  const bar = rule(".topbar");
+  const inner = rule(".topbar-in");
+  const content = rule(".content");
+  check("the top bar is capped at the page's column", maxOf(bar) === "var(--app-max)", maxOf(bar));
+  check("…and the content uses the very same number", maxOf(content) === maxOf(bar), maxOf(content));
+  check("…so no old 1440/1520 override is left to fight it",
+    !/\.content\s*\{[^}]*max-width:\s*1[0-9]{3}px/.test(css),
+    (css.match(/\.content\s*\{[^}]*\}/g) || []).join(" | "));
+  check("the bar's row fills the bar", /width:\s*100%/.test(inner), inner.slice(0, 90));
+  check("…and lays the controls out in one flex row", /display:\s*flex/.test(inner) && /align-items:\s*center/.test(inner));
+
+  /* the bar is a plain (block) box, NOT a flex container: a flex item with a
+     max-width can still be stretched to the line's full width by the parent
+     align rules, which would put the bar back at the window edge */
+  check("the bar is not stretched by a nested flex",
+    /display:\s*flex/.test(inner) && !/display:\s*(inline-)?flex/.test(bar),
+    bar.slice(0, 90));
+
+  /* the row's padding equals the content's, at every breakpoint */
+  const body = (px) => {
+    const i = css.indexOf("@media (max-width: " + px + "px) {");
+    if (i < 0) return "";
+    let depth = 0;
+    for (let j = i; j < css.length; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}") { depth--; if (!depth) return css.slice(i, j); }
+    }
+    return "";
+  };
+  const padIn = (text, sel, prop) => {
+    const i = text.indexOf(sel + " {");
+    if (i < 0) return null;
+    const body2 = text.slice(i, text.indexOf("}", i));
+    const m = body2.match(new RegExp(prop + ":\\s*(\\d+)px"));
+    return m ? m[1] : null;
+  };
+  check("desktop: the title and the page start on the same line",
+    padIn(inner, "", "padding-inline") === "20" && padIn(content, "", "padding") === "20",
+    padIn(inner, "", "padding-inline") + " / " + padIn(content, "", "padding"));
+  for (const px of [860, 420]) {
+    const b = body(px);
+    check("the row and the page pad the same at " + px + "px",
+      padIn(b, ".topbar-in", "padding-inline") === padIn(b, ".content", "padding") &&
+      !!padIn(b, ".topbar-in", "padding-inline"),
+      padIn(b, ".topbar-in", "padding-inline") + " / " + padIn(b, ".content", "padding"));
+  }
+  const five = body(560);
+  check("…and nothing re-tightens the bar on a small phone (the page keeps 14px)",
+    !/\.topbar-in\s*\{[^}]*padding/.test(five), (five.match(/\.topbar-in\s*\{[^}]*\}/) || [""])[0]);
+}
+
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");
 process.exit(fail ? 1 : 0);

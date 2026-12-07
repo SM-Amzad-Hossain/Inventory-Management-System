@@ -44,7 +44,7 @@ separate mobile app and no horizontal scrolling anywhere.
 
 | Width | What happens |
 | --- | --- |
-| **≥ 1600px** | The content area stops growing at 1520px, so a report does not stretch into unreadable lines |
+| **≥ 1520px** | The page column stops growing at 1520px (`--app-max`) — **and the top bar stops with it**, exactly the same width, so the bar never reaches past the page it sits above. Its row keeps the same inner padding, so the title lines up with the content |
 | **1024–1599px** | Laptop: sidebar stays, four stat cards become two |
 | **861–1023px** | Tablet landscape: POS and the purchase line editor keep their two panes |
 | **≤ 860px** | The sidebar becomes a drawer behind the ☰ button: it slides in over a real backdrop (`#navScrim`, below the drawer), the page behind stops scrolling, a backdrop tap / a nav link / `Esc` closes it, and going back to desktop width clears it. The shop's nav folds the same way (`Drawer` in `core.js` drives both) |

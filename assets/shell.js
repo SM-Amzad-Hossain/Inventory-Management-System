@@ -234,6 +234,10 @@ const Shell = {
       '<div class="main">' +
       '<header class="topbar">' +
       '<div class="nav-progress" id="navProgress" aria-hidden="true"></div>' +
+      /* one row, inside the same centred column as the page (see .topbar-in):
+         the bar's right end and the content's right end are the same line, the
+         title's left end and the page's left end too - at any window width */
+      '<div class="topbar-in">' +
       '<button class="menu-btn" id="menuBtn" type="button" aria-label="menu">' + SVG.menu + "</button>" +
       '<div class="page-title" id="topTitle">' + this.crumbs(active, title) + "</div>" +
       '<div class="spacer"></div>' +
@@ -241,6 +245,7 @@ const Shell = {
       '<div class="user-chip"><div class="avatar" id="avatar">?</div><span id="userEmail"></span>' +
       '<span class="badge" id="roleBadge"></span></div>' +
       '<button class="icon-btn" id="logoutBtn" type="button" title="' + esc(tr("nav.logout")) + '">' + SVG.logout + "</button>" +
+      "</div>" +
       "</header>" +
       '<main class="content" id="view"></main>' +
       "</div></div>";
