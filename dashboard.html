@@ -110,7 +110,7 @@
                 { href: "sell.html", key: "sell.new", icon: "receipt", cls: "btn-primary" },
                 { href: "pos.html", key: "nav.pos", icon: "pos", cls: "" },
                 { href: "purchases.html#new", key: "pur.new", icon: "cart", cls: "" },
-                { href: "products.html", key: "products.new", icon: "box", cls: "" }
+                { href: "products.html#new", key: "products.new", icon: "box", cls: "" }
             ]
                 .map((q) => '<a class="btn ' + q.cls + '" href="' + q.href + '">' + (SVG[q.icon] || "") + esc(tr(q.key)) + "</a>")
                 .join("");
