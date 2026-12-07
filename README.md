@@ -86,12 +86,14 @@ clicked**, the way WordPress opens *Posts* under *Posts*.
    hover, and the same filled brand block for the row you are on. Nothing is a
    caption, nothing is a footnote, and there is no left border / inset bar anywhere.
 
-   The only difference is the thin **caret** at the end of a *section* row — it turns
-   down while that section is open — and the page count beside it. A section's pages
-   open directly under its row, indented by padding alone (no rail line), so the
-   submenu reads as the same menu one step in. Clicking the section again folds it
-   shut; clicking a page opens it without a reload. Every row is a 44px thumb target
-   on a touch screen, and the opened list's 3px glide is off for
+   A row is its **icon and its name, nothing else**: every row opens with the icon of
+   what it opens (a section keeps its own; a group without one borrows its first
+   page's), and there is no page count and no arrow/caret anywhere in the menu.
+
+   A section's pages open directly under its row, indented by padding alone (no rail
+   line), so the submenu reads as the same menu one step in. Clicking the section
+   again folds it shut; clicking a page opens it without a reload. Every row is a
+   44px thumb target on a touch screen, and the opened list's 3px glide is off for
    `prefers-reduced-motion`.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
