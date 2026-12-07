@@ -132,40 +132,62 @@ p { margin: 0 0 10px; }
 }
 .brand-sub { font-size: 11px; color: var(--side-text); opacity: .7; letter-spacing: .04em; text-transform: uppercase; }
 
-/* ---- the menu: a tab per group --------------------------------------------
-   The sidebar used to be one long list of 21 rows in seven groups, so a page
-   at the bottom sat two screens down. It is a tab strip now, the way Settings
-   is: seven small tabs (Main, Inventory, Parties, Trade, Money, Reports, HRM),
-   and the open tab shows its own links. Nothing is fetched - a tab switch only
-   redraws the <aside>, so it is instant and the page behind it stays put. */
-.nav { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+/* ---- the menu: a tab per section ------------------------------------------
+   Dashboard is the permanent row at the top; under it the sections are the
+   tabs (Inventory, Parties, Trade, Money, Reports, HRM) and the open one shows
+   its own pages - the Settings pattern. Nothing is fetched: a tab switch only
+   redraws the <aside>, so it is instant and the page behind it stays put.
+
+   The tabs are a COLUMN and each one is a full-width row with a hairline
+   between them, the way the Settings rail reads, so a section is a row of a
+   list and not a chip you have to find in a strip. */
+.nav { padding: 6px 8px 16px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .nav-tabs {
   display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  padding: 2px 2px 4px;
-  scrollbar-width: none;
+  flex-direction: column;
+  gap: 0;
+  padding: 2px 0;
+  border-top: 1px solid rgba(148, 163, 184, .16);
 }
-.nav-tabs::-webkit-scrollbar { display: none; }
 .nav-tab {
   flex: 0 0 auto;
-  display: inline-flex;
+  width: 100%;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 10px;
-  border: 1px solid rgba(148, 163, 184, .25);
-  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 0;
   background: transparent;
   color: var(--side-text);
   cursor: pointer;
   white-space: nowrap;
 }
+.nav-tab .nav-tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav-tab .caret {
+  order: 3;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  opacity: .55;
+  transition: transform .15s ease;
+}
+.nav-tab.on .caret { transform: rotate(90deg); opacity: 1; }
 .nav-tab:hover { background: var(--side-2); color: #fff; }
-.nav-tab.on { background: var(--brand-600); border-color: var(--brand-600); color: #fff; }
+.nav-tab.on {
+  background: var(--side-2);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--brand-600);
+}
+.nav-tab.on .count { background: var(--brand-600); color: #fff; }
 .nav-tab .count {
+  margin-inline-start: auto;
   font-size: 10.5px;
   font-weight: 700;
   line-height: 15px;
@@ -176,8 +198,14 @@ p { margin: 0 0 10px; }
   color: inherit;
   text-align: center;
 }
-.nav-tab.on .count { background: rgba(255, 255, 255, .28); }
-.nav-panel { display: flex; flex-direction: column; gap: 2px; }
+.nav-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-start: 6px;
+  border-inline-start: 2px solid rgba(148, 163, 184, .16);
+  margin-inline-start: 10px;
+}
 /* Dashboard: the home row above the tabs. It is a page, not a section, so it
    keeps the old nav-link look instead of becoming a pill. */
 .nav-home { display: flex; flex-direction: column; gap: 2px; }
@@ -1358,7 +1386,8 @@ td.empty {
   .nav a { padding: 11px 10px; }
   /* the drawer: the tabs are a swipeable strip under the brand, and a row of
      that strip is a 40px target for a thumb */
-  .nav-tab { padding: 9px 12px; font-size: 12.5px; }
+  /* the drawer keeps the column: a row is a 44px thumb target */
+  .nav-tab { padding: 11px 10px; font-size: 13.5px; min-height: 44px; }
   .nav-panel a { min-height: 44px; }
   .btn { padding: 10px 15px; }
   .btn-sm { padding: 8px 11px; }

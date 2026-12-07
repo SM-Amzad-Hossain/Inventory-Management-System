@@ -171,7 +171,10 @@ const Shell = {
           ' role="tab" aria-selected="' + (g.id === current.id ? "true" : "false") + '"' +
           ' aria-controls="navPanel" tabindex="' + (g.id === current.id ? "0" : "-1") + '">' +
           '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
-          '<span class="count">' + g.links.length + "</span></button>"
+          '<span class="count">' + g.links.length + "</span>" +
+          '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+          'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>' +
+          "</button>"
       )
       .join("");
     const linksHtml = current.links
