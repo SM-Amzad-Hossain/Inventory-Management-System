@@ -449,13 +449,18 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   const css = read("assets/app.css").replace(/\n/g, " ");
   const block = css.slice(css.indexOf(".nav-tabs {"), css.indexOf(".nav-tab {"));
   check("the tabs are a column", /display:\s*flex/.test(block) && /flex-direction:\s*column/.test(block), block.slice(0, 90));
-  check("…so a tab is a full-width row with a hairline",
-    /\.nav-tab\s*\{[^}]*width:\s*100%/.test(css) && /\.nav-tab\s*\{[^}]*border-bottom:\s*1px/.test(css));
+  check("…so a section is a full-width row", /\.nav-tab\s*\{[^}]*width:\s*100%/.test(css));
+  check("…drawn as a quiet caption, not as a second page row",
+    /\.nav-tab\s*\{[^}]*text-transform:\s*uppercase/.test(css) &&
+    /\.nav-tab\s*\{[^}]*font-size:\s*10\.5px/.test(css) &&
+    /\.nav-tab\s*\{[^}]*background:\s*transparent/.test(css),
+    (css.match(/\.nav-tab\s*\{[^}]*\}/g) || []).pop());
   check("…and the open one points at its pages with a caret",
     !!doc.querySelector(".nav-tab .caret") && /\.nav-tab\.on \.caret\s*\{[^}]*rotate/.test(css));
-  check("…and a tap on a phone is 44px",
-    /\.nav-tab\s*\{[^}]*min-height:\s*44px/.test(css) && /max-width: 860px/.test(css),
-    (css.match(/\.nav-tab\s*\{[^}]*\}/g) || []).pop());
+  /* the touch target is the PAGES, not the caption: a caption is a label */
+  check("…and a page row on a phone is 44px",
+    /\.nav-panel a\s*\{[^}]*min-height:\s*44px/.test(css) && /max-width: 860px/.test(css),
+    (css.match(/\.nav-panel a\s*\{[^}]*\}/g) || []).pop());
 
   /* switching a tab is instant and opens nothing */
   const before = state.fetches.length;
@@ -613,13 +618,27 @@ console.log("\n== a section opens its own pages, right under its own row ==");
 
   /* CSS: the open list is drawn as a tree hanging off the row */
   const css = read("assets/app.css").replace(/\n/g, " ");
-  check("the submenu is indented off its row with a rail",
-    /\.nav-panel\s*\{[^}]*border-inline-start:\s*2px/.test(css) && /\.nav-panel\s*\{[^}]*margin-inline-start:\s*14px/.test(css),
+  check("the submenu is indented off its caption with a rail",
+    /\.nav-panel\s*\{[^}]*border-inline-start:\s*1px/.test(css) && /\.nav-panel\s*\{[^}]*margin-inline-start:\s*12px/.test(css),
     (css.match(/\.nav-panel\s*\{[^}]*\}/g) || [""])[0]);
   check("…and it really is hidden when closed (not just empty)",
     /\.nav-panel\[hidden\]\s*\{[^}]*display:\s*none/.test(css));
-  check("…the row above it is marked as the one that is open",
-    /\.nav-sec\.on > \.nav-tab\s*\{[^}]*font-weight:\s*600/.test(css));
+  check("…the caption above it is lit as the one that is open",
+    /\.nav-sec\.on > \.nav-tab\s*\{[^}]*color:\s*#fff/.test(css));
+  /* the new look: a page row has a plate icon, the current one a dot */
+  check("a page row puts its icon in a small plate",
+    /\.nav-panel a svg\s*\{[^}]*background:\s*rgba\(148, 163, 184, \.1\)/.test(css),
+    (css.match(/\.nav-panel a svg\s*\{[^}]*\}/g) || [""])[0]);
+  check("the page you are on is lit, not a second brand block",
+    /\.nav-panel a\.active\s*\{[^}]*background:\s*rgba\(255, 255, 255, \.08\)/.test(css) &&
+    /\.nav-panel a\.active::after\s*\{[^}]*border-radius:\s*50%/.test(css),
+    (css.match(/\.nav-panel a\.active\s*\{[^}]*\}/g) || [""])[0]);
+  check("…while a page link (Dashboard/shortcuts) keeps the filled row",
+    /\.nav-home-link\.active\s*\{[^}]*background:\s*var\(--brand-600\)/.test(css));
+  check("an opened list arrives instead of snapping in",
+    /@keyframes nav-open/.test(css) && /\.nav-panel\s*\{[^}]*animation:\s*nav-open/.test(css));
+  check("…and the animation is off for a reader who asked for no motion",
+    /prefers-reduced-motion: reduce\)[\s\S]{0,400}\.nav-panel \{ animation: none; \}/.test(css));
 }
 
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");
