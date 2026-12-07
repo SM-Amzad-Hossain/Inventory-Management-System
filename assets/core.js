@@ -193,7 +193,8 @@ const SQL_FILES = {
     "v_customer_balance", "v_supplier_balance", "v_supplier_stock"
   ],
   "02-stock-trigger.sql": ["recalc_all_stock", "fix_legacy_movements", "stock_columns",
-    "add_stock_movement", "relax_stock_check", "stock_check_report", "negative_stock"],
+    "add_stock_movement", "relax_stock_check", "stock_check_report", "negative_stock",
+    "repost_sale_stock", "sale_stock_report"],
   "03-functions.sql": ["save_sale", "save_purchase", "delete_sale", "delete_purchase", "next_doc_no",
     "json_number", "stock_move"],
   "04-accounts.sql": [

@@ -340,6 +340,90 @@ console.log("\n== every menu entry opens in place, one after another ==");
   check("clicking the open entry reads its data again (" + now + ")", state.queries > before);
 }
 
+console.log("\n== WordPress: one plain link, two shortcuts, the rest are submenus ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const doc = win.document;
+  const side = doc.querySelector(".sidebar");
+
+  /* Dashboard is the only page that is a plain top-level link */
+  const top = [...side.querySelectorAll(".nav > a, .nav > .nav-home > a, .nav > .nav-quick > a")];
+  const topLabels = top.map((a) => a.textContent.trim());
+  check("Dashboard is a plain link above everything", !!doc.querySelector('#navHome a[href="dashboard.html"]'));
+  const sectionPages = ["stock.html", "categories.html", "customers.html", "suppliers.html",
+    "purchases.html", "sells.html", "pos.html", "accounts.html", "employees.html", "payroll.html",
+    "reports.html", "transactions.html", "expenses.html", "loans.html", "attendance.html"];
+  check("…and no section page is a plain link of its own",
+    !top.some((a) => sectionPages.includes(a.getAttribute("href"))),
+    top.map((a) => a.getAttribute("href")).join(","));
+
+  /* the two exceptions: add product and sell stay one click away */
+  const quick = [...doc.querySelectorAll("#navQuick a")];
+  check("the shortcuts are there", quick.length === 2, String(quick.length));
+  check("…one opens the new-product form", quick.some((a) => a.getAttribute("href") === "products.html#new"),
+    quick.map((a) => a.getAttribute("href")).join(","));
+  check("…and one opens a new sale", quick.some((a) => a.getAttribute("href") === "sell.html"),
+    quick.map((a) => a.getAttribute("href")).join(","));
+  check("…neither of them is buried in a section tab",
+    [...doc.querySelectorAll(".nav-tab, #navPanel a")].every((el) => !/products\.html#new|sell\.html/.test(el.getAttribute("href") || "")),
+    doc.querySelector("#navPanel").innerHTML.slice(0, 80));
+  /* WordPress' order: the plain link, then its shortcuts, then the submenus */
+  const navKids = [...doc.querySelector(".nav").children].map((el) => el.id || el.className);
+  check("the order is Dashboard, shortcuts, submenus",
+    navKids.indexOf("navHome") < navKids.indexOf("navQuick") &&
+    navKids.indexOf("navQuick") < navKids.findIndex((c) => /nav-tabs/.test(c)),
+    navKids.join(" | "));
+  check("…and they carry their own labels and icons",
+    quick.every((a) => a.querySelector("svg") && a.textContent.trim().length > 2),
+    quick.map((a) => a.textContent.trim()).join(" / "));
+  check("…and they are not marked as the current page on the dashboard",
+    quick.every((a) => !a.classList.contains("active")));
+
+  /* every section is a submenu tab: its pages only appear once it is opened */
+  const tabs = [...doc.querySelectorAll(".nav-tab")];
+  check("every section is a submenu tab", tabs.length === 6, String(tabs.length));
+  check("nothing but Dashboard is a plain entry: six tabs + the shortcuts",
+    topLabels.length === 3, topLabels.join(" / "));
+  const inventory = tabs.find((t) => t.getAttribute("data-nav-group") === "g0");
+  check("a submenu starts closed", !doc.querySelector('#navPanel a[href="products.html"]') || inventory.classList.contains("on"));
+  inventory.click();
+  check("opening a submenu lists its pages", doc.querySelectorAll("#navPanel a").length === 3,
+    String(doc.querySelectorAll("#navPanel a").length));
+  check("…including a product-add style page in the section", !!doc.querySelector('#navPanel a[data-nav-active="products"]'));
+  check("…and no page opened by itself", win.location.pathname === "/dashboard.html", win.location.pathname);
+
+  /* the shortcut really opens the form, in place, with no reload */
+  const before = state.fetches.length;
+  const add = doc.querySelector('#navQuick a[href="products.html#new"]');
+  const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  add.dispatchEvent(ev);
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("the Add-product shortcut is taken over (no document reload)", ev.defaultPrevented === true);
+  check("…products.html is fetched once", state.fetches.length === before + 1 &&
+    state.fetches[state.fetches.length - 1] === "products.html", state.fetches.join(","));
+  check("…the address is the shortcut's", win.location.pathname === "/products.html" && win.location.hash === "#new",
+    win.location.pathname + win.location.hash);
+  check("…and the empty form is on screen", !!doc.getElementById("productForm") &&
+    !!doc.getElementById("name") && doc.getElementById("name").value === "", doc.getElementById("name") && doc.getElementById("name").value);
+
+  /* a soft return to the same shortcut opens the form again, not a stale page */
+  const fresh = doc.querySelector('#navQuick a[href="products.html#new"]');
+  doc.getElementById("name").value = "typed but not saved";
+  const ev2 = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  fresh.dispatchEvent(ev2);
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("coming back to the shortcut opens a fresh form",
+    doc.getElementById("name") && doc.getElementById("name").value === "", doc.getElementById("name") && doc.getElementById("name").value);
+
+  /* the CSS reads like WordPress too: a plain row, then a bordered submenu list */
+  const css = read("assets/app.css").replace(/\n/g, " ");
+  check("the shortcuts have their own block", /\.nav-quick\s*\{[^}]*flex-direction:\s*column/.test(css));
+  check("…separated from the tabs by a hairline", /\.nav-quick\s*\{[^}]*border-bottom:\s*1px/.test(css));
+  check("…and they are thumb-sized on a touch screen",
+    /\.nav-quick \.nav-home-link\s*\{[^}]*min-height:\s*44px/.test(css));
+}
+
 console.log("\n== the menu is a tab strip, like Settings ==");
 {
   const { win, state } = await makeApp();

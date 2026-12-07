@@ -164,6 +164,17 @@ begin
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
+    -- ONE number, read once per line: the quantity the customer is buying.
+    -- It is what the invoice line says and what leaves the shelf - never the
+    -- line before it, and never anything scaled. Reading it here (instead of
+    -- trusting the value the previous loop left behind) is what makes a sale
+    -- of 1 take exactly 1 off the stock.
+    v_qty := coalesce(public.json_number(v_item->'qty', 'Quantity'), 0);
+    if v_qty <= 0 then
+      raise exception 'Quantity must be greater than zero (product %)',
+        v_item->>'product_id' using errcode = '22023';
+    end if;
+
     insert into public.sale_items (sale_id, product_id, sku, name, qty, price, total)
     values (
       v_id,
@@ -178,7 +189,9 @@ begin
     -- one helper writes the movement for every path (sale, purchase, manual):
     -- it also fills a legacy NOT NULL `quantity` column of an older table, which
     -- used to fail the whole sale with "null value in column quantity".
-    perform public.stock_move((v_item->>'product_id')::bigint, 'OUT', (v_item->>'qty')::numeric,
+    -- The qty is the same v_qty the line was written with, so the invoice, the
+    -- shelf and the movement log can never tell three different stories.
+    perform public.stock_move((v_item->>'product_id')::bigint, 'OUT', v_qty,
                               'Sale ' || v_invoice, 'sale', v_id);
   end loop;
 
