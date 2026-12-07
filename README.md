@@ -45,7 +45,7 @@ separate mobile app and no horizontal scrolling anywhere.
 | Width | What happens |
 | --- | --- |
 | **≥ 1520px** | The page column stops growing at 1520px (`--app-max`) — **and the top bar stops with it**, exactly the same width, so the bar never reaches past the page it sits above. Its row keeps the same inner padding, so the title lines up with the content |
-| **1024–1599px** | Laptop: sidebar stays, four stat cards become two |
+| **1024–1599px** | Laptop: sidebar stays, four stat cards become two. The dashboard's *Recent invoices* and *Need reorder* cards stay side by side until 1100px, so their tables carry `.fit`: a cell wraps (a long product name takes the next line) instead of pushing the last column — and the **Stock** button — out of the card |
 | **861–1023px** | Tablet landscape: POS and the purchase line editor keep their two panes |
 | **≤ 860px** | The sidebar becomes a drawer behind the ☰ button: it slides in over a real backdrop (`#navScrim`, below the drawer), the page behind stops scrolling, a backdrop tap / a nav link / `Esc` closes it, and going back to desktop width clears it. The shop's nav folds the same way (`Drawer` in `core.js` drives both) |
 | **≤ 700px** | **Tables become cards**: each row prints as *Column name → value* (`data-label`, written by `labelize()` in `i18n.js` — after every language change *and* after every redraw, through one `MutationObserver`). Stat cards use `auto-fit`, so two fit on a phone and one on a very small one |
@@ -94,6 +94,10 @@ styles. Some things are deliberately **not** stacked on a phone: the printed
 invoice/report sheet (`.invoice-sheet` keeps a real table — it is paper), a line editor
 (`.keep-grid`, e.g. *New purchase*, where the columns are inputs), and two-column
 label/value lists such as a report summary (`.no-head` keeps its two columns).
+
+A table that is inside a grid track can never widen it: `.grid > *` is `min-width: 0`,
+the card clips at its own border, and a table marked `.fit` wraps its text rather than
+scroll — so a card's last column stays inside the card at every width.
 
 ## Setup (one time)
 
