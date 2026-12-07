@@ -63,7 +63,8 @@ roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM 
 Settings is the single way in to both.
 
 **The menu is WordPress'**: *Dashboard* is the one plain link, then two shortcuts,
-then a submenu tab per section.
+then one row per section — and a section's pages open **directly under the row you
+clicked**, the way WordPress opens *Posts* under *Posts*.
 
 1. **Dashboard** — a page, not a section, so it sits above everything as a plain row.
 2. **Add product · New sell** — the two things a shop does all day. They stay one
@@ -71,10 +72,14 @@ then a submenu tab per section.
    of disappearing inside a section, the way WordPress keeps *New post* out of the
    *Posts* submenu. *Add product* is `products.html#new`, a real address, so a
    bookmark or a reload opens the same empty form.
-3. **Six section tabs** (Inventory, Parties, Trade, Money, Reports, HRM) — a submenu
-   each: opening one lists that section's pages in the rail below it, and no page
-   loads. Clicking the open section folds it back to Dashboard. A role that cannot see
-   a section loses its tab (and an empty tab is never drawn).
+3. **Six sections** (Inventory, Parties, Trade, Money, Reports, HRM) — one row each,
+   and the row *contains* its own submenu: opening Inventory slides Inventory's pages
+   out underneath that row (indented off a hairline rail, so they read as its
+   children), and no page loads. Only one section is open at a time — opening HRM
+   folds Inventory shut, so the pages you see always belong to the row above them and
+   never sit at the foot of the menu next to an unrelated section. Clicking the open
+   section again folds its list shut. A role that cannot see a section loses its row
+   (and an empty row is never drawn).
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces

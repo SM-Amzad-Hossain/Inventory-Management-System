@@ -152,6 +152,9 @@ p { margin: 0 0 10px; }
   padding: 2px 0;
   border-top: 1px solid rgba(148, 163, 184, .16);
 }
+/* One row per section, and the section's pages inside that row (see .nav-panel
+   below): WordPress' menu, where what you click holds what it opens. */
+.nav-sec { display: flex; flex-direction: column; }
 .nav-tab {
   flex: 0 0 auto;
   width: 100%;
@@ -181,6 +184,9 @@ p { margin: 0 0 10px; }
   transition: transform .15s ease;
 }
 .nav-tab.on .caret { transform: rotate(90deg); opacity: 1; }
+/* the row above its open list: the rail continues past it, so the pages read
+   as belonging to that row and not to the menu as a whole */
+.nav-sec.on > .nav-tab { background: var(--side-2); color: #fff; font-weight: 600; }
 .nav-tab:hover { background: var(--side-2); color: #fff; }
 .nav-tab.on {
   background: var(--side-2);
@@ -188,6 +194,7 @@ p { margin: 0 0 10px; }
   font-weight: 600;
   box-shadow: inset 3px 0 0 var(--brand-600);
 }
+.nav-sec.on { padding-bottom: 4px; }
 .nav-tab.on .count { background: var(--brand-600); color: #fff; }
 .nav-tab .count {
   margin-inline-start: auto;
@@ -201,14 +208,20 @@ p { margin: 0 0 10px; }
   color: inherit;
   text-align: center;
 }
+/* The pages of a section, directly under its row. A short indented tree off
+   the row above - not a second, unrelated list at the foot of the menu, which
+   is what made "Inventory" open its pages next to HRM. `hidden` closes it. */
 .nav-panel {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-inline-start: 6px;
-  border-inline-start: 2px solid rgba(148, 163, 184, .16);
-  margin-inline-start: 10px;
+  margin: 2px 0 4px;
+  padding-inline-start: 8px;
+  margin-inline-start: 14px;
+  border-inline-start: 2px solid rgba(148, 163, 184, .22);
 }
+.nav-panel[hidden] { display: none; }
+.nav-panel a { font-size: 13px; }
 /* Dashboard: the home row above the tabs. It is a page, not a section, so it
    keeps the old nav-link look instead of becoming a pill. */
 .nav-home { display: flex; flex-direction: column; gap: 2px; }
@@ -245,13 +258,6 @@ p { margin: 0 0 10px; }
 /* the shortcuts already end with a hairline: the tab list must not draw a
    second one right below it */
 .nav-quick + .nav-tabs { border-top: 0; }
-.nav-empty {
-  padding: 10px 6px 2px;
-  color: var(--side-text);
-  opacity: .6;
-  font-size: 12.5px;
-  line-height: 1.4;
-}
 .nav-group { margin-top: 6px; }
 .nav-group-title {
   font-size: 10.5px;
@@ -1459,6 +1465,7 @@ td.empty {
   /* the drawer keeps the column: a row is a 44px thumb target */
   .nav-tab { padding: 11px 10px; font-size: 13.5px; min-height: 44px; }
   .nav-panel a { min-height: 44px; }
+  .nav-sec.on > .nav-tab { min-height: 44px; }
   .nav-quick .nav-home-link { min-height: 44px; }
   .btn { padding: 10px 15px; }
   .btn-sm { padding: 8px 11px; }
