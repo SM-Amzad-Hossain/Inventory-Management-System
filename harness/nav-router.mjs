@@ -359,6 +359,17 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   check("a tab names its group and how many pages it holds",
     tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() && /\d/.test(t.textContent)));
   check("the tab list is a real tablist", doc.querySelector(".nav-tabs").getAttribute("role") === "tablist");
+  /* the tabs are a column of rows, not a chip strip you swipe sideways */
+  const css = read("assets/app.css").replace(/\n/g, " ");
+  const block = css.slice(css.indexOf(".nav-tabs {"), css.indexOf(".nav-tab {"));
+  check("the tabs are a column", /display:\s*flex/.test(block) && /flex-direction:\s*column/.test(block), block.slice(0, 90));
+  check("…so a tab is a full-width row with a hairline",
+    /\.nav-tab\s*\{[^}]*width:\s*100%/.test(css) && /\.nav-tab\s*\{[^}]*border-bottom:\s*1px/.test(css));
+  check("…and the open one points at its pages with a caret",
+    !!doc.querySelector(".nav-tab .caret") && /\.nav-tab\.on \.caret\s*\{[^}]*rotate/.test(css));
+  check("…and a tap on a phone is 44px",
+    /\.nav-tab\s*\{[^}]*min-height:\s*44px/.test(css) && /max-width: 860px/.test(css),
+    (css.match(/\.nav-tab\s*\{[^}]*\}/g) || []).pop());
 
   /* switching a tab is instant and opens nothing */
   const before = state.fetches.length;
