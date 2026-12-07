@@ -81,17 +81,18 @@ clicked**, the way WordPress opens *Posts* under *Posts*.
    section again folds its list shut. A role that cannot see a section loses its row
    (and an empty row is never drawn).
 
-   Three kinds of row, three looks, so a click's result is clear before you make it:
+   **Every row is the same row** — Dashboard, the two shortcuts, the six sections and
+   the pages inside them share one soft rounded row: same type, same padding, same
+   hover, and the same filled brand block for the row you are on. Nothing is a
+   caption, nothing is a footnote, and there is no left border / inset bar anywhere.
 
-   | Row | Looks like | A click… |
-   | --- | --- | --- |
-   | **Dashboard**, **Add product**, **New sell** | a page row — soft rounded, icon + name; the page you are on is filled with the brand colour | opens that page |
-   | **A section** (Inventory, HRM, …) | a small uppercase caption with a hairline under the one above it, a thin caret and the page count; the open one's label turns white and its caret points down | folds its pages out, or shut — nothing loads |
-   | **A page inside a section** | a slim row on the indented rail, the icon in a 22px plate; the page you are on is lit, with a dot at its end | opens that page without a reload |
-
-   The open list glides in (3px, 160ms) and that motion is off for
-   `prefers-reduced-motion`. On a touch screen the **pages** are the 44px targets;
-   a caption is a label, so it stays small.
+   The only difference is the thin **caret** at the end of a *section* row — it turns
+   down while that section is open — and the page count beside it. A section's pages
+   open directly under its row, indented by padding alone (no rail line), so the
+   submenu reads as the same menu one step in. Clicking the section again folds it
+   shut; clicking a page opens it without a reload. Every row is a 44px thumb target
+   on a touch screen, and the opened list's 3px glide is off for
+   `prefers-reduced-motion`.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces

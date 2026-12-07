@@ -422,7 +422,7 @@ console.log("\n== WordPress: one plain link, two shortcuts, the rest are submenu
   check("the shortcuts have their own block", /\.nav-quick\s*\{[^}]*flex-direction:\s*column/.test(css));
   check("…separated from the tabs by a hairline", /\.nav-quick\s*\{[^}]*border-bottom:\s*1px/.test(css));
   check("…and they are thumb-sized on a touch screen",
-    /\.nav-quick \.nav-home-link\s*\{[^}]*min-height:\s*44px/.test(css));
+    /\.nav-tab,\s*\.nav-home-link\s*\{[^}]*min-height:\s*44px/.test(css));
 }
 
 console.log("\n== the menu is a tab strip, like Settings ==");
@@ -449,15 +449,33 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   const css = read("assets/app.css").replace(/\n/g, " ");
   const block = css.slice(css.indexOf(".nav-tabs {"), css.indexOf(".nav-tab {"));
   check("the tabs are a column", /display:\s*flex/.test(block) && /flex-direction:\s*column/.test(block), block.slice(0, 90));
-  check("…so a section is a full-width row", /\.nav-tab\s*\{[^}]*width:\s*100%/.test(css));
-  check("…drawn as a quiet caption, not as a second page row",
-    /\.nav-tab\s*\{[^}]*text-transform:\s*uppercase/.test(css) &&
-    /\.nav-tab\s*\{[^}]*font-size:\s*10\.5px/.test(css) &&
-    /\.nav-tab\s*\{[^}]*background:\s*transparent/.test(css),
-    (css.match(/\.nav-tab\s*\{[^}]*\}/g) || []).pop());
+  /* every row of the menu is the SAME row: Dashboard, a shortcut, a section and
+     a page all share one soft row, one hover, one filled "you are here" */
+  const rowSel = css.slice(css.indexOf(".nav-tab,"), css.indexOf(".nav-tab .nav-tab-name"));
+  check("a section row is a full-width row", /\.nav-tab[^{]*\{[^}]*width:\s*100%/.test(css));
+  check("…and it is the very same row as Dashboard's (one shared rule)",
+    /\.nav-tab,\s*\.nav-home-link\s*\{/.test(css) && rowSel.length > 40, rowSel.slice(0, 80));
+  check("…same type, same padding, same radius",
+    /font-size:\s*13\.5px/.test(rowSel) && /padding:\s*9px 10px/.test(rowSel) &&
+    /border-radius:\s*var\(--radius-sm\)/.test(rowSel),
+    rowSel.slice(0, 200));
+  check("…no uppercase caption left",
+    !/\.nav-tab\s*\{[^}]*text-transform:\s*uppercase/.test(css) &&
+    !/\.nav-tab\s*\{[^}]*font-size:\s*10\.5px/.test(css));
   check("…and the open one points at its pages with a caret",
     !!doc.querySelector(".nav-tab .caret") && /\.nav-tab\.on \.caret\s*\{[^}]*rotate/.test(css));
-  /* the touch target is the PAGES, not the caption: a caption is a label */
+  check("…with the same filled brand block Dashboard uses",
+    /\.nav-tab\.on,\s*\.nav-home-link\.active\s*\{[^}]*background:\s*var\(--brand-600\)/.test(css));
+  check("…and the same hover",
+    /\.nav-tab:hover,\s*\.nav-home-link:hover\s*\{/.test(css) &&
+    /\.nav-panel a:hover\s*\{[^}]*background:\s*rgba\(148, 163, 184, \.12\)/.test(css));
+  /* the shell markup is what the check has to read here: this block's `doc`
+     was opened before the sections were drawn */
+  check("a section row carries an icon like Dashboard does",
+    /class="nav-tab-ico"/.test(read("assets/shell.js")) &&
+    /\.nav-tab \.nav-tab-ico svg\s*\{[^}]*width:\s*17px/.test(css),
+    (css.match(/\.nav-tab \.nav-tab-ico svg\s*\{[^}]*\}/) || [""])[0]);
+  /* the touch target is every row, and a page row is 44px */
   check("…and a page row on a phone is 44px",
     /\.nav-panel a\s*\{[^}]*min-height:\s*44px/.test(css) && /max-width: 860px/.test(css),
     (css.match(/\.nav-panel a\s*\{[^}]*\}/g) || []).pop());
@@ -616,25 +634,25 @@ console.log("\n== a section opens its own pages, right under its own row ==");
   check("each section's list is its own (3/2/4/4/2/4)",
     own.map((o) => o.links).join("/") === "3/2/4/4/2/4", own.map((o) => o.links).join("/"));
 
-  /* CSS: the open list is drawn as a tree hanging off the row */
+  /* CSS: the open list is the same menu, only indented - nothing else */
   const css = read("assets/app.css").replace(/\n/g, " ");
-  check("the submenu is indented off its caption with a rail",
-    /\.nav-panel\s*\{[^}]*border-inline-start:\s*1px/.test(css) && /\.nav-panel\s*\{[^}]*margin-inline-start:\s*12px/.test(css),
-    (css.match(/\.nav-panel\s*\{[^}]*\}/g) || [""])[0]);
+  const panel = (css.match(/\.nav-panel\s*\{[^}]*\}/) || [""])[0];
+  check("the submenu is indented by padding only - no rail, no border",
+    /padding-inline-start:\s*16px/.test(panel) && /border:\s*0/.test(panel) &&
+    !/border-inline-start/.test(panel) && !/margin-inline-start/.test(panel),
+    panel);
+  check("…and no left border anywhere on a menu row",
+    !/\.nav-(tab|panel|sec|home)[^{]*\{[^}]*border-inline-start/.test(css) &&
+    !/\.nav-(tab|panel|sec|home)[^{]*\{[^}]*box-shadow:\s*inset/.test(css));
   check("…and it really is hidden when closed (not just empty)",
     /\.nav-panel\[hidden\]\s*\{[^}]*display:\s*none/.test(css));
-  check("…the caption above it is lit as the one that is open",
-    /\.nav-sec\.on > \.nav-tab\s*\{[^}]*color:\s*#fff/.test(css));
-  /* the new look: a page row has a plate icon, the current one a dot */
-  check("a page row puts its icon in a small plate",
-    /\.nav-panel a svg\s*\{[^}]*background:\s*rgba\(148, 163, 184, \.1\)/.test(css),
-    (css.match(/\.nav-panel a svg\s*\{[^}]*\}/g) || [""])[0]);
-  check("the page you are on is lit, not a second brand block",
-    /\.nav-panel a\.active\s*\{[^}]*background:\s*rgba\(255, 255, 255, \.08\)/.test(css) &&
-    /\.nav-panel a\.active::after\s*\{[^}]*border-radius:\s*50%/.test(css),
+  check("a page inside a section uses Dashboard's row: same hover, same brand fill",
+    /\.nav-panel a\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/.test(css) &&
+    /\.nav-panel a\.active\s*\{[^}]*background:\s*var\(--brand-600\)/.test(css),
     (css.match(/\.nav-panel a\.active\s*\{[^}]*\}/g) || [""])[0]);
-  check("…while a page link (Dashboard/shortcuts) keeps the filled row",
-    /\.nav-home-link\.active\s*\{[^}]*background:\s*var\(--brand-600\)/.test(css));
+  check("a page row keeps only a type step, nothing else",
+    /\.nav-panel a\s*\{[^}]*font-size:\s*13px/.test(css) &&
+    !/\.nav-panel a\.active::after/.test(css));
   check("an opened list arrives instead of snapping in",
     /@keyframes nav-open/.test(css) && /\.nav-panel\s*\{[^}]*animation:\s*nav-open/.test(css));
   check("…and the animation is off for a reader who asked for no motion",
