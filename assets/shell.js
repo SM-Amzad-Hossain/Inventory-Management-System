@@ -5,11 +5,25 @@
      <script src="shell.js"></script> ... page script ...
      Shell.boot({ active: "products", title: "products.title" });
    ========================================================================== */
-/* The menu is a strip of small tabs (see sideNavHTML): Dashboard is the home
-   tab behind the brand, and every other page is a tab of its own - a group is
-   a section, and opening it lists that section's pages, the way Settings does
-   it. `group` is the tab a page belongs to, and it is where the arrow of the
-   bottom bar points - it is never a link itself. */
+/* The menu is WordPress' - Dashboard, a couple of shortcuts, then one tab per
+   section.
+
+   * Dashboard is a plain link, the one page that is not inside a section.
+   * QUICK is the pair a shop uses all day long - add a product and make a sale.
+     They stay one click away instead of being buried inside a section's tab,
+     exactly the way WordPress keeps "New post" out of the Posts submenu.
+   * NAV is the rest: a group is a tab, and opening it lists that section's
+     pages, the way Settings does it. `group` is the tab a page belongs to; the
+     tab is never a link itself. */
+/* Shortcuts, not a location: a shop adds a product and takes money all day, so
+   those two pages sit one click from every screen instead of inside a section's
+   tab. They are never marked "you are here" - the section tab says where you
+   are, and one menu never marks two rows. */
+const QUICK = [
+  { href: "products.html#new", key: "nav.addProduct", icon: "plus", module: "products" },
+  { href: "sell.html", key: "sell.new", icon: "receipt", module: "sales" }
+];
+
 const NAV = [
   {
     group: "nav.inventory",
@@ -185,6 +199,7 @@ const Shell = {
           (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
       )
       .join("");
+    const quickHtml = this.navQuickHTML(active);
 
     /* the menu is rebuilt with the shell: keep it where it was, or a click on a
        row near the bottom would bring the sidebar back at its first row */
@@ -207,6 +222,7 @@ const Shell = {
       '<div class="brand-sub">' + esc(s.slogan || tr("app.tagline")) + "</div></div></div>" +
       '<div class="nav">' +
       '<div class="nav-home" id="navHome">' + this.navHomeHTML(active) + "</div>" +
+      quickHtml +
       '<div class="nav-tabs" role="tablist" aria-label="' + esc(tr("nav.menu")) + '">' + navHtml + "</div>" +
       '<div class="nav-panel" id="navPanel" role="tabpanel">' +
       (linksHtml || (current.id === "home" ? '<div class="nav-empty">' + esc(tr("nav.pickSection")) + "</div>" : "")) +
@@ -970,6 +986,28 @@ const Shell = {
       '<a href="dashboard.html" data-nav-active="dashboard" class="nav-home-link' +
       (active === "dashboard" ? " active" : "") + '">' +
       (SVG.dashboard || "") + "<span>" + esc(tr("nav.dashboard")) + "</span></a>"
+    );
+  },
+
+  /**
+   * The shortcuts under Dashboard: *Add product* and *New sell*. They are
+   * links to a page, so they open like one (no tab), and they are filtered by
+   * the same permission as the page itself - a cashier never sees "Add
+   * product" if products are not theirs to touch.
+   */
+  navQuickHTML() {
+    const items = QUICK.filter((q) => !q.module || Perm.can(q.module, "view"));
+    if (!items.length) return "";
+    return (
+      '<div class="nav-quick" id="navQuick" role="group" aria-label="' + esc(tr("nav.shortcuts")) + '">' +
+      items
+        .map(
+          (q) =>
+            '<a href="' + q.href + '" data-quick="' + q.href.split("#")[0] + '" class="nav-home-link">' +
+            (SVG[q.icon] || "") + "<span>" + esc(tr(q.key)) + "</span></a>"
+        )
+        .join("") +
+      "</div>"
     );
   },
 

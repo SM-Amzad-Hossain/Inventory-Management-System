@@ -224,6 +224,24 @@ p { margin: 0 0 10px; }
 .nav-home-link:hover { background: var(--side-2); color: #fff; text-decoration: none; }
 .nav-home-link.active { background: var(--brand-600); color: #fff; }
 .nav-home-link.active svg { opacity: 1; }
+/* The shortcuts under Dashboard (Add product / New sell). They read like the
+   Dashboard row, not like a section: they are pages you jump to, so they never
+   carry the rail of an open section. A hairline above and below separates them
+   from the tab list, the way WordPress puts its "New post" pair under the
+   Dashboard item. */
+.nav-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 4px;
+  border-top: 1px solid rgba(148, 163, 184, .16);
+  border-bottom: 1px solid rgba(148, 163, 184, .16);
+}
+.nav-quick .nav-home-link { font-size: 13px; }
+.nav-quick .nav-home-link:hover { text-decoration: none; }
+/* the shortcuts already end with a hairline: the tab list must not draw a
+   second one right below it */
+.nav-quick + .nav-tabs { border-top: 0; }
 .nav-empty {
   padding: 10px 6px 2px;
   color: var(--side-text);
@@ -1389,6 +1407,7 @@ td.empty {
   /* the drawer keeps the column: a row is a 44px thumb target */
   .nav-tab { padding: 11px 10px; font-size: 13.5px; min-height: 44px; }
   .nav-panel a { min-height: 44px; }
+  .nav-quick .nav-home-link { min-height: 44px; }
   .btn { padding: 10px 15px; }
   .btn-sm { padding: 8px 11px; }
   .icon-btn { padding: 8px; }

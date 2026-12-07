@@ -110,5 +110,82 @@ check("01-schema.sql points the reader at 02", /02-stock-trigger\.sql/.test(read
 const core = fs.readFileSync(R + "/assets/core.js", "utf8");
 check("core.js names 02 in the CHECK branch", /02-stock-trigger\.sql/.test(core));
 
+/* ---------------------------------------------------------------- quantity
+   "One sale of 1 took 10 off the stock." The rule is one unit in, one unit
+   sold, one unit off: the movement carries the line's own qty, and the
+   trigger applies exactly that number - never a bigger one, never the line
+   before it. These run the repo's own save_sale() against a real Postgres. */
+console.log("\n== a sale moves exactly what it sold ==");
+{
+  const db = await fresh();
+  for (const f of ["01-schema.sql", "02-stock-trigger.sql", "03-functions.sql"]) {
+    const r = await attempt(() => db.exec(read(f)));
+    check(f + " runs", r.ok, r.error);
+  }
+  const stock = async (id) =>
+    Number((await db.query("select quantity from public.products where id = $1", [id])).rows[0].quantity);
+  await db.query("insert into public.products (name, sku, price, quantity) values ('A','A1',100,100), ('B','B1',20,50)");
+
+  const one = await attempt(() => sell(db, 1, 1));
+  check("a sale of 1 goes through", one.ok, one.error);
+  check("…and takes exactly 1 off the stock", (await stock(1)) === 99, String(await stock(1)));
+  const mov = (await db.query("select type, qty from public.stock_movements order by id desc limit 1")).rows[0];
+  check("…the movement says 1, not 10", Number(mov.qty) === 1 && mov.type === "OUT", JSON.stringify(mov));
+
+  const four = await attempt(() => sell(db, 1, 4));
+  check("a sale of 4 takes 4", four.ok && (await stock(1)) === 95, String(await stock(1)));
+
+  /* two lines: the second must move by its own qty, not the first one's */
+  await db.query("select public.save_sale($1::jsonb, $2::jsonb)", [
+    JSON.stringify({ customer_name: "X", discount: 0, vat: 0, total: 180, paid: 180, payment_method: "cash" }),
+    JSON.stringify([
+      { product_id: 1, name: "A", qty: 1, price: 100, total: 100 },
+      { product_id: 2, name: "B", qty: 4, price: 20, total: 80 }
+    ])
+  ]);
+  check("line 1 of a two-line sale moved by its own qty", (await stock(1)) === 94, String(await stock(1)));
+  check("line 2 moved by its own qty, not the line above", (await stock(2)) === 46, String(await stock(2)));
+
+  /* buy back in */
+  const back = await attempt(() =>
+    db.query("insert into public.stock_movements (product_id, type, qty) values (1, 'IN', 10)"));
+  check("a stock-in of 10 adds exactly 10", back.ok && (await stock(1)) === 104, String(await stock(1)));
+
+  /* deleting a sale rolls exactly its own movement back */
+  await db.query("select public.delete_sale((select max(id) from public.sales))");
+  check("deleting the sale puts back exactly what it took", (await stock(1)) === 105 && (await stock(2)) === 50,
+    (await stock(1)) + " / " + (await stock(2)));
+
+  /* the repair for a database that already carries the wrong number: the
+     movements say ten times what was sold, and the products carry the result
+     (the reported symptom, exactly) */
+  const good1 = await stock(1), good2 = await stock(2);
+  /* the movement is the wrong number, so the trigger already took 10 for 1 */
+  await db.exec("update public.stock_movements set qty = qty * 10 where reference_type = 'sale'");
+  const broken1 = await stock(1), broken2 = await stock(2);
+  check("the wrong database really is wrong", broken1 !== good1 || broken2 !== good2, broken1 + " / " + broken2);
+  const rep = await attempt(() => db.query("select * from public.repost_sale_stock()"));
+  check("repost_sale_stock() runs", rep.ok, rep.error);
+  check("…and puts the number back to what the invoices say",
+    (await stock(1)) === good1 && (await stock(2)) === good2,
+    broken1 + "/" + broken2 + " -> " + (await stock(1)) + "/" + (await stock(2)));
+  check("…every movement now equals its invoice line",
+    (await db.query(`select count(*)::int n from public.sale_items i
+                      join public.stock_movements m on m.reference_type = 'sale' and m.reference_id = i.sale_id
+                                                  and m.product_id = i.product_id
+                     where m.type = 'OUT' and m.qty <> i.qty`)).rows[0].n === 0);
+  check("…and running it again changes nothing",
+    (await db.query("select * from public.repost_sale_stock()")).rows.every((r) => Number(r.stock_before) === Number(r.stock_now)));
+
+  /* the read-only report says the same thing, and writes nothing */
+  const before = await stock(1);
+  const rep2 = await attempt(() => db.query("select * from public.sale_stock_report()"));
+  check("sale_stock_report() runs", rep2.ok, rep2.error);
+  check("…sold and moved agree on every line",
+    (rep2.value.rows || []).every((r) => Number(r.sold) === Number(r.moved)), JSON.stringify(rep2.value && rep2.value.rows[0]));
+  check("…and reading it changes no stock", (await stock(1)) === before);
+  await db.close();
+}
+
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");
 process.exit(fail ? 1 : 0);

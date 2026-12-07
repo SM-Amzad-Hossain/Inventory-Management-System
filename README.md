@@ -62,6 +62,20 @@ the drawer's pair is the one a thumb reaches. There is **no *System* group**: *U
 roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
 Settings is the single way in to both.
 
+**The menu is WordPress'**: *Dashboard* is the one plain link, then two shortcuts,
+then a submenu tab per section.
+
+1. **Dashboard** — a page, not a section, so it sits above everything as a plain row.
+2. **Add product · New sell** — the two things a shop does all day. They stay one
+   click from every screen (the product-add form and the POS-style sale page) instead
+   of disappearing inside a section, the way WordPress keeps *New post* out of the
+   *Posts* submenu. *Add product* is `products.html#new`, a real address, so a
+   bookmark or a reload opens the same empty form.
+3. **Six section tabs** (Inventory, Parties, Trade, Money, Reports, HRM) — a submenu
+   each: opening one lists that section's pages in the rail below it, and no page
+   loads. Clicking the open section folds it back to Dashboard. A role that cannot see
+   a section loses its tab (and an empty tab is never drawn).
+
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces
 itself to a screen reader. Every page icon is in that set — the four status marks
@@ -123,6 +137,16 @@ when a product is created). Everything else goes through `stock_movements`:
   as the bill (via the `save_purchase` / `save_sale` functions).
 * Deleting a bill deletes its movements, which rolls the stock back.
 * The trigger in `sql/02-stock-trigger.sql` is what actually changes the quantity.
+
+**One sale, one unit.** The movement carries the line's own `qty` and the trigger
+applies exactly that number — positive for `IN`, negative for `OUT` — so selling 1
+takes exactly 1 off, and a two-line invoice moves each line by its own quantity. If a
+database already took 10 units for a sale of 1 (an older copy of the trigger), run
+`select public.repost_sale_stock();` — or **Settings → Database → Rebuild sale stock**.
+It rewrites every sale's movements from `sale_items` (what the customer actually
+bought) and lets the trigger roll the wrong number back, so the opening stock is never
+touched and running it twice changes nothing. `select * from public.sale_stock_report()`
+shows *sold / moved / stock now* per invoice line.
 
 If quantity does not move after saving, the trigger is not installed — run
 `sql/02-stock-trigger.sql`. To rebuild all quantities from the movement history, run

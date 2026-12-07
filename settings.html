@@ -90,7 +90,11 @@
             // reports the products CHECKs on quantity; [] = the stock can reach 0
             relax_stock_check: {},
             stock_check_report: {},
-            negative_stock: {}
+            negative_stock: {},
+            // rewrites one sale's movements at the quantity it sold - the repair
+            // for a database that took 10 units for a sale of 1
+            repost_sale_stock: {},
+            sale_stock_report: {}
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -213,6 +217,38 @@
                 renderDbCheck(result);
             } catch (err) {
                 reportError(err);
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        /**
+         * "One sale took 10 units instead of 1." The movement of a sale is
+         * written again from its own invoice line, so one unit is one unit and
+         * the product follows its history - the opening stock is not touched.
+         * It reports what changed, so the numbers are visible, not assumed.
+         */
+        async function repostSaleStock() {
+            const btn = $("repostBtn");
+            const out = $("repostOut");
+            if (btn) btn.disabled = true;
+            if (out) out.textContent = tr("common.loading");
+            try {
+                const rows = must(await db.rpc("repost_sale_stock")) || [];
+                const list = Array.isArray(rows) ? rows : [rows];
+                const changed = list.filter((r) => num(r.stock_before) !== num(r.stock_now));
+                if (out) {
+                    out.textContent = list.length
+                        ? (changed.length
+                            ? tr("set.repostDone", { n: changed.length })
+                            : tr("set.repostClean", { n: list.length }))
+                        : tr("set.repostEmpty");
+                }
+                toast(out ? out.textContent : tr("set.repostDone", { n: changed.length }), changed.length ? "ok" : "info", 6000);
+                clearCache();
+            } catch (err) {
+                if (out) out.textContent = "";
+                reportError(err);
+            } finally {
                 if (btn) btn.disabled = false;
             }
         }
@@ -846,6 +882,15 @@
                     (stockCheck && stockCheck.negative.length
                         ? '<div class="hint mt-1">' + esc(tr("set.negativeStockWhat")) + "</div>"
                         : "") +
+                    /* the one repair for "a sale of 1 took 10": it is safe to
+                       run any time, so it is offered without waiting for an
+                       error - recalculating from the invoice can only make the
+                       numbers match the movements again */
+                    '<div class="set-sub mt-2"><h3>' + esc(tr("set.repostTitle")) + "</h3>" +
+                    '<p class="note">' + esc(tr("set.repostHint")) + "</p>" +
+                    '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="repostBtn">' +
+                    (SVG.receipt || "") + esc(tr("set.repostDo")) + "</button>" +
+                    '<span class="note" id="repostOut"></span></div></div>' +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>" +
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="recheckBtn">' +
                     esc(tr("set.recheck")) + "</button></div>";
@@ -854,6 +899,8 @@
                 if (fixBtn) fixBtn.onclick = fixStockCheck;
                 const again2 = $("recheckBtn");
                 if (again2) again2.onclick = () => { clearCache(); startDbCheck(); };
+                const repost = $("repostBtn");
+                if (repost) repost.onclick = repostSaleStock;
             }
         }
 

@@ -16,6 +16,11 @@ set search_path = public
 as $$
 declare
   v_delta numeric(14,2);
+  -- The quantity a product moves by. Anything else on the movement row is a
+  -- note, never a second number: a sale of 1 moves 1, whatever else the row or
+  -- the product carries. Kept in one place so every path (a sale, a purchase,
+  -- Stock In/Out, a repair) is read the same way.
+  v_qty   numeric(14,2);
   v_legacy boolean := exists (select 1 from information_schema.columns
                                where table_schema = 'public' and table_name = 'stock_movements'
                                  and column_name = 'quantity');
@@ -33,8 +38,13 @@ begin
     end if;
   end if;
 
+  /* The rule, in one place: the signed move of a row is its own `qty`,
+     positive for IN and negative for OUT. Nothing is scaled - the number on
+     the movement is the number the product moves by, so a sale of 1 takes 1
+     and a purchase of 12 adds 12. */
   if tg_op = 'INSERT' then
-    v_delta := case when new.type = 'IN' then new.qty else -new.qty end;
+    v_qty := coalesce(new.qty, 0);
+    v_delta := case when new.type = 'IN' then v_qty else -v_qty end;
     update public.products
        set quantity = quantity + v_delta,
            updated_at = now()
@@ -42,7 +52,8 @@ begin
     return new;
 
   elsif tg_op = 'DELETE' then
-    v_delta := case when old.type = 'IN' then old.qty else -old.qty end;
+    v_qty := coalesce(old.qty, 0);
+    v_delta := case when old.type = 'IN' then v_qty else -v_qty end;
     update public.products
        set quantity = quantity - v_delta,
            updated_at = now()
@@ -50,14 +61,16 @@ begin
     return old;
 
   elsif tg_op = 'UPDATE' then
-    -- roll back the old row
-    v_delta := case when old.type = 'IN' then old.qty else -old.qty end;
+    -- the product can change as well as the number: roll the old row back on
+    -- the product it was written for, then apply the new one where it went
+    v_qty := coalesce(old.qty, 0);
+    v_delta := case when old.type = 'IN' then v_qty else -v_qty end;
     update public.products
        set quantity = quantity - v_delta,
            updated_at = now()
      where id = old.product_id;
-    -- apply the new row
-    v_delta := case when new.type = 'IN' then new.qty else -new.qty end;
+    v_qty := coalesce(new.qty, 0);
+    v_delta := case when new.type = 'IN' then v_qty else -v_qty end;
     update public.products
        set quantity = quantity + v_delta,
            updated_at = now()
@@ -72,6 +85,113 @@ drop trigger if exists stock_movements_apply on public.stock_movements;
 create trigger stock_movements_apply
   after insert or update or delete on public.stock_movements
   for each row execute function public.apply_stock_movement();
+
+-- --------------------------------------------------------------------------
+-- When the numbers were wrong: put one sale's stock right, from the sale itself
+--
+-- If a database already took 10 units for a sale of 1 (an older copy of the
+-- trigger, or a hand-made one), the movement row carries the wrong number and
+-- the product carries the result. repost_sale_stock() removes that sale's
+-- movements and writes them again from sale_items - which holds exactly what
+-- the customer bought - so the trigger rolls the wrong move back and applies
+-- the right one. The opening stock is never touched: only the difference is
+-- corrected, because only the movements are rewritten.
+--
+--   select * from public.repost_sale_stock();      -- every sale
+--   select * from public.repost_sale_stock(41);    -- just sale 41
+--
+-- The report says sold (the invoice line), moved (what the movements carry now)
+-- and the stock before and after, so a wrong row is visible, not guessed at.
+-- Run sql/03-functions.sql too if save_sale() itself is an old copy.
+-- --------------------------------------------------------------------------
+create or replace function public.repost_sale_stock(p_sale_id bigint default null)
+returns table (sale_id bigint, invoice_no text, product_id bigint, name text,
+               sold numeric, moved numeric, stock_before numeric, stock_now numeric)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_products bigint[];
+begin
+  -- the products this run is about
+  select array_agg(distinct i.product_id)
+    into v_products
+    from public.sale_items i
+   where i.product_id is not null
+     and i.qty > 0
+     and (p_sale_id is null or i.sale_id = p_sale_id);
+
+  if v_products is null then
+    return;                                    -- no such sale, nothing to do
+  end if;
+
+  create temporary table if not exists _repost_before
+    (product_id bigint primary key, name text, quantity numeric) on commit drop;
+  truncate _repost_before;
+  insert into _repost_before (product_id, name, quantity)
+  select p.id, p.name, p.quantity from public.products p where p.id = any (v_products);
+
+  -- 1. the movements of these sales are the wrong part: drop them (the trigger
+  --    rolls their effect back out of the product)
+  delete from public.stock_movements m
+   using public.sale_items i
+   where m.reference_type = 'sale'
+     and m.reference_id = i.sale_id
+     and i.product_id is not null
+     and (p_sale_id is null or i.sale_id = p_sale_id);
+
+  -- 2. write them again, at the quantity the invoice sold (the trigger applies
+  --    exactly that, one unit for one unit)
+  insert into public.stock_movements (product_id, type, qty, note, reference_type, reference_id)
+  select i.product_id, 'OUT', i.qty, 'Sale ' || s.invoice_no, 'sale', s.id
+    from public.sale_items i
+    join public.sales s on s.id = i.sale_id
+   where i.product_id is not null
+     and i.qty > 0
+     and (p_sale_id is null or i.sale_id = p_sale_id);
+
+  -- 3. the report: one row per invoice line, with the numbers on both sides
+  return query
+    select s.id, s.invoice_no, i.product_id, p.name, i.qty,
+           coalesce((select sum(m.qty) from public.stock_movements m
+                      where m.reference_type = 'sale' and m.reference_id = s.id
+                        and m.type = 'OUT' and m.product_id = i.product_id), 0),
+           coalesce((select b.quantity from _repost_before b where b.product_id = i.product_id), 0),
+           p.quantity
+      from public.sale_items i
+      join public.sales s on s.id = i.sale_id
+      join public.products p on p.id = i.product_id
+     where i.product_id = any (v_products)
+       and (p_sale_id is null or s.id = p_sale_id)
+     order by s.id, i.id;
+end $$;
+
+grant execute on function public.repost_sale_stock(bigint) to authenticated;
+
+-- The same numbers, read-only: what each invoice line sold, what its movement
+-- carries, and where the stock stands. Nothing is written, so it is safe to
+-- look before a repair (or after one, to see it worked).
+create or replace function public.sale_stock_report(p_sale_id bigint default null)
+returns table (sale_id bigint, invoice_no text, product_id bigint, name text,
+               sold numeric, moved numeric, stock_now numeric)
+language sql
+security definer
+set search_path = public
+as $$
+  select s.id, s.invoice_no, i.product_id, p.name, i.qty,
+         coalesce((select sum(m.qty) from public.stock_movements m
+                    where m.reference_type = 'sale' and m.reference_id = s.id
+                      and m.type = 'OUT' and m.product_id = i.product_id), 0),
+         p.quantity
+    from public.sale_items i
+    join public.sales s on s.id = i.sale_id
+    join public.products p on p.id = i.product_id
+   where p_sale_id is null or s.id = p_sale_id
+   order by s.id, i.id;
+$$;
+
+grant execute on function public.sale_stock_report(bigint) to authenticated;
 
 -- --------------------------------------------------------------------------
 -- Recalculate every product quantity from its movement history.

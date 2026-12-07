@@ -136,18 +136,37 @@
             applyLang();
             $("search").oninput = debounce((e) => {
                 state.search = e.target.value.trim().toLowerCase();
+                if (state.search && location.hash === "#new") {
+                    try { history.replaceState(history.state, "", "products.html"); } catch (err) { /* file:// */ }
+                }
                 renderRows();
             }, 150);
+            /* a filter is not a location: once the person starts filtering the
+               list, the address is a plain products.html again (see openNewForm) */
+            const plainAddress = () => {
+                if (location.hash !== "#new") return;
+                try { history.replaceState(history.state, "", "products.html"); } catch (e) { /* file:// */ }
+            };
             $("filterCategory").onchange = (e) => {
                 state.catFilter = e.target.value;
+                plainAddress();
                 renderRows();
             };
             $("lowOnly").onchange = (e) => {
                 state.lowOnly = e.target.checked;
+                plainAddress();
                 renderRows();
             };
             $("productForm").onsubmit = saveProduct;
-            $("cancelBtn").onclick = resetForm;
+            $("cancelBtn").onclick = () => {
+                resetForm();
+                /* leaving the shortcut's address behind: the form is empty, so
+                   a later smooth navigation to products.html#new must run the
+                   page again instead of landing on a "same page" refresh */
+                if (location.hash === "#new") {
+                    try { history.replaceState(history.state, "", "products.html"); } catch (e) { /* file:// */ }
+                }
+            };
         }
 
         /* ------------------------------------------------------------ rows */
@@ -340,12 +359,35 @@
                 await Promise.all([loadCategories(), loadProducts()]);
                 renderShell();
                 renderRows();
+                /* a return to products.html#new (the sidebar shortcut) opens the
+                   empty form again, the way re-opening any other page re-reads
+                   its own state */
+                if (location.hash === "#new") openNewForm();
             } catch (err) {
                 reportError(err);
             }
         }
         window.__pageLeave = () => { leaving = true; };
         window.__pageRefresh = refreshPage;
+
+        /* products.html#new - the sidebar's "Add product" shortcut lands here.
+           It is a real address, so a bookmark, a refresh or a Back button all
+           open the same empty form; a filter must never hide it afterwards. */
+        function openNewForm() {
+            resetForm();
+            state.search = "";
+            state.catFilter = "";
+            state.lowOnly = false;
+            if ($("search")) $("search").value = "";
+            if ($("filterCategory")) $("filterCategory").value = "";
+            if ($("lowOnly")) $("lowOnly").checked = false;
+            renderRows();
+            if ($("formCard") && $("formCard").scrollIntoView) {
+                try { $("formCard").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* no layout */ }
+            }
+            const first = $("name");
+            if (first && first.focus) first.focus({ preventScroll: true });
+        }
 
         (async function main() {
             const s = await Shell.boot({ active: "products", title: "products.title" });
@@ -360,6 +402,7 @@
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p></div></div>");
             }
+            if (location.hash === "#new") openNewForm();
             Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
                 Shell.render(Shell._options || {});
