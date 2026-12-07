@@ -138,99 +138,112 @@ p { margin: 0 0 10px; }
 }
 .brand-sub { font-size: 11px; color: var(--side-text); opacity: .7; letter-spacing: .04em; text-transform: uppercase; }
 
-/* ---- the menu: WordPress' rows, sorted into groups ------------------------
-   Three kinds of row, and each kind reads differently so you can tell what a
-   click will do before you make it:
+/* ---- the menu: every row is the same row -----------------------------------
+   One look for the whole sidebar - Dashboard, the two shortcuts, the six
+   sections and the pages inside them are all the same soft rounded row with an
+   icon at the left, the same hover, and the same filled brand block for the
+   row you are on. A section is not a caption and a page is not a footnote: the
+   only thing that tells them apart is the thin caret at the end of a section
+   row, which turns down while that section is open.
 
-     .nav-home-link  a PAGE (Dashboard, and the two shortcuts) - soft rounded
-                     row, the page you are on filled with the brand colour
-     .nav-tab        a SECTION that folds its pages out under itself - a
-                     quiet caption row with a thin caret that turns when open
-     .nav-panel a    the pages of that section - a slim row on an indented
-                     rail, its icon in a small square, the current page lit
+   There is NO left border / inset bar and no uppercase label anywhere: the
+   filled row itself is what says "here". A submenu is indented only by the
+   padding of its panel (no rail line), so it reads as the same menu, one step
+   in.
 
-   Nothing is fetched by a click on a caption: only the <aside> changes, so it
+   Nothing is fetched by a click on a section: only the <aside> changes, so it
    is instant and the page behind it keeps its place. */
-.nav { padding: 10px 10px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.nav { padding: 10px 10px 16px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .nav-tabs {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 2px;
   padding: 0;
   border-top: 0;
 }
 /* One row per section, and the section's pages inside that row: what you click
    holds what it opens. */
-.nav-sec { display: flex; flex-direction: column; }
+.nav-sec { display: flex; flex-direction: column; gap: 2px; }
 
-/* A section caption: an uppercase group label, the way a sidebar of this kind
-   sorts its sections - not a link, and it is not pretending to be one. */
-.nav-tab {
-  flex: 0 0 auto;
-  width: 100%;
+/* ---- the one row: a section, a shortcut and Dashboard all read like this */
+.nav-tab,
+.nav-home-link {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
   font: inherit;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   text-align: start;
-  padding: 12px 10px 6px;
+  padding: 9px 10px;
+  margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: rgba(148, 163, 184, .78);
+  color: var(--side-text);
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: color .15s ease;
+  transition: background .12s ease, color .12s ease;
 }
 .nav-tab .nav-tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the section's icon sits on the same 17px grid as Dashboard's, so every row in
+   the menu starts its text on the same line */
+.nav-tab .nav-tab-ico {
+  display: flex;
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+  opacity: .85;
+}
+.nav-tab .nav-tab-ico svg { width: 17px; height: 17px; }
+.nav-tab:hover .nav-tab-ico { opacity: 1; }
+.nav-tab.on .nav-tab-ico { opacity: 1; }
+/* the only mark a section carries: a thin caret at the end, turned while open */
 .nav-tab .caret {
   order: 3;
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
-  opacity: .5;
+  width: 14px;
+  height: 14px;
+  opacity: .55;
   transition: transform .18s ease, opacity .15s ease;
 }
-.nav-tab:hover { color: #fff; background: transparent; }
+.nav-tab:hover, .nav-home-link:hover { background: rgba(148, 163, 184, .12); color: #fff; text-decoration: none; }
 .nav-tab:hover .caret { opacity: .9; }
-.nav-tab.on { color: #fff; background: transparent; box-shadow: none; }
+.nav-tab.on, .nav-home-link.active { background: var(--brand-600); color: #fff; }
 .nav-tab.on .caret { transform: rotate(90deg); opacity: 1; }
-/* the open section says so with its label, not a filled block */
-.nav-sec.on > .nav-tab { color: #fff; }
-.nav-sec.on { padding-bottom: 4px; }
+.nav-sec.on > .nav-tab { color: #fff; font-weight: 500; }
+/* the page count is a quiet hint at the end of a section row, and is hidden
+   while that section is open (the caret says that better) */
 .nav-tab .count {
+  order: 2;
   margin-inline-start: auto;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0;
   line-height: 15px;
   min-width: 15px;
   padding: 0 4px;
-  border-radius: 6px;
-  background: transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
   color: inherit;
-  opacity: .55;
   text-align: center;
 }
-.nav-tab.on .count { background: rgba(255, 255, 255, .1); color: #fff; opacity: 1; }
-/* the caption's hairline is a short rule in the gap above it */
-.nav-sec + .nav-sec { border-top: 1px solid rgba(148, 163, 184, .1); }
+.nav-tab.on .count { display: none; }
 
-/* The pages of a section, under its caption: a slim rail of rows, each one a
-   small square icon + the page's name. The rail is a single hairline, so the
-   list reads as the caption's children instead of a second menu. */
+/* ---- the pages of a section ------------------------------------------------
+   The SAME row, one step in: the panel only pads it, there is no rail line and
+   no border - just the same soft row that hovers and lights up exactly like
+   Dashboard does. */
 .nav-panel {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  margin: 0 0 4px;
-  padding-inline-start: 10px;
-  margin-inline-start: 12px;
-  border-inline-start: 1px solid rgba(148, 163, 184, .2);
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: 16px;
+  border: 0;
   animation: nav-open .16s ease-out;
 }
 .nav-panel[hidden] { display: none; }
@@ -241,70 +254,31 @@ p { margin: 0 0 10px; }
 .nav-panel a {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
+  gap: 10px;
+  padding: 8px 10px;
   margin: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--side-text);
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
   text-decoration: none;
   transition: background .12s ease, color .12s ease;
 }
-/* the icon sits in a 22px plate, so a page row reads as a row of a list and
-   not as another caption */
-.nav-panel a svg {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 22px;
-  padding: 4px;
-  box-sizing: content-box;
-  border-radius: 6px;
-  background: rgba(148, 163, 184, .1);
-  opacity: .75;
-}
+.nav-panel a svg { width: 16px; height: 16px; flex: 0 0 16px; opacity: .85; }
 .nav-panel a:hover { background: rgba(148, 163, 184, .12); color: #fff; text-decoration: none; }
-.nav-panel a:hover svg { opacity: .95; }
-/* the page you are on: a lit row with a dot at the end, not a coloured block -
-   that is what the Dashboard row uses, and two kinds of "you are here" in one
-   menu is one too many */
-.nav-panel a.active {
-  background: rgba(255, 255, 255, .08);
-  color: #fff;
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .18);
-}
-.nav-panel a.active svg { opacity: 1; color: #a5b4fc; }
-.nav-panel a.active::after {
-  content: "";
-  margin-inline-start: auto;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--brand-600);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, .18);
-}
+.nav-panel a:hover svg { opacity: 1; }
+/* the page you are on: the very same filled row Dashboard uses - no extra
+   outline, no dot, no left border */
+.nav-panel a.active { background: var(--brand-600); color: #fff; font-weight: 500; }
+.nav-panel a.active svg { opacity: 1; color: #fff; }
 
-/* Dashboard: the home row above the sections. It is a page, not a section, so
-   it keeps the filled-row look a page gets. */
+/* Dashboard: the home row above the sections, and a page exactly like the rest
+   (the shared row rules above draw it). */
 .nav-home { display: flex; flex-direction: column; gap: 2px; }
-.nav-home-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: var(--radius-sm);
-  color: var(--side-text);
-  font-size: 13.5px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: background .12s ease, color .12s ease;
-}
 .nav-home-link svg { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
-.nav-home-link:hover { background: rgba(148, 163, 184, .12); color: #fff; text-decoration: none; }
-.nav-home-link.active { background: var(--brand-600); color: #fff; }
 .nav-home-link.active svg { opacity: 1; }
+.nav-home-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The shortcuts under Dashboard (Add product / New sell). They read like the
    Dashboard row, not like a section: they are pages you jump to, so they never
    carry the rail of an open section. A hairline above and below separates them
@@ -320,12 +294,8 @@ p { margin: 0 0 10px; }
 }
 .nav-quick .nav-home-link { font-size: 13px; }
 .nav-quick .nav-home-link:hover { text-decoration: none; }
-/* the shortcuts already end with a hairline: the first caption must not draw a
-   second one right below it */
+/* the shortcuts already end with a hairline: the sections start right below it */
 .nav-quick + .nav-tabs { border-top: 0; }
-/* a caption opens the list: the first one of the menu does not need the gap
-   the others take from the rule above */
-.nav-tabs > .nav-sec:first-child > .nav-tab { padding-top: 6px; }
 /* ------------------------------------------------ the foot of the sidebar
    Settings and Log out, pinned under the last menu group with the same look
    as a nav link. Log out is a button (it does something) but reads as the
@@ -1501,12 +1471,11 @@ td.empty {
 /* Devices with no mouse: nothing may depend on hover, and the tap target is
    at least 40px on the controls people actually hit in a shop or on a bike. */
 @media (hover: none) {
-  /* a caption is a label: it keeps its small type and gets a slightly taller
-     row so a thumb can still hit it, while the PAGES under it are the real
-     44px targets */
-  .nav-tab { padding: 14px 10px 8px; min-height: 40px; }
+  /* every row of the menu is the same row, so every row is a 44px thumb
+     target on a touch screen - Dashboard, a shortcut, a section, a page */
+  .nav-tab,
+  .nav-home-link { min-height: 44px; }
   .nav-panel a { min-height: 44px; padding-block: 10px; }
-  .nav-quick .nav-home-link { min-height: 44px; }
   .btn { padding: 10px 15px; }
   .btn-sm { padding: 8px 11px; }
   .icon-btn { padding: 8px; }

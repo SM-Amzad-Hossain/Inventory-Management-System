@@ -27,6 +27,7 @@ const QUICK = [
 const NAV = [
   {
     group: "nav.inventory",
+    icon: "box",
     links: [
       { href: "products.html", key: "nav.products", icon: "box", active: "products", module: "products" },
       { href: "categories.html", key: "nav.categories", icon: "tag", active: "categories", module: "products" },
@@ -35,6 +36,7 @@ const NAV = [
   },
   {
     group: "nav.parties",
+    icon: "users",
     links: [
       { href: "customers.html", key: "nav.customers", icon: "users", active: "customers", module: "parties" },
       { href: "suppliers.html", key: "nav.suppliers", icon: "truck", active: "suppliers", module: "parties" }
@@ -42,6 +44,7 @@ const NAV = [
   },
   {
     group: "nav.trade",
+    icon: "store",
     links: [
       { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases", module: "purchases" },
       { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells", module: "sales" },
@@ -51,6 +54,7 @@ const NAV = [
   },
   {
     group: "nav.money",
+    icon: "wallet",
     links: [
       { href: "accounts.html", key: "nav.accounts", icon: "wallet", active: "accounts", module: "accounts" },
       { href: "transactions.html", key: "nav.transactions", icon: "receipt", active: "transactions", module: "accounts" },
@@ -60,6 +64,7 @@ const NAV = [
   },
   {
     group: "nav.reports",
+    icon: "chart",
     links: [
       { href: "reports.html", key: "nav.profit", icon: "chart", active: "reports", module: "reports" },
       { href: "stock-report.html", key: "nav.stockReport", icon: "stock", active: "stock-report", module: "reports" }
@@ -67,6 +72,7 @@ const NAV = [
   },
   {
     group: "nav.hrm",
+    icon: "users",
     links: [
       { href: "employees.html", key: "nav.employees", icon: "users", active: "employees", module: "hrm" },
       { href: "attendance.html", key: "nav.attendance", icon: "check", active: "attendance", module: "hrm" },
@@ -189,6 +195,7 @@ const Shell = {
           '<button type="button" class="nav-tab' + (on ? " on" : "") + '" data-nav-group="' + g.id + '"' +
           ' role="button" aria-expanded="' + (on ? "true" : "false") + '"' +
           ' aria-controls="navPanel-' + g.id + '" tabindex="' + (on ? "0" : "-1") + '">' +
+          '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[g.icon] || "") + "</span>" +
           '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
           '<span class="count">' + g.links.length + "</span>" +
           '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
