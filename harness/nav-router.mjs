@@ -366,8 +366,8 @@ console.log("\n== WordPress: one plain link, two shortcuts, the rest are submenu
   check("…and one opens a new sale", quick.some((a) => a.getAttribute("href") === "sell.html"),
     quick.map((a) => a.getAttribute("href")).join(","));
   check("…neither of them is buried in a section tab",
-    [...doc.querySelectorAll(".nav-tab, #navPanel a")].every((el) => !/products\.html#new|sell\.html/.test(el.getAttribute("href") || "")),
-    doc.querySelector("#navPanel").innerHTML.slice(0, 80));
+    [...doc.querySelectorAll(".nav-tab, .nav-panel a")].every((el) => !/products\.html#new|sell\.html/.test(el.getAttribute("href") || "")),
+    doc.querySelector(".nav-tabs").innerHTML.slice(0, 80));
   /* WordPress' order: the plain link, then its shortcuts, then the submenus */
   const navKids = [...doc.querySelector(".nav").children].map((el) => el.id || el.className);
   check("the order is Dashboard, shortcuts, submenus",
@@ -386,11 +386,12 @@ console.log("\n== WordPress: one plain link, two shortcuts, the rest are submenu
   check("nothing but Dashboard is a plain entry: six tabs + the shortcuts",
     topLabels.length === 3, topLabels.join(" / "));
   const inventory = tabs.find((t) => t.getAttribute("data-nav-group") === "g0");
-  check("a submenu starts closed", !doc.querySelector('#navPanel a[href="products.html"]') || inventory.classList.contains("on"));
+  const invPanel = doc.getElementById("navPanel-g0");
+  check("a submenu starts closed", invPanel.hidden === true, String(invPanel.hidden));
   inventory.click();
-  check("opening a submenu lists its pages", doc.querySelectorAll("#navPanel a").length === 3,
-    String(doc.querySelectorAll("#navPanel a").length));
-  check("…including a product-add style page in the section", !!doc.querySelector('#navPanel a[data-nav-active="products"]'));
+  check("opening a submenu lists its pages", doc.querySelectorAll("#navPanel-g0 a").length === 3,
+    String(doc.querySelectorAll("#navPanel-g0 a").length));
+  check("…including a product-add style page in the section", !!doc.querySelector('#navPanel-g0 a[data-nav-active="products"]'));
   check("…and no page opened by itself", win.location.pathname === "/dashboard.html", win.location.pathname);
 
   /* the shortcut really opens the form, in place, with no reload */
@@ -438,11 +439,12 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   check("on the dashboard the home row reads as chosen",
     doc.querySelector("#navHome a").classList.contains("active"));
   check("…and no section tab is open", !doc.querySelector(".nav-tab.on"));
-  check("the panel says to pick a section",
-    doc.querySelector("#navPanel").textContent.trim().length > 10, JSON.stringify(doc.querySelector("#navPanel").textContent));
+  check("…so on the dashboard no submenu is open at all",
+    [...doc.querySelectorAll(".nav-panel")].every((p) => p.hidden === true),
+    [...doc.querySelectorAll(".nav-panel")].map((p) => p.hidden).join(","));
   check("a tab names its group and how many pages it holds",
     tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() && /\d/.test(t.textContent)));
-  check("the tab list is a real tablist", doc.querySelector(".nav-tabs").getAttribute("role") === "tablist");
+  check("the tab list is a menu, not a strip of page tabs", doc.querySelector(".nav-tabs").getAttribute("role") === "group");
   /* the tabs are a column of rows, not a chip strip you swipe sideways */
   const css = read("assets/app.css").replace(/\n/g, " ");
   const block = css.slice(css.indexOf(".nav-tabs {"), css.indexOf(".nav-tab {"));
@@ -462,18 +464,21 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   for (let i = 0; i < 4; i++) await tick(15);
   check("a tab switch fetches nothing", state.fetches.length === before);
   check("…and opens no page", win.location.pathname === "/dashboard.html", win.location.pathname);
-  check("…but shows that group's links", doc.querySelectorAll("#navPanel a").length === 3,
-    String(doc.querySelectorAll("#navPanel a").length));
-  check("…and the tab reads as open", inv.classList.contains("on") && inv.getAttribute("aria-selected") === "true");
+  check("…but shows that group's links", doc.querySelectorAll("#navPanel-g0 a").length === 3,
+    String(doc.querySelectorAll("#navPanel-g0 a").length));
+  check("…and the tab reads as open", inv.classList.contains("on") && inv.getAttribute("aria-expanded") === "true");
   check("the dashboard is still on screen", /Dashboard|ড্যাশ/.test(doc.querySelector("#view").textContent.slice(0, 300)));
 
-  /* the open section clicked again folds back to the dashboard - no page opens */
+  /* the open section clicked again folds its own list shut - no page opens */
   inv.click();
-  check("clicking the open section folds the panel back home", !doc.querySelector(".nav-tab.on"));
-  check("…and the dashboard row takes its place again",
+  check("clicking the open section folds its list shut", !doc.querySelector(".nav-tab.on"));
+  check("…and every submenu is closed",
+    [...doc.querySelectorAll(".nav-panel")].every((p) => p.hidden === true));
+  check("…while the page stays the dashboard, which is what is on screen",
     doc.querySelector("#navHome a").classList.contains("active"));
   inv.click();
   check("…and the section opens again", doc.querySelector(".nav-tab.on") === inv);
+  check("…with its own list", doc.getElementById("navPanel-g0").hidden === false);
 
   /* arrow keys walk the tabs */
   inv.focus();
@@ -485,9 +490,9 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   await state.click("reports");
   const on = doc.querySelector(".nav-tab.on");
   check("a page in another group opens its own tab",
-    doc.querySelector('#navPanel a[data-nav-active="reports"]') &&
-    doc.querySelector('#navPanel a[data-nav-active="reports"]').classList.contains("active"),
-    doc.querySelector("#navPanel").textContent.slice(0, 40));
+    doc.querySelector('.nav-panel a[data-nav-active="reports"]') &&
+    doc.querySelector('.nav-panel a[data-nav-active="reports"]').classList.contains("active"),
+    doc.querySelector(".nav-tabs").textContent.slice(0, 40));
   check("…and the tab that was open follows the page", !!on);
 }
 
@@ -564,6 +569,57 @@ console.log("\n== the settings page is not reloaded by a tab click ==");
   await tick(80);
   check("a tab click still only switches the panel", win.location.hash === "#sec-users" &&
     win.document.querySelector("#panel-sec-users").hidden === false);
+}
+
+console.log("\n== a section opens its own pages, right under its own row ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  const doc = win.document;
+  /* each section is one block: its row, and its pages as the next sibling */
+  const secs = [...doc.querySelectorAll(".nav-tabs > .nav-sec")];
+  check("every section is one block of row + its own pages", secs.length === 6 &&
+    secs.every((sec) => sec.querySelector(":scope > .nav-tab") && sec.querySelector(":scope > .nav-panel")),
+    String(secs.length));
+  check("…and the pages are inside their own section, not a panel at the menu's foot",
+    !doc.getElementById("navPanel") && !!doc.getElementById("navPanel-g5"),
+    doc.querySelector(".nav").lastElementChild.className);
+
+  const inv = secs[0].querySelector(".nav-tab");
+  const hrm = secs[5].querySelector(".nav-tab");
+  inv.click();
+  check("Inventory opens Inventory's pages", doc.querySelectorAll("#navPanel-g0 a").length === 3 &&
+    /Products/.test(doc.getElementById("navPanel-g0").textContent),
+    doc.getElementById("navPanel-g0").textContent);
+  check("…directly under the Inventory row",
+    secs[0].querySelector(".nav-panel") === doc.getElementById("navPanel-g0") &&
+    secs[0].querySelector(".nav-tab").nextElementSibling === doc.getElementById("navPanel-g0"));
+  hrm.click();
+  check("HRM opens HRM's pages, and Inventory folds shut",
+    doc.getElementById("navPanel-g5").hidden === false && doc.getElementById("navPanel-g0").hidden === true &&
+    /Employees|Payroll/.test(doc.getElementById("navPanel-g5").textContent),
+    doc.getElementById("navPanel-g5").textContent);
+  check("…only one list is ever open",
+    [...doc.querySelectorAll(".nav-panel")].filter((p) => !p.hidden).length === 1);
+
+  /* every section keeps its pages even while another is open: nothing is
+     rewritten, only shown/hidden - so a click never loses its own list */
+  const own = [...doc.querySelectorAll(".nav-sec")].map((sec) => ({
+    id: sec.getAttribute("data-nav-sec"),
+    links: sec.querySelectorAll(".nav-panel a").length,
+  }));
+  check("each section's list is its own (3/2/4/4/2/4)",
+    own.map((o) => o.links).join("/") === "3/2/4/4/2/4", own.map((o) => o.links).join("/"));
+
+  /* CSS: the open list is drawn as a tree hanging off the row */
+  const css = read("assets/app.css").replace(/\n/g, " ");
+  check("the submenu is indented off its row with a rail",
+    /\.nav-panel\s*\{[^}]*border-inline-start:\s*2px/.test(css) && /\.nav-panel\s*\{[^}]*margin-inline-start:\s*14px/.test(css),
+    (css.match(/\.nav-panel\s*\{[^}]*\}/g) || [""])[0]);
+  check("…and it really is hidden when closed (not just empty)",
+    /\.nav-panel\[hidden\]\s*\{[^}]*display:\s*none/.test(css));
+  check("…the row above it is marked as the one that is open",
+    /\.nav-sec\.on > \.nav-tab\s*\{[^}]*font-weight:\s*600/.test(css));
 }
 
 console.log("\n" + (fail ? fail + " FAILED, " : "") + pass + " checks passed");

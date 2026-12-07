@@ -171,33 +171,34 @@ const Shell = {
     // a logo set in Settings -> Company profile; blank keeps the initials tile
     const logoUrl = String(s.logo_url || "").trim();
 
-    /* The menu is built the way Settings is, tab by tab: Dashboard is the home
-       (behind the brand), every section (Inventory, Parties, Trade, Money,
-       Reports, HRM) is a tab, and opening one lists its own pages. One panel at
-       a time, so the page you are on is always in the tab that is open. */
+    /* The menu is WordPress': Dashboard is the home row, every section
+       (Inventory, Parties, Trade, Money, Reports, HRM) is a row you open, and
+       the pages of that section appear DIRECTLY UNDER the row you clicked -
+       not in one shared panel at the bottom of the menu, where a click on
+       Inventory used to leave its pages next to HRM. Only one section is open
+       at a time, so the menu always stays a list of the sections plus the
+       pages of the one you are in. */
     const groups = this.navGroups();
     const current = this.groupOf(active, groups);
     this.navTab = current.id;
     const navHtml = groups
-      .map(
-        (g) =>
-          '<button type="button" class="nav-tab' + (g.id === current.id ? " on" : "") + '" data-nav-group="' + g.id + '"' +
-          ' role="tab" aria-selected="' + (g.id === current.id ? "true" : "false") + '"' +
-          ' aria-controls="navPanel" tabindex="' + (g.id === current.id ? "0" : "-1") + '">' +
+      .map((g) => {
+        const on = g.id === current.id;
+        return (
+          '<div class="nav-sec' + (on ? " on" : "") + '" data-nav-sec="' + g.id + '">' +
+          '<button type="button" class="nav-tab' + (on ? " on" : "") + '" data-nav-group="' + g.id + '"' +
+          ' role="button" aria-expanded="' + (on ? "true" : "false") + '"' +
+          ' aria-controls="navPanel-' + g.id + '" tabindex="' + (on ? "0" : "-1") + '">' +
           '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
           '<span class="count">' + g.links.length + "</span>" +
           '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
           'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>' +
-          "</button>"
-      )
-      .join("");
-    const linksHtml = current.links
-      .map(
-        (l) =>
-          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
-          (l.active === active ? ' class="active"' : "") + ">" +
-          (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
-      )
+          "</button>" +
+          '<div class="nav-panel" id="navPanel-' + g.id + '" role="group" aria-label="' + esc(tr(g.key)) + '"' +
+          (on ? "" : " hidden") + ">" + this.navLinksHTML(g, active) + "</div>" +
+          "</div>"
+        );
+      })
       .join("");
     const quickHtml = this.navQuickHTML(active);
 
@@ -223,10 +224,7 @@ const Shell = {
       '<div class="nav">' +
       '<div class="nav-home" id="navHome">' + this.navHomeHTML(active) + "</div>" +
       quickHtml +
-      '<div class="nav-tabs" role="tablist" aria-label="' + esc(tr("nav.menu")) + '">' + navHtml + "</div>" +
-      '<div class="nav-panel" id="navPanel" role="tabpanel">' +
-      (linksHtml || (current.id === "home" ? '<div class="nav-empty">' + esc(tr("nav.pickSection")) + "</div>" : "")) +
-      "</div>" +
+      '<div class="nav-tabs" role="group" aria-label="' + esc(tr("nav.menu")) + '">' + navHtml + "</div>" +
       "</div>" +
 
       sideFootHTML(active) +
@@ -676,45 +674,52 @@ const Shell = {
   },
 
   /**
-   * Switch the menu tab. No page is opened and nothing is fetched: only the
-   * <aside> is redrawn, which is why this is instant and why the page behind
-   * it keeps its place. The dashboard is the "home" tab: it opens no page
-   * either, it only folds the panel back.
+   * Open one section of the menu, or fold it shut. No page is opened and
+   * nothing is fetched: only the <aside> changes, which is why this is instant
+   * and why the page behind it keeps its place. Each section owns the list of
+   * its pages, sitting directly under its own row, so opening Inventory shows
+   * Inventory's pages there and nowhere else. "home" folds every section shut
+   * (the Dashboard row is the page you are on, not a section).
    */
   showNavGroup(id) {
     if (id !== "home" && !this.navGroups().some((x) => x.id === id)) return;
     this.navTab = id;
     const side = $("sidebar");
     if (!side) return;
-    side.querySelectorAll(".nav-tab").forEach((tab) => {
-      const on = tab.getAttribute("data-nav-group") === id;
-      tab.classList.toggle("on", on);
-      tab.setAttribute("aria-selected", on ? "true" : "false");
-      tab.tabIndex = on ? 0 : -1;
+    side.querySelectorAll(".nav-sec").forEach((sec) => {
+      const on = sec.getAttribute("data-nav-sec") === id;
+      sec.classList.toggle("on", on);
+      const tab = sec.querySelector(".nav-tab");
+      const panel = sec.querySelector(".nav-panel");
+      if (tab) {
+        tab.classList.toggle("on", on);
+        tab.setAttribute("aria-expanded", on ? "true" : "false");
+        tab.tabIndex = on ? 0 : -1;
+      }
+      if (panel) panel.hidden = !on;
     });
+    /* the Dashboard row reads as chosen only on the dashboard */
     const active = this.pendingNav || this.active;
-    /* the Dashboard row reads as chosen only on the dashboard, and it takes the
-       place of the panel when the home tab is the one that is open */
     const home = $("navHome");
     if (home) {
       const dash = home.querySelector("a");
       if (dash) dash.classList.toggle("active", active === "dashboard" && id === "home");
-      home.classList.toggle("only", id === "home");
     }
-    const panel = $("navPanel");
-    if (!panel) return;
-    panel.innerHTML = id === "home"
-      ? '<div class="nav-empty">' + esc(tr("nav.pickSection")) + "</div>"
-      : this.navGroups().find((g) => g.id === id).links
-          .map(
-            (l) =>
-              '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
-              (l.active === active ? ' class="active"' : "") + ">" +
-              (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
-          )
-          .join("");
-    const first = panel.querySelector("a.active") || panel.querySelector("a");
+    const panel = side.querySelector('.nav-sec.on .nav-panel');
+    const first = panel && (panel.querySelector("a.active") || panel.querySelector("a"));
     if (first) this.revealNav(first);
+  },
+
+  /** One section's pages - the submenu that sits under its row. */
+  navLinksHTML(g, active) {
+    return g.links
+      .map(
+        (l) =>
+          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
+          (l.active === active ? ' class="active"' : "") + ">" +
+          (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
+      )
+      .join("");
   },
 
   /** Which tab is open right now. */
@@ -786,6 +791,7 @@ const Shell = {
        menu would mark a row that is not in the panel on screen */
     const g = this.groupOf(active);
     if (g && g.id && g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
+    else if (g && g.id === "home" && this.currentNavGroup() !== "home") this.showNavGroup("home");
     const home = $("navHome");
     if (home) {
       const dash = home.querySelector("a");
