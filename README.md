@@ -44,8 +44,8 @@ separate mobile app and no horizontal scrolling anywhere.
 
 | Width | What happens |
 | --- | --- |
-| **≥ 1520px** | The page column stops growing at 1520px (`--app-max`) — **and the top bar stops with it**, exactly the same width, so the bar never reaches past the page it sits above. Its row keeps the same inner padding, so the title lines up with the content |
-| **1024–1599px** | Laptop: sidebar stays, four stat cards become two. The dashboard's *Recent invoices* and *Need reorder* cards stay side by side until 1100px, so their tables carry `.fit`: a cell wraps (a long product name takes the next line) instead of pushing the last column — and the **Stock** button — out of the card |
+| **any width** | The page **fills the window**: the content and the top bar both take all the room beside the sidebar (`--app-max: none`), so a wide monitor has no dead strip down the right and the bar's right end, its bottom border and the top of the page all end on the same line. The bar's row keeps the same inner padding, so the title lines up with the content |
+| **≤ 1100px** | Laptop: sidebar stays, four stat cards become two. The dashboard's *Recent invoices* and *Need reorder* cards stay side by side until 1100px, so their tables carry `.fit`: a cell wraps (a long product name takes the next line) instead of pushing the last column — and the **Stock** button — out of the card |
 | **861–1023px** | Tablet landscape: POS and the purchase line editor keep their two panes |
 | **≤ 860px** | The sidebar becomes a drawer behind the ☰ button: it slides in over a real backdrop (`#navScrim`, below the drawer), the page behind stops scrolling, a backdrop tap / a nav link / `Esc` closes it, and going back to desktop width clears it. The shop's nav folds the same way (`Drawer` in `core.js` drives both) |
 | **≤ 700px** | **Tables become cards**: each row prints as *Column name → value* (`data-label`, written by `labelize()` in `i18n.js` — after every language change *and* after every redraw, through one `MutationObserver`). Stat cards use `auto-fit`, so two fit on a phone and one on a very small one |
