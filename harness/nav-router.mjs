@@ -442,8 +442,8 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   check("…so on the dashboard no submenu is open at all",
     [...doc.querySelectorAll(".nav-panel")].every((p) => p.hidden === true),
     [...doc.querySelectorAll(".nav-panel")].map((p) => p.hidden).join(","));
-  check("a tab names its group and how many pages it holds",
-    tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() && /\d/.test(t.textContent)));
+  check("a tab names its group (and says nothing else)",
+    tabs.every((t) => t.querySelector(".nav-tab-name").textContent.trim() === t.textContent.trim()));
   check("the tab list is a menu, not a strip of page tabs", doc.querySelector(".nav-tabs").getAttribute("role") === "group");
   /* the tabs are a column of rows, not a chip strip you swipe sideways */
   const css = read("assets/app.css").replace(/\n/g, " ");
@@ -462,8 +462,18 @@ console.log("\n== the menu is a tab strip, like Settings ==");
   check("…no uppercase caption left",
     !/\.nav-tab\s*\{[^}]*text-transform:\s*uppercase/.test(css) &&
     !/\.nav-tab\s*\{[^}]*font-size:\s*10\.5px/.test(css));
-  check("…and the open one points at its pages with a caret",
-    !!doc.querySelector(".nav-tab .caret") && /\.nav-tab\.on \.caret\s*\{[^}]*rotate/.test(css));
+  /* a row is its icon and its name: no page count, no arrow of any kind */
+  check("…and no section carries a page count",
+    !doc.querySelector(".nav-tab .count") && !/\.nav-tab \.count\s*\{/.test(css));
+  check("…and no arrow / caret either",
+    !doc.querySelector(".nav-tab .caret") && !doc.querySelector(".nav-tab svg.caret") &&
+    !/\.nav-tab \.caret/.test(css) && !/\.nav-tab\.on \.caret/.test(css),
+    (css.match(/\.nav-tab[^{]*caret[^{]*\{[^}]*\}/g) || []).join(" | "));
+  check("…every row opens with the icon of what it opens",
+    [...doc.querySelectorAll(".nav-tab")].every((t) => !!t.querySelector(".nav-tab-ico svg")),
+    [...doc.querySelectorAll(".nav-tab")].map((t) => t.querySelector(".nav-tab-ico svg") ? "ok" : t.textContent).join(","));
+  check("…a page row has its own icon too, and no arrow",
+    [...doc.querySelectorAll(".nav-panel a")].every((a) => !!a.querySelector("svg")));
   check("…with the same filled brand block Dashboard uses",
     /\.nav-tab\.on,\s*\.nav-home-link\.active\s*\{[^}]*background:\s*var\(--brand-600\)/.test(css));
   check("…and the same hover",

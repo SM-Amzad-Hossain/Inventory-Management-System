@@ -140,16 +140,13 @@ p { margin: 0 0 10px; }
 
 /* ---- the menu: every row is the same row -----------------------------------
    One look for the whole sidebar - Dashboard, the two shortcuts, the six
-   sections and the pages inside them are all the same soft rounded row with an
-   icon at the left, the same hover, and the same filled brand block for the
-   row you are on. A section is not a caption and a page is not a footnote: the
-   only thing that tells them apart is the thin caret at the end of a section
-   row, which turns down while that section is open.
+   sections and the pages inside them are all the same soft rounded row with the
+   icon of what it opens at the left, the same hover, and the same filled brand
+   block for the row you are on. A row is its icon and its name, nothing else:
+   no page count, no arrow, no left border, no uppercase label.
 
-   There is NO left border / inset bar and no uppercase label anywhere: the
-   filled row itself is what says "here". A submenu is indented only by the
-   padding of its panel (no rail line), so it reads as the same menu, one step
-   in.
+   A submenu is indented only by the padding of its panel (no rail line), so it
+   reads as the same menu, one step in.
 
    Nothing is fetched by a click on a section: only the <aside> changes, so it
    is instant and the page behind it keeps its place. */
@@ -202,36 +199,9 @@ p { margin: 0 0 10px; }
 .nav-tab .nav-tab-ico svg { width: 17px; height: 17px; }
 .nav-tab:hover .nav-tab-ico { opacity: 1; }
 .nav-tab.on .nav-tab-ico { opacity: 1; }
-/* the only mark a section carries: a thin caret at the end, turned while open */
-.nav-tab .caret {
-  order: 3;
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  opacity: .55;
-  transition: transform .18s ease, opacity .15s ease;
-}
 .nav-tab:hover, .nav-home-link:hover { background: rgba(148, 163, 184, .12); color: #fff; text-decoration: none; }
-.nav-tab:hover .caret { opacity: .9; }
 .nav-tab.on, .nav-home-link.active { background: var(--brand-600); color: #fff; }
-.nav-tab.on .caret { transform: rotate(90deg); opacity: 1; }
 .nav-sec.on > .nav-tab { color: #fff; font-weight: 500; }
-/* the page count is a quiet hint at the end of a section row, and is hidden
-   while that section is open (the caret says that better) */
-.nav-tab .count {
-  order: 2;
-  margin-inline-start: auto;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 15px;
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .14);
-  color: inherit;
-  text-align: center;
-}
-.nav-tab.on .count { display: none; }
 
 /* ---- the pages of a section ------------------------------------------------
    The SAME row, one step in: the panel only pads it, there is no rail line and
@@ -1109,7 +1079,6 @@ td.empty {
   body.view-in .content { animation: none; }
   .sk-bar, .nav-progress::after, .nav-panel a.pending::after, .nav-home-link.pending::after { animation: none; }
   .nav-panel { animation: none; }
-  .nav-tab .caret { transition: none; }
   .nav-progress::after { width: 100%; background: var(--brand-600); opacity: .5; }
 }
 .modal {

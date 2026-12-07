@@ -195,11 +195,10 @@ const Shell = {
           '<button type="button" class="nav-tab' + (on ? " on" : "") + '" data-nav-group="' + g.id + '"' +
           ' role="button" aria-expanded="' + (on ? "true" : "false") + '"' +
           ' aria-controls="navPanel-' + g.id + '" tabindex="' + (on ? "0" : "-1") + '">' +
+          /* the row is an icon + its name, and nothing else: no page count, no
+             arrow. Every row of the menu carries the icon of what it opens. */
           '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[g.icon] || "") + "</span>" +
           '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
-          '<span class="count">' + g.links.length + "</span>" +
-          '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-          'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>' +
           "</button>" +
           '<div class="nav-panel" id="navPanel-' + g.id + '" role="group" aria-label="' + esc(tr(g.key)) + '"' +
           (on ? "" : " hidden") + ">" + this.navLinksHTML(g, active) + "</div>" +
@@ -662,6 +661,9 @@ const Shell = {
     return NAV.map((g, i) => ({
       id: "g" + i,
       key: g.group,
+      /* the section keeps its own icon; a group declared without one borrows the
+         icon of its first page, so every row of the menu opens with an icon */
+      icon: g.icon || (g.links[0] || {}).icon || "box",
       links: g.links.filter((l) => !l.module || Perm.can(l.module, "view"))
     })).filter((g) => g.links.length);
   },
