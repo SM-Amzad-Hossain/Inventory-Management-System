@@ -71,10 +71,10 @@ check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn
   check("a non-stock CHECK keeps the generic hint", /sql\/01-schema\.sql/.test(other), other);
 }
 
-/* 6. the top bar and the page are one width: the bar must never be wider than
-      the content under it, and their inner paddings must stay in step at every
-      breakpoint (a bar that reached the window edge while the page stopped at
-      1520px left its right end hanging over empty background). */
+/* 6. the top bar and the page are one width: both fill the window beside the
+      sidebar (no cap left over from the 1520px one, which left a dead strip of
+      background down the right of a wide monitor), and their inner paddings
+      stay in step at every breakpoint. */
 {
   /* comments explain a lot in this sheet; a selector inside one is not a rule */
   const css = read("assets/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -88,11 +88,16 @@ check("every shop key exists in bn", [...used].filter((k) => !dynamic(k) && !kBn
   const bar = rule(".topbar");
   const inner = rule(".topbar-in");
   const content = rule(".content");
-  check("the top bar is capped at the page's column", maxOf(bar) === "var(--app-max)", maxOf(bar));
-  check("…and the content uses the very same number", maxOf(content) === maxOf(bar), maxOf(content));
+  const appMax = (css.match(/--app-max:\s*([^;]+);/) || [])[1] || "";
+  check("the page column is capped by the one token", maxOf(content) === "var(--app-max)", maxOf(content));
+  check("…and the bar is capped by the very same one", maxOf(bar) === maxOf(content), maxOf(bar));
+  check("…which is `none`: the page uses the whole window, not 1520px of it", appMax === "none", appMax);
   check("…so no old 1440/1520 override is left to fight it",
-    !/\.content\s*\{[^}]*max-width:\s*1[0-9]{3}px/.test(css),
-    (css.match(/\.content\s*\{[^}]*\}/g) || []).join(" | "));
+    !/\.(content|topbar)\s*\{[^}]*max-width:\s*1[0-9]{3}px/.test(css),
+    (css.match(/\.(content|topbar)\s*\{[^}]*\}/g) || []).join(" | "));
+  check("…and nothing caps the page in px anywhere else either",
+    !/--app-max:\s*1[0-9]{3}px/.test(css) && !/max-width:\s*1520px/.test(css),
+    (css.match(/[^{}]*max-width:\s*1[0-9]{3}px[^;}]*/g) || []).join(" | ").slice(0, 160));
   check("the bar's row fills the bar", /width:\s*100%/.test(inner), inner.slice(0, 90));
   check("…and lays the controls out in one flex row", /display:\s*flex/.test(inner) && /align-items:\s*center/.test(inner));
 
