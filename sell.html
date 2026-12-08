@@ -30,11 +30,20 @@
             discount: 0,
             vat: 0,
             paid: 0,
-            lastInvoice: null
+            lastInvoice: null,
+            saving: false
         };
 
         const subtotal = () => r2(state.cart.reduce((a, l) => a + l.total, 0));
         const total = () => r2(Math.max(subtotal() - num(state.discount) + num(state.vat), 0));
+
+        /* ---------------------------------------------------- one number
+           "I sold 1 item and 2 came off the stock": the quantity on a line is
+           read ONCE from its own box, and that one number is what the line
+           shows, what the invoice says and what leaves the shelf. A blank or a
+           half-typed box is not a quantity: it is reported, never guessed at
+           (a NaN here used to reach the invoice as a second number). */
+        const lineQty = (l) => numOrNaN(l && l.qty);
 
         async function load() {
             const [products, customers, accounts] = await Promise.all([
@@ -316,10 +325,17 @@
 
         async function saveSale() {
             if (!state.cart.length) return toast(tr("sell.emptyCart"), "warn");
+            /* every line must carry a real quantity before anything is written:
+               a blank box (NaN) would otherwise be sent as a line with no
+               number, and the database would have to guess what was sold */
+            const bad = state.cart.find((l) => !(lineQty(l) > 0));
+            if (bad) return toast(tr("err.qty"), "warn");
             const custName = $("customerName").value.trim();
             const choice = state.customers.find((c) => String(c.id) === String(state.customerId));
             const t = total();
             const btn = $("saveBtn");
+            if (state.saving) return;              // one sale per click, even on a slow line
+            state.saving = true;
             btn.disabled = true;
             try {
                 const payload = {
@@ -334,13 +350,14 @@
                     note: $("note").value.trim() || null,
                     date: todayISO()
                 };
+                /* one line, one quantity: the number the customer bought */
                 const items = state.cart.map((l) => ({
                     product_id: l.product_id,
                     sku: l.sku,
                     name: l.name,
-                    qty: l.qty,
-                    price: l.price,
-                    total: l.total
+                    qty: lineQty(l),
+                    price: num(l.price),
+                    total: r2(lineQty(l) * num(l.price))
                 }));
                 // the same sale is kept as a retry: if the database refused it
                 // only because of the stock CHECK, the error card can fix the
@@ -351,6 +368,7 @@
             } catch (err) {
                 reportError(err);
             } finally {
+                state.saving = false;
                 btn.disabled = false;
             }
         }

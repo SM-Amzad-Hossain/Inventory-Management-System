@@ -75,6 +75,20 @@ something instead of a frozen page. The pages put aside are kept out of the docu
 are kept — the oldest goes when a ninth is opened. The dashboard stays live from its
 one draw.
 
+**One sale, one number.** The quantity on an invoice line is read once, and that
+one number is what the line shows, what the invoice says and what leaves the shelf
+(`sell.html`'s `lineQty()`, `pos.html`'s `num(l.qty)`; `save_sale()` writes the line
+and the movement from the same value). A blank quantity is refused instead of being
+sent, and a second click while a sale is being written does nothing.
+
+If a database already carries the wrong number — *"I sold 1 and 2 came off"* — the
+invoice is the truth: `sql/13-fix-sale-stock.sql` adds `stock_mismatch_report()`
+(what each line sold vs what its movements took, read-only) and
+`fix_double_sale_stock()` (rebuild only the sales that disagree, from their invoice
+lines). The Stock page shows how many lines disagree with a link to the one click in
+**Settings → Database → Stock from the invoices**, which also reports the before/after
+stock of every line it touched.
+
 **Live, not reloading.** The dashboard draws once and then stays live: it asks
 Supabase Realtime for the tables it reads (`Shell.live()` in `shell.js`) and redraws
 itself when one of them changes — a sale, a purchase, a payment, a stock move — with
@@ -164,6 +178,7 @@ scroll — so a card's last column stays inside the card at every width.
    sql/10-shop-views.sql    the shop views are security_invoker (linter fix)
    sql/11-theme.sql         app_settings.theme (one palette for app + shop)
    sql/12-realtime.sql      live pages: those tables in supabase_realtime
+   sql/13-fix-sale-stock.sql "sold 1, moved 2": find + repair the sales that disagree
    ```
 
    The settings page shows a live check of what is missing.

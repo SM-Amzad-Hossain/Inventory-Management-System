@@ -200,7 +200,21 @@
             } catch (e) {
                 /* 02-stock-trigger.sql not run yet: nothing to say */
             }
-            return { missing, missingColumns, missingFns, stockCheck };
+            /* "I sold 1 item and 2 came off": an invoice line whose movement
+               took more (or less) than it sold. stock_mismatch_report() is
+               read-only, so opening this page still writes nothing. */
+            let stockMoves = { known: false, rows: [] };
+            try {
+                const { data, error } = await db.rpc("stock_mismatch_report");
+                if (!error) {
+                    stockMoves.known = true;
+                    stockMoves.rows = (Array.isArray(data) ? data : data ? [data] : [])
+                        .filter((r) => r && num(r.extra) !== 0);
+                }
+            } catch (e) {
+                /* sql/13-fix-sale-stock.sql not run yet: the card still offers the repair */
+            }
+            return { missing, missingColumns, missingFns, stockCheck, stockMoves };
         }
 
         /** One click: rewrite the strict CHECK, then re-check the database. */
@@ -233,7 +247,16 @@
             if (btn) btn.disabled = true;
             if (out) out.textContent = tr("common.loading");
             try {
-                const rows = must(await db.rpc("repost_sale_stock")) || [];
+                /* the sales that move more than they sold are rebuilt (sql/13);
+                   a database without that file falls back to repost_sale_stock()
+                   (sql/02), which rebuilds every sale - the same answer, wider */
+                let rows;
+                try {
+                    rows = must(await db.rpc("fix_double_sale_stock")) || [];
+                } catch (e) {
+                    if (!/does not exist|Could not find the function/i.test(errorMessage(e))) throw e;
+                    rows = must(await db.rpc("repost_sale_stock")) || [];
+                }
                 const list = Array.isArray(rows) ? rows : [rows];
                 const changed = list.filter((r) => num(r.stock_before) !== num(r.stock_now));
                 if (out) {
@@ -830,7 +853,7 @@
                 else dbCheckCached();
             }
 
-            function renderDbCheck({ missing, missingColumns, missingFns, stockCheck }) {
+            function renderDbCheck({ missing, missingColumns, missingFns, stockCheck, stockMoves }) {
                 const host = $("dbCheck");
                 if (!host) return;
                 const badStock = !!(stockCheck && (stockCheck.fixed.length || stockCheck.negative.length));
@@ -887,6 +910,17 @@
                        error - recalculating from the invoice can only make the
                        numbers match the movements again */
                     '<div class="set-sub mt-2"><h3>' + esc(tr("set.repostTitle")) + "</h3>" +
+                    (stockMoves && stockMoves.known && stockMoves.rows.length
+                        ? '<div class="hint mt-1" id="stockMovesHint">' +
+                          esc(tr("set.movesWrong", { n: Cur.format(stockMoves.rows.length) })) + " " +
+                          esc(stockMoves.rows.slice(0, 3).map((r) =>
+                              (r.invoice_no || "#" + r.sale_id) + " · " + (r.name || r.product_id) +
+                              " · " + tr("set.movesSold", { s: Cur.format(r.sold), m: Cur.format(r.moved) })
+                          ).join("  |  ")) +
+                          (stockMoves.rows.length > 3 ? "  …" : "") + "</div>"
+                        : stockMoves && stockMoves.known
+                            ? '<div class="hint mt-1">' + esc(tr("set.movesOk")) + "</div>"
+                            : "") +
                     '<p class="note">' + esc(tr("set.repostHint")) + "</p>" +
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="repostBtn">' +
                     (SVG.receipt || "") + esc(tr("set.repostDo")) + "</button>" +

@@ -31,8 +31,22 @@
             saving: false,
             page: 1,           // the log shows ten rows at a time
             perPage: 10,
-            total: 0           // how many movements the filter matches, from the database
+            total: 0,          // how many movements the filter matches, from the database
+            mismatch: 0        // invoice lines whose movement took a different qty
         };
+
+        /* "I sold 1 and 2 came off the shelf": how many invoice lines have a
+           movement that does not match what they sold. sql/13-fix-sale-stock.sql
+           answers it; a database without that file answers nothing, and the
+           page simply says nothing. */
+        async function loadMismatch() {
+            try {
+                const { data, error } = await db.rpc("stock_mismatch_count");
+                state.mismatch = error ? 0 : num(data);
+            } catch (e) {
+                state.mismatch = 0;
+            }
+        }
 
         async function loadProducts() {
             state.products = must(
@@ -134,8 +148,21 @@
                 '<div class="sub">' + esc(tr("stock.sub")) + "</div></div>" +
                 '<div class="spacer"></div><a class="btn" href="products.html">' + (SVG.box || "") + esc(tr("nav.products")) + "</a></div>" +
 
-                // the three numbers that tell you whether stock looks right
+                // the numbers that tell you whether stock looks right
                 '<div class="grid cols-3 mb-2" id="stockStats"></div>' +
+
+                /* a sale whose movement took a different quantity than the
+                   invoice sold is a number that is wrong on purpose: say so,
+                   and point at the one click that rebuilds it from the invoice */
+                (state.mismatch
+                    ? '<div class="card mb-2" id="mismatchCard"><div class="card-body">' +
+                      '<div class="btn-row" style="align-items:center">' +
+                      '<div style="flex:1 1 auto"><strong>' +
+                      esc(tr("stock.mismatchTitle", { n: Cur.format(state.mismatch) })) + "</strong>" +
+                      '<div class="note mt-1">' + esc(tr("stock.mismatchHint")) + "</div></div>" +
+                      '<a class="btn btn-sm" href="settings.html#sec-db">' + (SVG.settings || "") +
+                      esc(tr("stock.mismatchDo")) + "</a></div></div></div>"
+                    : "") +
 
                 '<div class="grid stock-layout">' +
 
@@ -459,8 +486,9 @@
             if (leaving) return;
             try {
                 renderShell();
-                await Promise.all([loadProducts(), loadMovements()]);
+                await Promise.all([loadProducts(), loadMovements(), loadMismatch()]);
                 state.loading = false;
+                if (state.mismatch) renderShell();
                 paintStats();
                 paintPicker();
                 renderRows();
@@ -482,8 +510,9 @@
                 // the form is usable while the lists load: a phone on a slow
                 // connection sees the shape of the page immediately
                 renderShell();
-                await Promise.all([loadProducts(), loadMovements()]);
+                await Promise.all([loadProducts(), loadMovements(), loadMismatch()]);
                 state.loading = false;
+                if (state.mismatch) renderShell();   // the warning banner belongs to the drawn page
                 paintStats();
                 paintPicker();
                 renderRows();
