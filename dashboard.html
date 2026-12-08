@@ -227,7 +227,9 @@
             const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
             if (!s) return;
             if (!(await requirePermission("dashboard", "view"))) return;
-            Shell.set(Shell.loadingHTML());
+            /* no skeleton first: Shell.live() makes the FIRST read and draws the
+               page with it, so the dashboard is never a loader you then replace -
+               the skeleton only appears if the read is slow (see Shell.navigate) */
             try {
                 await Shell.live(LIVE_TABLES, async () => render(await loadAll()));
             } catch (err) {

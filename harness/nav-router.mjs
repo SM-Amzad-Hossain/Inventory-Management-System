@@ -548,10 +548,14 @@ console.log("\n== a click answers before the page has loaded ==");
   check("…and it says its page is coming", first.link.classList.contains("pending"));
   const bar = win.document.getElementById("navProgress");
   check("a bar runs under the top bar", !!bar && bar.classList.contains("on"));
+  /* the page that is open stays on screen while the next one is read: no
+     blank view, no loader flash on a switch */
   const v = win.document.getElementById("view").innerHTML;
-  check("the view shows the shape of a page, not the word Loading",
-    /class="sk"/.test(v) && /sk-bar/.test(v) &&
-    !/Loading/.test(win.document.getElementById("view").textContent || ""));
+  check("the page already on screen stays there while the next loads",
+    !/class="sk"/.test(v) && /#view|Recent invoices|Need reorder|dashboard/.test(v + " " + win.document.body.innerHTML) &&
+    /Dashboard/.test(win.document.getElementById("view").textContent || ""),
+    v.slice(0, 80));
+  check("…so nothing flashes a skeleton for a normal switch", !/class="sk"/.test(v));
   check("the page starts at the top straight away", win.__scrolledTo === 0, String(win.__scrolledTo));
   for (let i = 0; i < 20; i++) await tick(25);
   check("the bar stops when the page is on screen", !bar.classList.contains("on"));
@@ -580,6 +584,31 @@ console.log("\n== a click answers before the page has loaded ==");
   check("after the page is on screen the menu still shows that row",
     side2 !== side && side2.scrollTop > 0 && !!win.document.querySelector(".sidebar .nav-tab.active[data-nav-active='employees']"),
     "scrollTop " + side2.scrollTop);
+}
+
+console.log("\n== a slow navigation shows a skeleton, a quick one does not ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  /* hold the next page's file: the click is answered, the old page stays, and
+     only after 600ms does the skeleton take over */
+  const real = win.fetch;
+  let release;
+  const held = new Promise((r) => { release = r; });
+  win.fetch = async (href) => { if (/products\.html$/.test(href)) { await held; } return real(href); };
+  const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  win.document.querySelector('.nav-tab[data-nav-active="products"]').dispatchEvent(ev);
+  for (let i = 0; i < 8; i++) await tick(50);          /* 400ms: still the old page */
+  check("under half a second the old page is still drawn",
+    !/class="sk"/.test(win.document.getElementById("view").innerHTML) &&
+    /Dashboard/.test(win.document.getElementById("view").textContent || ""));
+  for (let i = 0; i < 8; i++) await tick(50);          /* 800ms: skeleton */
+  check("…after that a slow load shows the shape of a page",
+    /class="sk"/.test(win.document.getElementById("view").innerHTML) &&
+    !/Loading/.test(win.document.getElementById("view").textContent || ""));
+  release();
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("…and the real page replaces it", /Products/.test(win.document.getElementById("view").textContent || ""));
 }
 
 console.log("\n== the theme follows you from page to page ==");

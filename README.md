@@ -62,6 +62,13 @@ the drawer's pair is the one a thumb reaches. There is **no *System* group**: *U
 roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
 Settings is the single way in to both.
 
+**One load, like Settings.** Moving to another page does not blank the screen: the
+page you are on stays drawn until the next one has painted its first frame, exactly
+the way a Settings tab switches, and the small progress bar under the top bar says the
+click was taken. Only a load that takes longer than 600ms gets the skeleton, so a slow
+connection still shows something instead of a frozen page. The dashboard then keeps
+itself live from that single draw.
+
 **Live, not reloading.** The dashboard draws once and then stays live: it asks
 Supabase Realtime for the tables it reads (`Shell.live()` in `shell.js`) and redraws
 itself when one of them changes — a sale, a purchase, a payment, a stock move — with
