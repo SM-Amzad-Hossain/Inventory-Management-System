@@ -427,6 +427,7 @@ const Shell = {
     }
     window.__pageLeave = null;
     this._pageLangDraw = null;                 // the page that is leaving draws no more
+    this.unlive();                             // …and stops listening for changes
     this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
     if (v) v.innerHTML = this.loadingHTML();
     /* the menu answers the click at once: the entry turns and a small bar runs
@@ -872,6 +873,80 @@ const Shell = {
     if (typeof window.__pageRefresh === "function") {
       try { await window.__pageRefresh(); } catch (e) { reportError(e); }
     }
+  },
+
+  /* ------------------------------------------------------------- live data
+     One page is on screen at a time, and it is the only thing that reads. A
+     page that wants fresh data without a reload (and without asking again and
+     again) does:
+
+         async function draw() { Shell.set(htmlFor(await loadAll())); }
+         await Shell.live("dashboard", draw);
+
+     `live` draws once, then redraws when the database says a row changed -
+     Supabase Realtime on the tables named here. A burst of changes (a sale
+     touching products, stock_movements and sales) is one redraw, 400ms after
+     the last one, so a page never flickers its way through a transaction.
+     The channel is closed the moment the page leaves (or a new page claims it),
+     so nothing keeps listening for a page nobody is looking at, and a browser
+     without Realtime - or a database with it switched off - simply keeps the
+     one draw it made: the page still works, it just is not live. */
+  _live: { token: 0, channel: null, key: "", timer: null },
+
+  async live(key, draw) {
+    const tok = ++this._live.token;
+    const run = async () => {
+      try { await draw(); } catch (e) { reportError(e); }
+    };
+    await run();
+    if (tok !== this._live.token) return;          // the page left while drawing
+    this.unlive();
+    this._live.token = tok;
+    this._live.key = key;
+
+    const db = window.db || (typeof db !== "undefined" ? db : null);
+    const client = db && (db.channel ? db : db.client);
+    if (!client || !client.channel) return;        // no Realtime: the one draw stands
+    const tables = [].concat(key).filter(Boolean);
+    if (!tables.length) return;
+
+    let ch;
+    try {
+      ch = client.channel("page:" + tables.join(","));
+      tables.forEach((t) => {
+        ch.on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: t },
+          () => {
+            if (tok !== this._live.token) return;
+            clearTimeout(this._live.timer);
+            this._live.timer = setTimeout(() => {
+              if (tok === this._live.token) run();
+            }, 400);
+          }
+        );
+      });
+      await ch.subscribe();
+    } catch (e) {
+      /* an older client, or Realtime off: the page keeps what it drew */
+      return;
+    }
+    this._live.channel = ch;
+  },
+
+  /** Stop listening - a page calls this when it is replaced. */
+  unlive() {
+    const ch = this._live.channel;
+    this._live.channel = null;
+    clearTimeout(this._live.timer);
+    this._live.timer = null;
+    this._live.key = "";
+    if (!ch) return;
+    try {
+      const db = window.db || (typeof db !== "undefined" ? db : null);
+      const client = db && (db.channel ? db : db.client);
+      if (client && client.removeChannel) client.removeChannel(ch);
+    } catch (e) { /* already gone */ }
   },
 
   /**

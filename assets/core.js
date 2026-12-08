@@ -6,6 +6,8 @@ const { createClient } = supabase;
 const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true }
 });
+/* a page can reach the client it is given as `db` (Shell.live() listens on it) */
+if (typeof window !== "undefined") window.db = db;
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
