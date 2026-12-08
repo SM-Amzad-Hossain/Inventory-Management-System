@@ -5,16 +5,18 @@
      <script src="shell.js"></script> ... page script ...
      Shell.boot({ active: "products", title: "products.title" });
    ========================================================================== */
-/* The menu is WordPress' - Dashboard, a couple of shortcuts, then one tab per
-   section.
+/* The menu is a list of PAGES - one row, one page, one click.
 
-   * Dashboard is a plain link, the one page that is not inside a section.
+   * Dashboard is the first row.
    * QUICK is the pair a shop uses all day long - add a product and make a sale.
-     They stay one click away instead of being buried inside a section's tab,
-     exactly the way WordPress keeps "New post" out of the Posts submenu.
-   * NAV is the rest: a group is a tab, and opening it lists that section's
-     pages, the way Settings does it. `group` is the tab a page belongs to; the
-     tab is never a link itself. */
+     They stay one click away, exactly the way WordPress keeps "New post" out of
+     the Posts submenu.
+   * NAV is the rest: each row is a page (Inventory, People, Trading, Money,
+     Reports, HRM). There are no submenus any more: the page itself carries
+     tabs for its section (Products / Categories / Stock on the inventory page)
+     - see pageTabs() - so nothing is pushed two clicks away.
+   * Every row has its OWN icon: two rows with the same picture read as the same
+     thing, so a new section never repeats another's icon (see ICONS below). */
 /* Shortcuts, not a location: a shop adds a product and takes money all day, so
    those two pages sit one click from every screen instead of inside a section's
    tab. They are never marked "you are here" - the section tab says where you
@@ -26,26 +28,39 @@ const QUICK = [
 
 const NAV = [
   {
-    group: "nav.inventory",
-    icon: "box",
-    links: [
+    /* ONE page per section (`href`), and its one icon. `pages` are the pages
+       that belong to the same section: a section page links to them as its own
+       tabs, and the menu marks this row while any of them is open (see
+       belongs). No `pages` = a page that stands alone (Inventory, People). */
+    href: "products.html",
+    page: "products",
+    key: "nav.inventory",
+    icon: "layers",
+    module: "products",
+    pages: [
       { href: "products.html", key: "nav.products", icon: "box", active: "products", module: "products" },
       { href: "categories.html", key: "nav.categories", icon: "tag", active: "categories", module: "products" },
       { href: "stock.html", key: "nav.stock", icon: "stock", active: "stock", module: "products" }
     ]
   },
   {
-    group: "nav.parties",
-    icon: "users",
-    links: [
-      { href: "customers.html", key: "nav.customers", icon: "users", active: "customers", module: "parties" },
+    href: "customers.html",
+    page: "customers",
+    key: "nav.parties",
+    icon: "handshake",
+    module: "parties",
+    pages: [
+      { href: "customers.html", key: "nav.customers", icon: "handshake", active: "customers", module: "parties" },
       { href: "suppliers.html", key: "nav.suppliers", icon: "truck", active: "suppliers", module: "parties" }
     ]
   },
   {
-    group: "nav.trade",
-    icon: "store",
-    links: [
+    href: "sells.html",
+    page: "sells",
+    key: "nav.trade",
+    icon: "scale",
+    module: "sales",
+    pages: [
       { href: "purchases.html", key: "nav.purchases", icon: "cart", active: "purchases", module: "purchases" },
       { href: "sells.html", key: "nav.sells", icon: "receipt", active: "sells", module: "sales" },
       { href: "pos.html", key: "nav.pos", icon: "pos", active: "pos", module: "sales" },
@@ -53,9 +68,12 @@ const NAV = [
     ]
   },
   {
-    group: "nav.money",
+    href: "accounts.html",
+    page: "accounts",
+    key: "nav.money",
     icon: "wallet",
-    links: [
+    module: "accounts",
+    pages: [
       { href: "accounts.html", key: "nav.accounts", icon: "wallet", active: "accounts", module: "accounts" },
       { href: "transactions.html", key: "nav.transactions", icon: "receipt", active: "transactions", module: "accounts" },
       { href: "expenses.html", key: "nav.expenses", icon: "cart", active: "expenses", module: "accounts" },
@@ -63,26 +81,38 @@ const NAV = [
     ]
   },
   {
-    group: "nav.reports",
+    href: "reports.html",
+    page: "reports",
+    key: "nav.reports",
     icon: "chart",
-    links: [
+    module: "reports",
+    pages: [
       { href: "reports.html", key: "nav.profit", icon: "chart", active: "reports", module: "reports" },
       { href: "stock-report.html", key: "nav.stockReport", icon: "stock", active: "stock-report", module: "reports" }
     ]
   },
   {
-    group: "nav.hrm",
-    icon: "users",
-    links: [
+    href: "employees.html",
+    page: "employees",
+    key: "nav.hrm",
+    icon: "boxes",
+    module: "hrm",
+    pages: [
       { href: "employees.html", key: "nav.employees", icon: "users", active: "employees", module: "hrm" },
       { href: "attendance.html", key: "nav.attendance", icon: "check", active: "attendance", module: "hrm" },
       { href: "leaves.html", key: "nav.leaves", icon: "calendar", active: "leaves", module: "hrm" },
       { href: "payroll.html", key: "nav.payroll", icon: "wallet", active: "payroll", module: "payroll" }
     ]
   }
-  /* No system group: every page it held is a tab of Settings now, and
-     Settings itself is the first item of the foot block - see sideFoot(). */
+  /* No system group: Users & roles and Backup & activity are tabs of Settings
+     now, and Settings is the first item of the foot block - see sideFoot(). */
 ];
+
+/* Every row of the menu carries its own icon, and no two sections share one.
+   A section's page may reuse an icon inside its own section (Categories keeps
+   the tag, Payroll keeps the wallet): those rows never sit side by side in the
+   menu, because a section's pages are not in the menu any more. */
+const ICONS = NAV.map((g) => g.icon);
 
 /* The pages a menu click must open as a real visit, never as a tab: the public
    shop (its own header/footer, its own script, no #app) and the login page.
@@ -177,34 +207,20 @@ const Shell = {
     // a logo set in Settings -> Company profile; blank keeps the initials tile
     const logoUrl = String(s.logo_url || "").trim();
 
-    /* The menu is WordPress': Dashboard is the home row, every section
-       (Inventory, Parties, Trade, Money, Reports, HRM) is a row you open, and
-       the pages of that section appear DIRECTLY UNDER the row you clicked -
-       not in one shared panel at the bottom of the menu, where a click on
-       Inventory used to leave its pages next to HRM. Only one section is open
-       at a time, so the menu always stays a list of the sections plus the
-       pages of the one you are in. */
-    const groups = this.navGroups();
-    const current = this.groupOf(active, groups);
-    this.navTab = current.id;
-    const navHtml = groups
-      .map((g) => {
-        const on = g.id === current.id;
-        return (
-          '<div class="nav-sec' + (on ? " on" : "") + '" data-nav-sec="' + g.id + '">' +
-          '<button type="button" class="nav-tab' + (on ? " on" : "") + '" data-nav-group="' + g.id + '"' +
-          ' role="button" aria-expanded="' + (on ? "true" : "false") + '"' +
-          ' aria-controls="navPanel-' + g.id + '" tabindex="' + (on ? "0" : "-1") + '">' +
-          /* the row is an icon + its name, and nothing else: no page count, no
-             arrow. Every row of the menu carries the icon of what it opens. */
+    /* The menu is one row per PAGE: Dashboard, the two shortcuts and the six
+       sections (Inventory, People, Trading, Money, Reports, HRM). A row is an
+       icon and its name - no submenu, no arrow, no count - and every row has
+       its own icon. A section's other pages (Categories, Stock, POS, …) are
+       tabs on the page itself: see pageTabs(). */
+    const current = this.groupOf(active);
+    const navHtml = this.navGroups()
+      .map(
+        (g) =>
+          '<a class="nav-tab' + (current.page === g.page ? " active" : "") + '"' +
+          ' href="' + g.href + '" data-nav-active="' + g.page + '">' +
           '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[g.icon] || "") + "</span>" +
-          '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span>" +
-          "</button>" +
-          '<div class="nav-panel" id="navPanel-' + g.id + '" role="group" aria-label="' + esc(tr(g.key)) + '"' +
-          (on ? "" : " hidden") + ">" + this.navLinksHTML(g, active) + "</div>" +
-          "</div>"
-        );
-      })
+          '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span></a>"
+      )
       .join("");
     const quickHtml = this.navQuickHTML(active);
 
@@ -651,97 +667,71 @@ const Shell = {
     location.href = key;                        // nothing to restore: a real visit
   },
 
-  /* ------------------------------------------------------- the menu tabs
-     One group of the sidebar at a time. The groups are read from NAV and
-     filtered by permission, so a role that cannot see Sales does not get a
-     Trade tab with nothing in it.
+  /* ------------------------------------------------------------- the menu
+     One row per page. A section that owns several pages (Inventory: Products,
+     Categories, Stock) still gets ONE menu row: its own page carries the others
+     as tabs, and the row stays marked while any of them is open.
      ------------------------------------------------------------------ */
 
+  /** The rows of the menu, filtered by permission. `page` is where a click goes. */
   navGroups() {
-    return NAV.map((g, i) => ({
-      id: "g" + i,
-      key: g.group,
-      /* the section keeps its own icon; a group declared without one borrows the
-         icon of its first page, so every row of the menu opens with an icon */
-      icon: g.icon || (g.links[0] || {}).icon || "box",
-      links: g.links.filter((l) => !l.module || Perm.can(l.module, "view"))
-    })).filter((g) => g.links.length);
+    return NAV.map((g) => {
+      const pages = (g.pages || []).filter((l) => !l.module || Perm.can(l.module, "view"));
+      const allowed = !g.module || Perm.can(g.module, "view");
+      return {
+        id: g.page,
+        page: g.page,
+        href: g.href,
+        key: g.key,
+        icon: g.icon,
+        links: pages,
+        shown: allowed || pages.length > 0
+      };
+    }).filter((g) => g.shown);
   },
 
-  /**
-   * The tab of a page: "home" for the dashboard (the link above the tab strip),
-   * otherwise the section the page sits in. `active` may also be a section id
-   * (a tab clicked by hand), so the tab is what is asked for when it is one.
-   */
-  groupOf(active, groups) {
-    const list = groups || this.navGroups();
-    if (!active || active === "dashboard") return { id: "home", key: "nav.dashboard", links: [] };
-    const tab = list.find((g) => g.id === active);
-    if (tab) return tab;
+  /** The menu row a page belongs to (a section page marks its section's row). */
+  groupOf(active) {
+    const list = this.navGroups();
+    if (!active || active === "dashboard") return { page: "dashboard", key: "nav.dashboard", links: [] };
+    const own = list.find((g) => g.page === active);
+    if (own) return own;
     const hit = list.find((g) => g.links.some((l) => l.active === active));
-    return hit || list[0] || { id: "home", key: "nav.dashboard", links: [] };
+    return hit || { page: active, key: "", links: [] };
   },
 
   /**
-   * Open one section of the menu, or fold it shut. No page is opened and
-   * nothing is fetched: only the <aside> changes, which is why this is instant
-   * and why the page behind it keeps its place. Each section owns the list of
-   * its pages, sitting directly under its own row, so opening Inventory shows
-   * Inventory's pages there and nowhere else. "home" folds every section shut
-   * (the Dashboard row is the page you are on, not a section).
+   * The pages of the section a page is open in, as the tabs the page itself
+   * shows under its title: Products / Categories / Stock on Inventory, Sell /
+   * POS / Purchases / Shop orders on Trading. A section of one page (People)
+   * has nothing to tab, so nothing is drawn - the menu row already is the page.
    */
-  showNavGroup(id) {
-    if (id !== "home" && !this.navGroups().some((x) => x.id === id)) return;
-    this.navTab = id;
-    const side = $("sidebar");
-    if (!side) return;
-    side.querySelectorAll(".nav-sec").forEach((sec) => {
-      const on = sec.getAttribute("data-nav-sec") === id;
-      sec.classList.toggle("on", on);
-      const tab = sec.querySelector(".nav-tab");
-      const panel = sec.querySelector(".nav-panel");
-      if (tab) {
-        tab.classList.toggle("on", on);
-        tab.setAttribute("aria-expanded", on ? "true" : "false");
-        tab.tabIndex = on ? 0 : -1;
-      }
-      if (panel) panel.hidden = !on;
-    });
-    /* the Dashboard row reads as chosen only on the dashboard */
-    const active = this.pendingNav || this.active;
-    const home = $("navHome");
-    if (home) {
-      const dash = home.querySelector("a");
-      if (dash) dash.classList.toggle("active", active === "dashboard" && id === "home");
-    }
-    const panel = side.querySelector('.nav-sec.on .nav-panel');
-    const first = panel && (panel.querySelector("a.active") || panel.querySelector("a"));
-    if (first) this.revealNav(first);
-  },
-
-  /** One section's pages - the submenu that sits under its row. */
-  navLinksHTML(g, active) {
-    return g.links
+  pageTabs(active) {
+    const row = this.groupOf(active);
+    if (!row || !row.links || row.links.length < 2) return "";
+    const tabs = row.links
       .map(
         (l) =>
-          '<a href="' + l.href + '" data-nav-active="' + l.active + '"' +
-          (l.active === active ? ' class="active"' : "") + ">" +
+          '<a class="page-tab' + (l.active === active ? " on" : "") + '" href="' + l.href + '"' +
+          (l.active === active ? ' aria-current="page"' : "") + ' data-page-tab="' + l.active + '">' +
           (SVG[l.icon] || "") + "<span>" + esc(tr(l.key)) + "</span></a>"
       )
       .join("");
+    return (
+      '<nav class="page-tabs" aria-label="' + esc(tr(row.key)) + '">' +
+      '<div class="page-tabs-in">' + tabs + "</div></nav>"
+    );
   },
 
-  /** Which tab is open right now. */
-  currentNavGroup() {
-    const on = $("sidebar") && $("sidebar").querySelector(".nav-tab.on");
-    return on ? on.getAttribute("data-nav-group") : this.navTab || "home";
-  },
-
-  /** The tab of the page that is on screen (a menu click may load slowly). */
+  /** The row of the page on screen (a menu click may load slowly). */
   syncNavTab() {
-    const groups = this.navGroups();
-    const g = this.groupOf(this.pendingNav || this.active, groups);
-    if (g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
+    this.markNav(this.pendingNav || this.active);
+  },
+
+  /** Which menu row is marked right now. */
+  currentNavGroup() {
+    const on = $("sidebar") && $("sidebar").querySelector(".nav-tab.active");
+    return on ? on.getAttribute("data-nav-active") : "";
   },
 
   /** The sidebar entry a file belongs to (a page may say so itself). */
@@ -749,8 +739,11 @@ const Shell = {
     const copy = this.pageCopy(file);
     if (copy && copy.page && copy.page.active) return copy.page.active;
     const name = String(file).split("/").pop().replace(/\.html$/, "");
-    for (const g of NAV) for (const l of g.links) {
-      if (l.href.split(/[?#]/)[0] === name + ".html") return l.active;
+    const here = name + ".html";
+    for (const g of NAV) {
+      /* its own page first (the section's row), then any page of its section */
+      if (g.href === here) return g.page;
+      if (g.pages) for (const l of g.pages) if (l.href.split(/[?#]/)[0] === here) return l.active;
     }
     return name;
   },
@@ -796,11 +789,6 @@ const Shell = {
   /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
   markNav(active) {
     if (!active) return;
-    /* the tab of that page opens (the dashboard's own tab shows nothing), or the
-       menu would mark a row that is not in the panel on screen */
-    const g = this.groupOf(active);
-    if (g && g.id && g.id !== this.currentNavGroup()) this.showNavGroup(g.id);
-    else if (g && g.id === "home" && this.currentNavGroup() !== "home") this.showNavGroup("home");
     const home = $("navHome");
     if (home) {
       const dash = home.querySelector("a");
@@ -854,7 +842,8 @@ const Shell = {
 
   navLabel(active) {
     for (const g of NAV) {
-      for (const l of g.links) if (l.active === active) return tr(l.key);
+      if (g.pages) for (const l of g.pages) if (l.active === active) return tr(l.key);
+      if (g.page === active) return tr(g.key);
     }
     if (active === "settings") return tr("nav.settings");
     return "";
@@ -869,8 +858,12 @@ const Shell = {
   crumbs(active, titleKey) {
     const label = active ? this.navLabel(active) : "";
     if (!label) return esc(titleKey ? tr(titleKey) : "");
-    const group = (NAV.find((g) => g.links.some((l) => l.active === active)) || {}).group;
-    return (group ? esc(tr(group)) + ' <span class="crumb-sep">/</span> ' : "") + esc(label);
+    /* "Inventory / Products": the menu row (the page's section) then the page.
+       On a section's own page the two are the same word, so it is said once. */
+    const row = this.groupOf(active);
+    const section = row && row.key ? tr(row.key) : "";
+    if (!section || section === label) return esc(label);
+    return esc(section) + ' <span class="crumb-sep">/</span> ' + esc(label);
   },
 
   /** Re-read the open page: its data, not the document (a menu click on it). */
@@ -944,42 +937,9 @@ const Shell = {
     /* Every click inside the sidebar and the foot block arrives here, whether
        it hit a link or something inside it. `closest` walks up from whatever
        was clicked, and the <a> is the one that carries the href. */
-    side.addEventListener("keydown", (e) => {
-      const tab = e.target && e.target.closest ? e.target.closest(".nav-tab") : null;
-      if (!tab) return;
-      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-      const tabs = Array.from(side.querySelectorAll(".nav-tab"));
-      const i = tabs.indexOf(tab);
-      if (!step) {
-        if (e.key === "Home" || e.key === "End") {
-          e.preventDefault();
-          const next = e.key === "Home" ? tabs[0] : tabs[tabs.length - 1];
-          if (next) {
-            this.showNavGroup(next.getAttribute("data-nav-group"));
-            next.focus();
-          }
-        }
-        return;
-      }
-      e.preventDefault();
-      const next = tabs[(i + step + tabs.length) % tabs.length];
-      if (next) {
-        this.showNavGroup(next.getAttribute("data-nav-group"));
-        next.focus();
-      }
-    });
+    /* a menu row is a plain link: the click listener below opens its page with
+       no reload, and a keyboard user tabs through the rows like any links */
     side.addEventListener("click", (e) => {
-      /* a menu tab: switch the group, stay on the page */
-      const tab = e.target.closest ? e.target.closest(".nav-tab") : null;
-      if (tab && side.contains(tab)) {
-        e.preventDefault();
-        const id = tab.getAttribute("data-nav-group");
-        /* the open section clicked again folds back to the dashboard: one tap
-           away from home, without a link that is not a page */
-        this.showNavGroup(id === this.currentNavGroup() ? "home" : id);
-        tab.focus();
-        return;
-      }
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const node = e.target;
       const a = node && node.closest ? node.closest("a[href]") : null;
@@ -996,16 +956,16 @@ const Shell = {
   },
 
   /**
-   * The one permanent row of the menu: Dashboard. It is not a section, so it is
-   * not a tab - it sits above them, the way Settings' own header sits above its
-   * tabs, and it reads as chosen on the dashboard only.
+   * The first row of the menu: Dashboard. The same row as every other page -
+   * an icon and its name - and chosen only on the dashboard itself.
    */
   navHomeHTML(active) {
     if (!Perm.can("dashboard", "view")) return "";
     return (
-      '<a href="dashboard.html" data-nav-active="dashboard" class="nav-home-link' +
+      '<a href="dashboard.html" data-nav-active="dashboard" class="nav-tab-row' +
       (active === "dashboard" ? " active" : "") + '">' +
-      (SVG.dashboard || "") + "<span>" + esc(tr("nav.dashboard")) + "</span></a>"
+      '<span class="nav-tab-ico" aria-hidden="true">' + (SVG.dashboard || "") + "</span>" +
+      "<span>" + esc(tr("nav.dashboard")) + "</span></a>"
     );
   },
 
@@ -1023,8 +983,9 @@ const Shell = {
       items
         .map(
           (q) =>
-            '<a href="' + q.href + '" data-quick="' + q.href.split("#")[0] + '" class="nav-home-link">' +
-            (SVG[q.icon] || "") + "<span>" + esc(tr(q.key)) + "</span></a>"
+            '<a href="' + q.href + '" data-quick="' + q.href.split("#")[0] + '" class="nav-tab-row">' +
+            '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[q.icon] || "") + "</span>" +
+            "<span>" + esc(tr(q.key)) + "</span></a>"
         )
         .join("") +
       "</div>"
@@ -1044,10 +1005,31 @@ const Shell = {
     document.title = tr(key) + " - " + tr("app.name");
   },
 
-  /** Put HTML in the view area. */
-  set(html) {
+  /**
+   * Put HTML in the view area. The page's own section tabs (see pageTabs) are
+   * put on top of it, above the page head - one place, so every page of a
+   * section gets them without a line of its own. A page can opt out with
+   * `Shell.set(html, { tabs: false })` (a printable sheet, a POS screen).
+   */
+  set(html, opts) {
     const v = this.view();
-    if (v) v.innerHTML = html;
+    if (!v) return v;
+    const tabs = !opts || opts.tabs !== false ? this.pageTabs(this.active) : "";
+    v.innerHTML = tabs + html;
+    this.wirePageTabs(v);
     return v;
+  },
+
+  /** A section tab is a link like a menu row: it opens without a reload. */
+  wirePageTabs(root) {
+    if (!root || root.dataset.tabsWired === "1") return;
+    root.dataset.tabsWired = "1";
+    root.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest ? e.target.closest(".page-tab[href]") : null;
+      if (!a || !root.contains(a)) return;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      this.navigate(a.getAttribute("href"));
+    });
   }
 };
