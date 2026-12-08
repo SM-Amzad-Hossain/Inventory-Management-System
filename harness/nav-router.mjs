@@ -371,6 +371,16 @@ console.log("\n== the menu: one row per page, each with its own icon ==");
   check("every section row carries an icon", icons.every((x) => x.length > 40));
   check("…and no two rows repeat the same icon", new Set(icons).size === icons.length,
     String(new Set(icons).size) + " of " + icons.length);
+  /* People is a crowd, Customers is one head pair: two different marks */
+  const peopleRow = sections.find((a) => a.getAttribute("data-nav-active") === "customers");
+  check("People carries the many-users icon",
+    win.eval("NAV.find((g) => g.page === 'customers').icon") === "usersMany");
+  await state.click("customers");
+  const customerTab = doc.querySelector('.page-tab[data-page-tab="customers"]');
+  check("…and the Customers tab carries its own users icon",
+    !!customerTab && !!customerTab.querySelector("svg") &&
+    /circle/.test(customerTab.querySelector("svg").innerHTML) &&
+    customerTab.querySelector("svg").innerHTML !== peopleRow.querySelector(".nav-tab-ico svg").innerHTML);
   const nav = JSON.parse(win.eval("JSON.stringify(NAV.map((g) => [g.key, g.icon, g.page]))"));
   check("…the six icons are distinct in the menu data", new Set(nav.map((n) => n[1])).size === nav.length,
     nav.map((n) => n[1]).join(","));
@@ -419,14 +429,24 @@ console.log("\n== the menu: one row per page, each with its own icon ==");
     order.indexOf("navQuick") < order.findIndex((c) => /nav-tabs/.test(c)),
     order.join(" | "));
 
-  /* the CSS: one row look, and the section tabs of a page */
+  /* the CSS: the section tabs are Settings' rail, in both of its shapes */
   const css = read("assets/app.css").replace(/\n/g, " ");
-  check("a menu row and the section tab share the same family",
-    /\.page-tab\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/.test(css) &&
-    /\.page-tab\.on\s*\{[^}]*background:\s*var\(--brand-50\)/.test(css),
-    (css.match(/\.page-tab\.on\s*\{[^}]*\}/) || [""])[0]);
-  check("…the tab strip is a scrolling row, never a wrapped mess",
-    /\.page-tabs\s*\{[^}]*overflow-x:\s*auto/.test(css));
+  const rail = (css.match(/\.page-tabs\s*\{[^}]*\}/) || [""])[0];
+  check("the tabs sit in a white card, like the Settings rail",
+    /background:\s*var\(--surface\)/.test(rail) && /border:\s*1px solid var\(--line\)/.test(rail) &&
+    /border-radius:\s*var\(--radius\)/.test(rail), rail.slice(0, 160));
+  check("…with a small uppercase head, like the Settings rail's",
+    /\.page-tabs-head\s*\{[^}]*text-transform:\s*uppercase/.test(css) &&
+    /\.page-tabs-head\s*\{[^}]*font-size:\s*11px/.test(css));
+  const row = (css.match(/\.page-tab\s*\{[^}]*\}/) || [""])[0];
+  check("…a row with the left bar for the open one (the set-nav-link look)",
+    /border-inline-start:\s*2px solid transparent/.test(row) &&
+    /\.page-tab\.on\s*\{[^}]*border-inline-start-color:/.test(css) &&
+    /\.page-tab\.on\s*\{[^}]*var\(--brand-soft/.test(css),
+    row.slice(0, 160));
+  check("…and below 900px it turns into the swipeable bar Settings uses",
+    /@media \(max-width: 900px\)\s*\{[\s\S]{0,500}\.page-tabs\s*\{[^}]*flex-direction:\s*row[^}]*overflow-x:\s*auto/.test(css) &&
+    /\.page-tab\.on\s*\{[^}]*border-bottom-color:/.test(css));
 }
 
 console.log("\n== a click answers before the page has loaded ==");

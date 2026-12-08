@@ -47,10 +47,10 @@ const NAV = [
     href: "customers.html",
     page: "customers",
     key: "nav.parties",
-    icon: "handshake",
+    icon: "usersMany",
     module: "parties",
     pages: [
-      { href: "customers.html", key: "nav.customers", icon: "handshake", active: "customers", module: "parties" },
+      { href: "customers.html", key: "nav.customers", icon: "users", active: "customers", module: "parties" },
       { href: "suppliers.html", key: "nav.suppliers", icon: "truck", active: "suppliers", module: "parties" }
     ]
   },
@@ -719,6 +719,7 @@ const Shell = {
       .join("");
     return (
       '<nav class="page-tabs" aria-label="' + esc(tr(row.key)) + '">' +
+      '<div class="page-tabs-head">' + esc(tr(row.key)) + "</div>" +
       '<div class="page-tabs-in">' + tabs + "</div></nav>"
     );
   },
