@@ -205,20 +205,30 @@ p { margin: 0 0 10px; }
 /* the row you are on: the filled brand block, exactly like Dashboard's */
 .nav-tab.active, .nav-tab-row.active { background: var(--brand-600); color: #fff; }
 
-/* ---- the tabs of a page: Settings' own rail -----------------------------
+/* ---- the tabs of a page: Settings' own rail, beside the page --------------
    A section that owns several pages (Inventory: Products, Categories, Stock)
-   shows them here, above the page - and with exactly the look of the Settings
-   rail (`.set-nav`): a white card, a small uppercase head, one full-width row
-   per page and the open row tinted with the brand and marked by its left bar.
-   The same tab list is drawn on the page as a rail beside it from 901px and as
-   a swipeable bar above it below that - one component, two shapes, the way
-   Settings already behaves. */
+   draws them exactly like Settings draws its topics: a white card on the left
+   with a small uppercase head and one row per page, the open row tinted with
+   the brand and barred on its inline start. The page sits in the right column,
+   so the rail's card and the page's first card start on the same line and the
+   page is as wide as its content - the same .set-layout / .set-nav geometry.
+   Below 900px the rail becomes Settings' swipeable bar above the page. */
+.page-with-rail {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.page-rail-main { min-width: 0; }
 .page-tabs {
+  position: sticky;
+  inset-block-start: 66px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 8px;
-  margin: 0 0 16px;
+  margin: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -255,10 +265,14 @@ p { margin: 0 0 10px; }
   font-weight: 600;
 }
 .page-tab.on svg { opacity: 1; }
-/* below 900px the rail turns into the bar Settings uses: rows across the top,
-   a swipe away, the open one underlined instead of barred */
+/* below 900px: the rail goes above the page and turns into the bar Settings
+   uses - rows across the top, a swipe away, the open one underlined */
 @media (max-width: 900px) {
+  .page-with-rail { grid-template-columns: minmax(0, 1fr); }
   .page-tabs {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 6;
     flex-direction: row;
     gap: 6px;
     overflow-x: auto;
@@ -279,7 +293,7 @@ p { margin: 0 0 10px; }
   .page-tab.on { border-bottom-color: var(--brand-ink, var(--brand, #4338ca)); }
 }
 @media (hover: none) {
-  .page-tab { min-height: 44px; }
+  .page-tab { min-height: 40px; }
 }
 
 /* Dashboard: the home row above the sections, and a page row exactly like the
@@ -364,7 +378,6 @@ p { margin: 0 0 10px; }
      the top of the content all end on the same line (see --app-max/.content) */
   width: 100%;
   max-width: var(--app-max);
-   display:flex;
 }
 /* The row inside the bar. It takes the bar's width; padding-inline mirrors the
    content padding at every breakpoint, so the title's left edge sits exactly
