@@ -151,6 +151,17 @@ const Shell = {
   async boot(options = {}) {
     this.session = await requireLogin();
     if (!this.session) return null;
+    /* a page is booted once and then kept in hand (see revive): a second boot
+       of the same page - a click on the entry of the page that is open, a
+       history move back to it - is answered with the page that is already
+       drawn, not by clearing it and reading everything again */
+    const file = location.href.split(/[?#]/)[0];
+    if (this.revive(file)) {
+      this._navDone = true;
+      clearTimeout(this._slowTimer);
+      this.busy(false);
+      return this.session;
+    }
     // every page can be opened again without a reload (see Shell.navigate): the
     // page script of a returned-to page boots itself a second time, and it gets
     // a clean view instead of the one it rendered before it left.
@@ -321,12 +332,148 @@ const Shell = {
      work that way (one from another folder, or a public shop page with its own
      header) gets a real navigation. */
 
-  /** The view of this page, emptied for a fresh render (also when the page is
-      opened again through a menu click: it mounts itself into the view). */
+/** The view of this page, emptied for a fresh render (also when the page is
+      opened again through a menu click: it mounts itself into the view). The
+      page that was on screen is kept first (see park()), so it can come back. */
   paintView() {
     const v = this.view();
     if (!v) return;
+    this.park();
     v.innerHTML = "";
+  },
+
+  /* ------------------------------------------------- the pages kept in hand
+     Settings keeps its panels: `hidden` on the one you are not looking at, and
+     a tab click is a class change. A section behaves the same now - the page
+     you leave is not thrown away, it is put aside whole (its markup, its
+     listeners, its scroll place), and coming back puts the same thing back.
+     That is the whole difference between "a load" and "a tab": one visit, one
+     read, one draw - and every later click between the tabs of a section is a
+     swap of two elements, with no request and no redraw anywhere.
+
+     The copy is held OUT of the document (a detached node), so it cannot
+     answer to an id, be found by a selector, or catch a style: a parked page
+     is invisible to everything until it is put back.
+     ------------------------------------------------------------------ */
+
+  /** The pages put aside, by file. On the window like `pages`, so a second
+      copy of this file shares one store. */
+  get kept() {
+    if (!window.__imsKept) window.__imsKept = { byFile: {}, order: [] };
+    return window.__imsKept;
+  },
+
+  /** What belongs to the page on screen, to give it back when it returns. */
+  snapshot() {
+    return {
+      active: this.active,
+      title: this.title,
+      options: this._options || {},
+      langDraw: this._pageLangDraw || null,
+      refresh: window.__pageRefresh || null,
+      leave: window.__pageLeave || null,
+      resume: window.__pageResume || null,
+      live: this._live.page || null,
+      scroll: window.scrollY || 0
+    };
+  },
+
+  /**
+   * Put the page that is on screen aside - still drawn, still alive - under the
+   * file it came from. A view with nothing in it (or a skeleton on its way in)
+   * is not worth keeping: that page is simply re-read on its next visit.
+   */
+  park() {
+    const v = this.view();
+    if (!v || !this.activeHref || !v.firstElementChild) return;
+    const file = this.activeHref.split(/[?#]/)[0];
+    if (!file || v.querySelector(".sk")) return;
+    const box = document.createElement("div");
+    box.className = "page-kept";
+    while (v.firstChild) box.appendChild(v.firstChild);
+    const kept = this.kept;
+    delete kept.byFile[file];                    // one copy: the last visit wins
+    kept.byFile[file] = { file, node: box, snap: this.snapshot() };
+    kept.order = kept.order.filter((f) => f !== file).concat(file);
+    /* a long session keeps the last few pages, not every page ever opened */
+    while (kept.order.length > 8) {
+      const gone = kept.order.shift();
+      delete kept.byFile[gone];
+    }
+  },
+
+  /** The page that was drawn for `file`, put aside, or null. */
+  keptCopy(file) {
+    const rec = this.kept.byFile[file];
+    return rec && rec.node && rec.node.firstElementChild ? rec : null;
+  },
+
+  /**
+   * Put a page that is already drawn back on screen and make it the open one -
+   * no fetch, no script, no read: the same DOM, the same listeners, the same
+   * scroll place - the way Settings shows a panel it kept. Returns false when
+   * there is nothing to bring back (the first visit); then it loads as usual.
+   */
+  revive(file) {
+    const v = this.view();
+    const rec = this.keptCopy(file);
+    if (!v || !rec) return false;
+    this.park();                                 // the page on screen is kept too
+    while (rec.node.firstChild) v.appendChild(rec.node.firstChild);
+    delete this.kept.byFile[file];
+    this.kept.order = this.kept.order.filter((f) => f !== file);
+
+    /* the page is not a stranger: its own callbacks are handed back to it, it
+       is told it is on screen again, and the shell follows it (menu, title,
+       language, crumb) without running a line of its script */
+    const snap = rec.snap || {};
+    this.active = snap.active || this.active;
+    this.title = snap.title || this.title;
+    this._options = snap.options || this._options;
+    this._pageLangDraw = snap.langDraw || null;
+    window.__pageRefresh = snap.refresh || null;
+    window.__pageLeave = snap.leave || null;
+    window.__pageResume = snap.resume || null;
+    this._live.page = snap.live || null;
+    if (typeof window.__pageResume === "function") {
+      try { window.__pageResume(); } catch (e) { /* a page that does not listen */ }
+    }
+    /* a page that was live is live again: the channel is reopened for its
+       tables, and it redraws itself from the database - quietly (no skeleton,
+       no scroll, no flash), the same way a change from another device would */
+    const livePage = this._live.page;
+    if (livePage) {
+      const tok = ++this._live.token;
+      this._live.key = livePage.key;
+      this.subscribe(livePage.key, tok).then(() => {
+        if (tok !== this._live.token) return;
+        clearTimeout(this._live.timer);
+        this._live.timer = setTimeout(() => {
+          if (tok !== this._live.token) return;
+          this._live.timer = null;
+          Promise.resolve().then(() => livePage.draw()).catch((e) => reportError(e));
+        }, 250);
+      });
+    }
+
+    if (snap.title) this.setTitle(snap.title);
+    else {
+      const page = (this.pageCopy(file) || {}).page || {};
+      if (page.title) this.setTitle(page.title);
+      else if (page.docTitle) {
+        const el = $("topTitle");
+        if (el) el.textContent = page.docTitle.replace(/\s*-\s*Inventory$/, "");
+        document.title = page.docTitle;
+      }
+    }
+    const lang = document.getElementById("langSelect");
+    if (lang) lang.value = currentLang();
+    applyLang();
+    this.paintCrumb(this.active);
+    this.markNav(this.active);
+    this._reviveScroll = snap.scroll || 0;
+    this._keptSwap = true;
+    return true;
   },
 
   /**
@@ -377,8 +524,25 @@ const Shell = {
   },
 
   /**
-   * Open `href` the way a tab would: fetch the page, swap the view, run its
-   * script. `push:false` is a history move (the address is already right).
+   * Open `href` the way a SETTINGS TAB would - once, then never again.
+   *
+   * A section's tabs are one page's panels, not four documents: the first time
+   * a tab is opened its page is read and drawn; going back to a tab that was
+   * already drawn puts the SAME DOM back on screen, exactly as Settings keeps
+   * its panels and only flips `hidden`. Nothing is fetched, nothing is
+   * re-read from the database, nothing is redrawn - so a click between tabs
+   * cannot be a "load" at all, it is a swap of two elements.
+   *
+   * The kept copy is put aside as a whole node, still alive, so the page's own
+   * listeners (a search box that is typing, a form half filled, a scroll
+   * position) are still the ones in charge when it comes back, and the page
+   * script is not run a second time (that would redeclare its names).
+   *
+   * A menu row that is NOT a tab (Dashboard from Settings, a section from
+   * another section) is a different page and runs normally: it draws itself
+   * once, and `Shell.refresh()` still refreshes it from the sidebar.
+   *
+   * `push:false` is a history move (the address is already right).
    */
   async navigate(href, { push = true } = {}) {
     let url;
@@ -407,8 +571,10 @@ const Shell = {
     const sameFile = there === openFile;
     const v = this.view();
 
-    // a click on the page already open goes to its top and re-reads its data:
-    // the same page in a tab switcher, but never a stale list
+    // a click on the page already open is a click on the tab that is already on:
+    // it goes to the top and nothing else - a page is read once per visit, and
+    // this is the same visit (the data is live, see Shell.live(); a page that is
+    // not live is refreshed when it is opened again from another page)
     if (sameFile) {
       if (!push) return;
       if (url.hash && document.getElementById(url.hash.slice(1))) {
@@ -416,20 +582,25 @@ const Shell = {
       } else if (v) {
         try { v.scrollIntoView({ block: "start" }); } catch (e) { window.scrollTo(0, 0); }
       }
-      await this.refresh();
       return;
     }
 
     // 1. away: the current page says goodbye (it stops its timers, forgets
     //    its handlers) and the view shows the click was taken
     this._navDone = false;
+    /* the page that is leaving is put aside FIRST, while it is still whole: its
+       callbacks, its live channel and its scroll place belong to the copy that
+       will come back (see revive) - they are forgotten only after this */
+    this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
+    this.park();
     if (this.active && typeof window.__pageLeave === "function") {
       try { window.__pageLeave(); } catch (e) { /* a page that does not listen */ }
     }
     window.__pageLeave = null;
+    window.__pageRefresh = null;
     this._pageLangDraw = null;                 // the page that is leaving draws no more
     this.unlive();                             // …and stops listening for changes
-    this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
+    this._live.page = null;
     /* No skeleton here. The page that is on screen STAYS on screen until the
        next one has drawn its first frame (its script swaps the view itself) -
        switching a tab must not blank the page and flash a loader; that is what
@@ -439,7 +610,7 @@ const Shell = {
     this._slowTimer = setTimeout(() => {
       const view = this.view();
       if (!view || this._navDone) return;
-      if (view.innerHTML === this.savingView.html) view.innerHTML = this.loadingHTML();
+      view.innerHTML = this.loadingHTML();      // the page that was there is kept (park())
     }, 600);
     /* the menu answers the click at once: the entry turns and a small bar runs
        under the top bar until the page is on screen - a page that loads after
@@ -489,6 +660,21 @@ const Shell = {
     //    they boot, load their data and render into the (now empty) view
     const token = (this._navToken || 0) + 1;
     this._navToken = token;
+    /* back to a tab that is already drawn: put it back, do not load it again */
+    if (this.revive(there)) {
+      this.lastNav = { key, file, at: Date.now(), kept: true };
+      window.scrollTo(0, 0);
+      this.activeHref = url.href;
+      this._navDone = true;
+      clearTimeout(this._slowTimer);
+      this._slowTimer = 0;
+      this.pendingNav = "";
+      this.markNav(this.active);
+      this.busy(false);
+      this.appear();
+      if (this.onNavigated) this.onNavigated(url);
+      return;
+    }
     this.paintView();                          // a fresh view for the new page
     try {
       await this.runPageFiles(this.pageCopy(there), url.href);
@@ -676,6 +862,13 @@ const Shell = {
     this.busy(false);
     const kept = this.savingView;
     const v = this.view();
+    /* the page that was put aside comes straight back (a tab that did not
+       switch, not a shell that emptied itself) */
+    const file = this.activeHref ? this.activeHref.split(/[?#]/)[0] : "";
+    if (file && this.revive(file)) {
+      reportError(err);
+      return;
+    }
     if (v && kept && kept.html) {
       v.innerHTML = kept.html;
       this.markNav(kept.active);                // the menu says the page that is really open
@@ -793,6 +986,10 @@ const Shell = {
     document.body.classList.remove("view-in");
     void document.body.offsetWidth;            // restart the animation
     document.body.classList.add("view-in");
+    /* a page brought back from the deck is already "there": it must not make
+       the same entrance a freshly loaded page makes */
+    document.body.classList.toggle("kept-swap", !!this._keptSwap);
+    this._keptSwap = false;
   },
 
   /** A running bar under the top bar while a page is on its way. */
@@ -908,7 +1105,7 @@ const Shell = {
      so nothing keeps listening for a page nobody is looking at, and a browser
      without Realtime - or a database with it switched off - simply keeps the
      one draw it made: the page still works, it just is not live. */
-  _live: { token: 0, channel: null, key: "", timer: null },
+  _live: { token: 0, channel: null, key: "", timer: null, page: null },
 
   async live(key, draw) {
     const tok = ++this._live.token;
@@ -917,16 +1114,35 @@ const Shell = {
     };
     await run();
     if (tok !== this._live.token) return;          // the page left while drawing
-    this.unlive();
+    /* what a return to this page needs: its tables and its one draw. A tab
+       switch puts the page aside and takes it back (revive), so the channel is
+       reopened for it without a line of its script running again. */
+    this.unlive();                                 // the last page's channel goes
     this._live.token = tok;
     this._live.key = key;
+    this._live.page = { key, draw };               // this page is the live one
+    await this.subscribe(key, tok);
+  },
 
-    const db = window.db || (typeof db !== "undefined" ? db : null);
-    const client = db && (db.channel ? db : db.client);
+  /** The client, if this build of supabase-js can listen at all. */
+  liveClient() {
+    const c = window.db || (typeof db !== "undefined" ? db : null);
+    return c && (c.channel ? c : c.client) || null;
+  },
+
+  /** Listen on the tables of `key`; a change calls the page that is on screen. */
+  async subscribe(key, tok) {
+    const client = this.liveClient();
     if (!client || !client.channel) return;        // no Realtime: the one draw stands
     const tables = [].concat(key).filter(Boolean);
     if (!tables.length) return;
-
+    const run = () => {
+      const page = this._live.page;
+      if (tok !== this._live.token || !page) return;
+      Promise.resolve()
+        .then(() => page.draw())
+        .catch((e) => reportError(e));
+    };
     let ch;
     try {
       ch = client.channel("page:" + tables.join(","));
@@ -945,7 +1161,10 @@ const Shell = {
       });
       await ch.subscribe();
     } catch (e) {
-      /* an older client, or Realtime off: the page keeps what it drew */
+      return;                                      // older client: keep what was drawn
+    }
+    if (tok !== this._live.token) {                 // the page left while subscribing
+      try { if (client.removeChannel) client.removeChannel(ch); } catch (e) { /* gone */ }
       return;
     }
     this._live.channel = ch;
@@ -955,13 +1174,13 @@ const Shell = {
   unlive() {
     const ch = this._live.channel;
     this._live.channel = null;
+    this._live.page = null;
     clearTimeout(this._live.timer);
     this._live.timer = null;
     this._live.key = "";
     if (!ch) return;
     try {
-      const db = window.db || (typeof db !== "undefined" ? db : null);
-      const client = db && (db.channel ? db : db.client);
+      const client = this.liveClient();
       if (client && client.removeChannel) client.removeChannel(ch);
     } catch (e) { /* already gone */ }
   },

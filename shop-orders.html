@@ -581,6 +581,9 @@
         // Re-open this page from the sidebar: re-read the orders, no reload
         let leaving = false;
         window.__pageLeave = () => { leaving = true; };
+        /* the page comes back from the deck (Shell.revive): it is on screen
+           again, so a refresh it was told to ignore now counts */
+        window.__pageResume = () => { leaving = false; };
         window.__pageRefresh = async () => {
             if (leaving) return;
             await reload();
