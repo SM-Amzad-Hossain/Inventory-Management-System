@@ -62,39 +62,38 @@ the drawer's pair is the one a thumb reaches. There is **no *System* group**: *U
 roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
 Settings is the single way in to both.
 
-**The menu is WordPress'**: *Dashboard* is the one plain link, then two shortcuts,
-then one row per section — and a section's pages open **directly under the row you
-clicked**, the way WordPress opens *Posts* under *Posts*.
+**The menu is one row per page** — the whole nav is a flat list, and every row is a
+page you open in one click. There are no submenus left in the sidebar.
 
-1. **Dashboard** — a page, not a section, so it sits above everything as a plain row.
+1. **Dashboard** — the first row.
 2. **Add product · New sell** — the two things a shop does all day. They stay one
-   click from every screen (the product-add form and the POS-style sale page) instead
-   of disappearing inside a section, the way WordPress keeps *New post* out of the
-   *Posts* submenu. *Add product* is `products.html#new`, a real address, so a
-   bookmark or a reload opens the same empty form.
-3. **Six sections** (Inventory, Parties, Trade, Money, Reports, HRM) — one row each,
-   and the row *contains* its own submenu: opening Inventory slides Inventory's pages
-   out underneath that row (indented off a hairline rail, so they read as its
-   children), and no page loads. Only one section is open at a time — opening HRM
-   folds Inventory shut, so the pages you see always belong to the row above them and
-   never sit at the foot of the menu next to an unrelated section. Clicking the open
-   section again folds its list shut. A role that cannot see a section loses its row
-   (and an empty row is never drawn).
+   click from every screen (the product-add form and the POS-style sale page).
+   *Add product* is `products.html#new`, a real address, so a bookmark or a reload
+   opens the same empty form.
+3. **Six sections, six rows, six pages** — Inventory (`products.html`), People
+   (`customers.html`), Trading (`sells.html`), Money (`accounts.html`), Reports
+   (`reports.html`), HRM (`employees.html`). A role that cannot see a section loses
+   its row.
 
-   **Every row is the same row** — Dashboard, the two shortcuts, the six sections and
-   the pages inside them share one soft rounded row: same type, same padding, same
-   hover, and the same filled brand block for the row you are on. Nothing is a
-   caption, nothing is a footnote, and there is no left border / inset bar anywhere.
+**Every row is the same row** (`.nav-tab`, and `.nav-tab-row` for Dashboard and the
+shortcuts): one soft rounded row, same type, same padding, same hover
+(`rgba(148,163,184,.12)`), and the same filled brand block for the row you are on.
+A row is its **icon and its name, nothing else** — no page count, no arrow/caret, no
+left border or inset bar, no uppercase caption.
 
-   A row is its **icon and its name, nothing else**: every row opens with the icon of
-   what it opens (a section keeps its own; a group without one borrows its first
-   page's), and there is no page count and no arrow/caret anywhere in the menu.
+**No two rows repeat an icon.** Each section has its own mark in `NAV[].icon`
+(Inventory = layers, People = handshake, Trading = scale, Money = wallet, Reports =
+chart, HRM = boxes); Dashboard and the two shortcuts have theirs. The four new marks
+(`layers`, `handshake`, `scale`, `boxes`) live in `SVG` in `core.js`, in the same
+family as the rest.
 
-   A section's pages open directly under its row, indented by padding alone (no rail
-   line), so the submenu reads as the same menu one step in. Clicking the section
-   again folds it shut; clicking a page opens it without a reload. Every row is a
-   44px thumb target on a touch screen, and the opened list's 3px glide is off for
-   `prefers-reduced-motion`.
+**A section's other pages are tabs on the page itself.** Inventory owns Products,
+Categories and Stock: the page shows them as a tab strip under the top bar
+(`Shell.pageTabs()` → `.page-tabs`, drawn by `Shell.set()` for every page of a
+multi-page section), and the menu keeps marking the section's single row while any of
+them is open. Each tab is a link, so it opens without a reload, and its icon is the
+page's own. The top bar reads *section / page* (*Inventory / Categories*) and says the
+word once when it would otherwise repeat.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces
