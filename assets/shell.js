@@ -422,6 +422,7 @@ const Shell = {
 
     // 1. away: the current page says goodbye (it stops its timers, forgets
     //    its handlers) and the view shows the click was taken
+    this._navDone = false;
     if (this.active && typeof window.__pageLeave === "function") {
       try { window.__pageLeave(); } catch (e) { /* a page that does not listen */ }
     }
@@ -429,7 +430,17 @@ const Shell = {
     this._pageLangDraw = null;                 // the page that is leaving draws no more
     this.unlive();                             // …and stops listening for changes
     this.savingView = { active: this.active, html: v ? v.innerHTML : "" };
-    if (v) v.innerHTML = this.loadingHTML();
+    /* No skeleton here. The page that is on screen STAYS on screen until the
+       next one has drawn its first frame (its script swaps the view itself) -
+       switching a tab must not blank the page and flash a loader; that is what
+       Settings already felt like. Only a navigation that takes longer than a
+       blink shows the skeleton, so a slow network still gets an answer. */
+    clearTimeout(this._slowTimer);
+    this._slowTimer = setTimeout(() => {
+      const view = this.view();
+      if (!view || this._navDone) return;
+      if (view.innerHTML === this.savingView.html) view.innerHTML = this.loadingHTML();
+    }, 600);
     /* the menu answers the click at once: the entry turns and a small bar runs
        under the top bar until the page is on screen - a page that loads after
        the click is not a page that ignored the click */
@@ -494,6 +505,9 @@ const Shell = {
     }
     window.scrollTo(0, 0);
     this.activeHref = url.href;
+    this._navDone = true;
+    clearTimeout(this._slowTimer);
+    this._slowTimer = 0;
     this.pendingNav = "";                      // the row shows as the open one only
     this.markNav(this.active);                 // …and its group tab opens with it
     this.busy(false);                          // the page is on screen: bar off
@@ -656,6 +670,9 @@ const Shell = {
   /** A navigation that failed: put the old page back and let the browser do it. */
   failNavigation(key, err) {
     this.pendingNav = "";
+    this._navDone = true;
+    clearTimeout(this._slowTimer);
+    this._slowTimer = 0;
     this.busy(false);
     const kept = this.savingView;
     const v = this.view();
