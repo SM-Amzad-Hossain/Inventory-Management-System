@@ -27,7 +27,8 @@
             customerId: "",
             paymentMethod: "cash",
             discount: 0,
-            cashIn: 0
+            cashIn: 0,
+            saving: false
         };
 
         const subtotal = () => r2(state.cart.reduce((a, l) => a + l.total, 0));
@@ -244,6 +245,8 @@
             const t = total();
             const method = num(state.cashIn) > 0 ? "cash" : "credit";
             const btn = $("chargeBtn");
+            if (state.saving) return;              // one sale per tap, even on a slow line
+            state.saving = true;
             btn.disabled = true;
             try {
                 const cust = state.customers.find((c) => String(c.id) === String(state.customerId));
@@ -258,13 +261,14 @@
                     note: null,
                     date: todayISO()
                 };
+                /* one number per line: the quantity shown in the cart */
                 const items = state.cart.map((l) => ({
                     product_id: l.product_id,
                     sku: l.sku,
                     name: l.name,
-                    qty: l.qty,
-                    price: l.price,
-                    total: l.total
+                    qty: num(l.qty),
+                    price: num(l.price),
+                    total: r2(num(l.qty) * num(l.price))
                 }));
                 // kept as a retry: the stock-CHECK card can fix the rule and
                 // write this very cart, so the cashier does not start over
@@ -284,6 +288,7 @@
             } catch (err) {
                 reportError(err);
             } finally {
+                state.saving = false;
                 btn.disabled = false;
             }
         }
