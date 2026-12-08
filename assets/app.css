@@ -205,44 +205,82 @@ p { margin: 0 0 10px; }
 /* the row you are on: the filled brand block, exactly like Dashboard's */
 .nav-tab.active, .nav-tab-row.active { background: var(--brand-600); color: #fff; }
 
-/* ---- the tabs of a page ------------------------------------------------
+/* ---- the tabs of a page: Settings' own rail -----------------------------
    A section that owns several pages (Inventory: Products, Categories, Stock)
-   shows them as these tabs at the top of the page - the same place a browser
-   puts tabs, above the page's own title, so the menu can stay one row per
-   section and nothing is pushed two clicks away. Same family as the menu: an
-   icon and a name; the open one is a filled brand chip with a small underline.
-   A section of one page (People) has none: nothing to tab. */
+   shows them here, above the page - and with exactly the look of the Settings
+   rail (`.set-nav`): a white card, a small uppercase head, one full-width row
+   per page and the open row tinted with the brand and marked by its left bar.
+   The same tab list is drawn on the page as a rail beside it from 901px and as
+   a swipeable bar above it below that - one component, two shapes, the way
+   Settings already behaves. */
 .page-tabs {
   display: flex;
-  margin: 0 0 14px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  margin: 0 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
 }
-.page-tabs::-webkit-scrollbar { display: none; }
-.page-tabs-in { display: flex; gap: 4px; padding-bottom: 6px; min-width: 0; }
+.page-tabs-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 10px 8px;
+}
+.page-tabs-in { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .page-tab {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 11px;
-  border-radius: var(--radius-sm);
-  color: #475569;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #334155;
   font-size: 13px;
   font-weight: 500;
-  white-space: nowrap;
+  border-inline-start: 2px solid transparent;
   text-decoration: none;
   transition: background .12s ease, color .12s ease;
 }
-.page-tab svg { width: 15px; height: 15px; flex: 0 0 15px; opacity: .7; }
+.page-tab svg { width: 16px; height: 16px; flex: 0 0 16px; opacity: .7; }
 .page-tab:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .page-tab.on {
-  background: var(--brand-50);
-  color: var(--brand);
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  border-inline-start-color: var(--brand-ink, var(--brand, #4338ca));
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--brand);
 }
 .page-tab.on svg { opacity: 1; }
+/* below 900px the rail turns into the bar Settings uses: rows across the top,
+   a swipe away, the open one underlined instead of barred */
+@media (max-width: 900px) {
+  .page-tabs {
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .page-tabs::-webkit-scrollbar { display: none; }
+  .page-tabs-head { display: none; }
+  .page-tabs-in { flex-direction: row; gap: 6px; }
+  .page-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-inline-start: 0;
+    border-bottom: 2px solid transparent;
+    padding: 8px 12px;
+  }
+  .page-tab.on { border-bottom-color: var(--brand-ink, var(--brand, #4338ca)); }
+}
+@media (hover: none) {
+  .page-tab { min-height: 44px; }
+}
 
 /* Dashboard: the home row above the sections, and a page row exactly like the
    rest (the shared `.nav-tab-row` rules above draw it). */
@@ -1440,8 +1478,7 @@ td.empty {
   /* every row of the menu is the same row, so every row is a 44px thumb
      target on a touch screen - Dashboard, a shortcut, a section, a page */
   .nav-tab,
-  .nav-tab-row,
-  .page-tab { min-height: 44px; }
+  .nav-tab-row { min-height: 44px; }
   .btn { padding: 10px 15px; }
   .btn-sm { padding: 8px 11px; }
   .icon-btn { padding: 8px; }

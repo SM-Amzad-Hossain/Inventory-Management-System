@@ -82,18 +82,22 @@ A row is its **icon and its name, nothing else** — no page count, no arrow/car
 left border or inset bar, no uppercase caption.
 
 **No two rows repeat an icon.** Each section has its own mark in `NAV[].icon`
-(Inventory = layers, People = handshake, Trading = scale, Money = wallet, Reports =
-chart, HRM = boxes); Dashboard and the two shortcuts have theirs. The four new marks
-(`layers`, `handshake`, `scale`, `boxes`) live in `SVG` in `core.js`, in the same
-family as the rest.
+(Inventory = layers, People = a crowd of users, Trading = scale, Money = wallet,
+Reports = chart, HRM = boxes); Dashboard and the two shortcuts have theirs. The new
+marks (`layers`, `usersMany`, `scale`, `boxes`) live in `SVG` in `core.js`, in the
+same family as the rest. *Customers* keeps the plain two-head users icon, so People
+and Customers are told apart at a glance.
 
-**A section's other pages are tabs on the page itself.** Inventory owns Products,
-Categories and Stock: the page shows them as a tab strip under the top bar
-(`Shell.pageTabs()` → `.page-tabs`, drawn by `Shell.set()` for every page of a
-multi-page section), and the menu keeps marking the section's single row while any of
-them is open. Each tab is a link, so it opens without a reload, and its icon is the
-page's own. The top bar reads *section / page* (*Inventory / Categories*) and says the
-word once when it would otherwise repeat.
+**A section's other pages are tabs on the page itself — drawn as Settings' rail.**
+Inventory owns Products, Categories and Stock: the page shows them with the exact look
+of the Settings section list (`.set-nav`): a white card, a small uppercase head, one
+full-width row per page, and the open row tinted with the brand and barred on its
+inline start. Below 900px the same list becomes the swipeable bar Settings uses, with
+an underline on the open row. It is `Shell.pageTabs()` → `.page-tabs`, put on every page
+of a multi-page section by `Shell.set()`, and the menu keeps marking the section's
+single row while any of them is open. Each tab is a link, so it opens without a reload,
+and its icon is the page's own. The top bar reads *section / page*
+(*Inventory / Categories*) and says the word once when it would otherwise repeat.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces
