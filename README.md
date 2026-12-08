@@ -62,12 +62,18 @@ the drawer's pair is the one a thumb reaches. There is **no *System* group**: *U
 roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
 Settings is the single way in to both.
 
-**One load, like Settings.** Moving to another page does not blank the screen: the
-page you are on stays drawn until the next one has painted its first frame, exactly
-the way a Settings tab switches, and the small progress bar under the top bar says the
-click was taken. Only a load that takes longer than 600ms gets the skeleton, so a slow
-connection still shows something instead of a frozen page. The dashboard then keeps
-itself live from that single draw.
+**One load, like Settings.** A section's tabs are panels, not documents: the page you
+leave is not thrown away, it is put aside whole (`Shell.park()` — its markup, its
+listeners, its scroll place) and coming back is the same panel put back
+(`Shell.revive()`). So the first visit of a tab reads and draws it, and every later
+click between the tabs of a section is a swap: no fetch, no database read, no redraw,
+no entrance animation — exactly what a Settings topic does. The small progress bar
+under the top bar still answers a click that opens a page that *is* new. Only a load
+that takes longer than 600ms gets the skeleton, so a slow connection still shows
+something instead of a frozen page. The pages put aside are kept out of the document
+(a detached node), so they cannot answer to an id or catch a style, and at most eight
+are kept — the oldest goes when a ninth is opened. The dashboard stays live from its
+one draw.
 
 **Live, not reloading.** The dashboard draws once and then stays live: it asks
 Supabase Realtime for the tables it reads (`Shell.live()` in `shell.js`) and redraws

@@ -537,6 +537,12 @@ body.view-in .content { animation: view-in .18s ease-out; }
    `none`, so both fill the window at every width and the two can never end on
    different lines. The padding still shrinks at the breakpoints below. */
 .content { padding: 20px; max-width: var(--app-max); width: 100%; }
+/* ---- the pages kept in hand: a section's tabs are panels, not documents.
+   The page you leave is put aside (out of the document entirely, see
+   Shell.park()), and coming back is a move the other way - no load, no redraw.
+   A page that comes back is there already: no entry animation, because that
+   is exactly what made a tab switch feel like a page load. */
+body.view-in.kept-swap .content { animation: none; }
 
 .page-head {
   display: flex;

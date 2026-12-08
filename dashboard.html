@@ -212,6 +212,9 @@
             }
         }
         window.__pageLeave = () => { leaving = true; };
+        /* the page comes back from the deck (Shell.revive): it is on screen
+           again, so a refresh it was told to ignore now counts */
+        window.__pageResume = () => { leaving = false; };
         window.__pageRefresh = refreshPage;
 
         /* One draw, then live: Shell.live() renders the page once and redraws it

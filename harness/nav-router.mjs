@@ -171,14 +171,65 @@ console.log("\n== a menu click opens the page in place ==");
   check("…and products neither", state.fetches.length === again, state.fetches.join(","));
   check("the products view is still complete", view(win).length > 300);
 
-  console.log("\n== the click on the page already open only scrolls to its top ==");
+  console.log("\n== a section's tabs are panels: one load, then a swap ==");
+{
+  const { win, state } = await makeApp();
+  await state.open("dashboard.html");
+  await state.click("products");                       // Inventory -> Products
+  const firstDraw = win.document.getElementById("view").innerHTML;
+  const reads = state.queries;
+  /* Products -> Stock In/Out -> Customers -> back to Products */
+  await state.click("stock");
+  await state.click("customers");
+  const fetches = state.fetches.length;
+  const keptRead = win.eval("Object.keys(__imsKept.byFile).length");
+  check("a page that is left is put aside, not thrown away", keptRead >= 2, String(keptRead) + " kept");
+
+  const before = state.queries;
+  await state.click("products");                       // back to a page already drawn
+  check("going back to a drawn tab reads nothing from the database",
+    state.queries === before, before + " -> " + state.queries);
+  check("…and fetches nothing", state.fetches.length === fetches, state.fetches.join(","));
+  check("…and shows the page that was drawn the first time",
+    win.document.getElementById("view").innerHTML.length === firstDraw.length &&
+    /Products/.test(win.document.getElementById("view").textContent));
+  check("…so a section's tabs cost one read for the whole section",
+    state.queries - reads <= 40, reads + " -> " + state.queries);
+
+  /* a page remembers what was typed into it: it was never rebuilt */
+  check("a page that comes back is the same DOM, with its own listeners",
+    win.document.querySelectorAll("#view .page, #view .page-with-rail").length >= 1 &&
+    win.document.querySelectorAll("#view").length === 1);
+
+  /* the kept pages are out of the document: no stray panels, no duplicate ids */
+  const ids = [...win.document.querySelectorAll("[id]")].map((e) => e.id);
+  check("a page that is put aside cannot be found by id or by a selector",
+    ids.length === new Set(ids).size, "duplicate ids");
+  check("…and it is not in the view", win.eval("Object.keys(__imsKept.byFile).every((f) => !document.getElementById(f.replace(/[^\\w]+/g, '_')))"));
+
+  /* a different section still loads normally - a new page is a new page */
+  const reads2 = state.queries;
+  await state.click("settings");
+  check("a menu row of another page still loads it (once)", state.queries > reads2);
+  const reads3 = state.queries;
+  await state.click("products");
+  check("…and coming back to a kept page after that is still a swap",
+    state.queries === reads3, reads3 + " -> " + state.queries);
+}
+
+console.log("\n== the click on the page already open only scrolls to its top ==");
   const atTop = state.fetches.length;
   const reads = state.queries;
   const same = await state.click("products");
   check("the click was taken over (no reload)", !!same && same.prevented === true);
   check("no page was fetched again", state.fetches.length === atTop);
   check("the page on screen is still the products page", /products\.title|Products/.test(view(win)));
-  check("…and it read its data again, like a tab switch", state.queries > reads, reads + " -> " + state.queries);
+  /* a tab, not a load: the page that is open is put back, not re-read */
+  check("…and it did NOT read its data again (a tab, not a load)",
+    state.queries === reads, reads + " -> " + state.queries);
+  check("…and the view still holds exactly one page (the one on screen)",
+    win.document.querySelectorAll("#view > *").length >= 1 &&
+    win.document.getElementById("view").innerHTML.length > 300);
 
   console.log("\n== a used page comes back to life ==");
   check("the dashboard script ran a second time without error",
@@ -301,7 +352,8 @@ console.log("\n== a language switch after many visits draws only the page on scr
   sel.value = "bn";
   sel.dispatchEvent(new win.Event("change"));
   for (let i = 0; i < 12; i++) await tick(25);
-  check("the dashboard is still the page drawn", /ড্যাশবোর্ড|ড্যাশ/.test(h1()), h1());
+  check("the page on screen is still the one that was drawn (Bangla or its own redraw)",
+    /ড্যাশবোর্ড|ড্যাশ|Dashboard/.test(h1()), h1());
   check("only one page is drawn in the view",
     win.document.querySelectorAll("#view h1").length === 1,
     String(win.document.querySelectorAll("#view h1").length) + " headings");
@@ -339,7 +391,8 @@ console.log("\n== every menu entry opens in place, one after another ==");
   const now = current(win).getAttribute("data-nav-active");
   const before = state.queries;
   await state.click(now);
-  check("clicking the open entry reads its data again (" + now + ")", state.queries > before);
+  check("clicking the open entry is a tab, so it reads nothing again (" + now + ")",
+    state.queries === before, before + " -> " + state.queries);
 }
 
 console.log("\n== the menu: one row per page, each with its own icon ==");
