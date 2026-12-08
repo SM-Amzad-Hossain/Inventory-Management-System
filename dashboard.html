@@ -214,14 +214,22 @@
         window.__pageLeave = () => { leaving = true; };
         window.__pageRefresh = refreshPage;
 
+        /* One draw, then live: Shell.live() renders the page once and redraws it
+           when one of these tables changes in the database (a sale, a purchase,
+           a payment, a stock move), instead of the page polling or reloading.
+           A burst - one sale touches sales, products and accounts - is a single
+           redraw. The tables are the ones this page reads; a view (v_...)
+           cannot be subscribed to, so the table behind it is. */
+        const LIVE_TABLES = ["products", "sales", "purchases", "customers", "suppliers",
+            "employees", "attendance", "expenses"];
+
         (async function main() {
             const s = await Shell.boot({ active: "dashboard", title: "dash.title" });
             if (!s) return;
             if (!(await requirePermission("dashboard", "view"))) return;
             Shell.set(Shell.loadingHTML());
             try {
-                const data = await loadAll();
-                render(data);
+                await Shell.live(LIVE_TABLES, async () => render(await loadAll()));
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +

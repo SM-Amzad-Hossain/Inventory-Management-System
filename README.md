@@ -62,6 +62,15 @@ the drawer's pair is the one a thumb reaches. There is **no *System* group**: *U
 roles* and *Backup & activity* became tabs of Settings, so the menu ends at HRM and
 Settings is the single way in to both.
 
+**Live, not reloading.** The dashboard draws once and then stays live: it asks
+Supabase Realtime for the tables it reads (`Shell.live()` in `shell.js`) and redraws
+itself when one of them changes — a sale, a purchase, a payment, a stock move — with
+no polling and no page reload. A burst of changes (one sale touches sales, products and
+accounts) is a single redraw, 400ms after the last one, and the channel is closed the
+moment the page leaves, so nothing listens for a page nobody is looking at. Nothing to
+configure beyond running `sql/12-realtime.sql` once; without it the page keeps its one
+draw and still works.
+
 **The menu is one row per page** — the whole nav is a flat list, and every row is a
 page you open in one click. There are no submenus left in the sidebar.
 
@@ -141,6 +150,7 @@ scroll — so a card's last column stays inside the card at every width.
    sql/09-brand.sql         app_settings.logo_url (the sidebar logo)
    sql/10-shop-views.sql    the shop views are security_invoker (linter fix)
    sql/11-theme.sql         app_settings.theme (one palette for app + shop)
+   sql/12-realtime.sql      live pages: those tables in supabase_realtime
    ```
 
    The settings page shows a live check of what is missing.

@@ -468,6 +468,75 @@ console.log("\n== the menu: one row per page, each with its own icon ==");
     /position:\s*sticky/.test(rail) && /inset-block-start:\s*66px/.test(rail), rail.slice(0, 120));
 }
 
+console.log("\n== a page loads once, then stays live ==");
+{
+  const { win, state } = await makeApp();
+  /* a small Realtime: what the client would hand back from channel() */
+  win.eval(`
+    globalThis.__rt = { channels: [], removed: [], subs: 0 };
+    __db.channel = (name) => {
+      const ch = {
+        name, handlers: [],
+        on(kind, filter, cb) { this.handlers.push({ kind, filter, cb }); return this; },
+        subscribe() { __rt.subs++; __rt.channels.push(this); return this; },
+        fire(table) {
+          this.handlers.forEach((h) => {
+            if (h.filter.table === table) h.cb({ eventType: "UPDATE", new: {}, table });
+          });
+        }
+      };
+      return ch;
+    };
+    __db.removeChannel = (ch) => { __rt.removed.push(ch.name); };
+  `);
+  await state.open("dashboard.html");
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("the dashboard drew once and subscribed once",
+    win.eval("__rt.subs") === 1 && win.eval("__rt.channels.length") === 1,
+    "subs " + win.eval("__rt.subs"));
+
+  /* a change in a table the page reads → one redraw, from the database */
+  const before = state.queries;
+  const cards = win.document.querySelectorAll("#view .card").length;
+  win.eval("__rt.channels[0].fire('sales')");
+  for (let i = 0; i < 30; i++) await tick(25);
+  check("a row changing in the database redraws the page, no reload",
+    state.queries > before && win.document.querySelectorAll("#view .card").length === cards,
+    "queries " + before + " → " + state.queries);
+
+  /* a burst (one sale touches several tables) is ONE redraw */
+  /* count DRAWS, not queries: one draw of this dashboard reads 11 tables */
+  const between = state.queries;
+  win.eval("__rt.channels[0].fire('sales'); __rt.channels[0].fire('products'); __rt.channels[0].fire('purchases');");
+  for (let i = 0; i < 40; i++) await tick(25);
+  const n = state.queries - between;
+  check("…and a burst of changes is one redraw, not three", n > 0 && n <= 12,
+    "queries +" + n + " (one draw is ~11)");
+
+  /* a change in a table the page does not read is ignored */
+  const idle = state.queries;
+  win.eval("__rt.channels[0].fire('settings')");
+  for (let i = 0; i < 30; i++) await tick(25);
+  check("…a table the page does not read changes nothing", state.queries === idle);
+
+  /* leaving the page closes the channel: nothing listens for a page nobody sees */
+  await state.click("products");
+  check("leaving the page closes its channel", win.eval("__rt.removed.length") >= 1,
+    win.eval("JSON.stringify(__rt.removed)"));
+}
+
+console.log("\n== a page without Realtime still works (one draw) ==");
+{
+  const { win, state } = await makeApp();
+  /* no channel() on the client at all: an older supabase-js, or Realtime off */
+  win.eval("__db.channel = undefined;");
+  await state.open("dashboard.html");
+  for (let i = 0; i < 20; i++) await tick(25);
+  check("the page draws once and keeps what it drew",
+    /Dashboard/.test(win.document.querySelector("#view").textContent) &&
+    win.document.querySelectorAll("#view .card").length > 0);
+}
+
 console.log("\n== a click answers before the page has loaded ==");
 {
   const { win, state } = await makeApp();
