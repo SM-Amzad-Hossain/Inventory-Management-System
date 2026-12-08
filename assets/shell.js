@@ -1007,18 +1007,62 @@ const Shell = {
   },
 
   /**
-   * Put HTML in the view area. The page's own section tabs (see pageTabs) are
-   * put on top of it, above the page head - one place, so every page of a
-   * section gets them without a line of its own. A page can opt out with
-   * `Shell.set(html, { tabs: false })` (a printable sheet, a POS screen).
+   * Put HTML in the view area.
+   *
+   * A section that owns several pages draws its tabs as a RAIL BESIDE the page,
+   * the way Settings draws its topics (.set-layout / .set-nav): the two stay
+   * two columns, so the rail's card and the page's first card start and end on
+   * the same lines. The page's head (its <h1> and sub) is lifted out of its own
+   * column and put above the pair, so the title still spans the page instead of
+   * being squeezed next to the rail.
+   *
+   * A page with no siblings (Dashboard, a one-page section, an invoice) is put
+   * in the view untouched - no wrapper, no rail. A page can opt out of the rail
+   * with `Shell.set(html, { tabs: false })` (a printable sheet, a POS screen).
    */
   set(html, opts) {
     const v = this.view();
     if (!v) return v;
     const tabs = !opts || opts.tabs !== false ? this.pageTabs(this.active) : "";
-    v.innerHTML = tabs + html;
+    if (!tabs) {
+      v.innerHTML = '<div class="page">' + html + "</div>";
+      return v;
+    }
+    /* the head is the first thing every page's markup starts with */
+    const wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    const head = wrap.firstElementChild && wrap.firstElementChild.classList.contains("page-head")
+      ? wrap.firstElementChild
+      : null;
+    const headHtml = head ? head.outerHTML : "";
+    if (head) head.remove();
+    v.innerHTML =
+      headHtml +
+      '<div class="page-with-rail">' + tabs +
+      '<div class="page-rail-main">' + wrap.innerHTML + "</div></div>";
     this.wirePageTabs(v);
+    this.wireRailHead(v, headHtml);
     return v;
+  },
+
+  /**
+   * A page redraws only its right column on a search, a delete or a language
+   * change (it hands Shell.set() the same head + cards again). The rail and the
+   * head above it are the shell's: take the fresh head, leave the rail (and its
+   * scroll place) exactly as it is.
+   */
+  wireRailHead(root, headHtml) {
+    const main = root && root.querySelector(":scope > .page-with-rail > .page-rail-main");
+    if (!main || !headHtml) return;
+    let head = root.querySelector(":scope > .page-head");
+    if (!head) {
+      head = document.createElement("div");
+      head.className = "page-head";
+      root.insertBefore(head, root.firstChild);
+    }
+    if (head.outerHTML.replace(/\s+/g, " ").trim() !== headHtml.replace(/\s+/g, " ").trim()) {
+      head.outerHTML = headHtml;
+    }
   },
 
   /** A section tab is a link like a menu row: it opens without a reload. */

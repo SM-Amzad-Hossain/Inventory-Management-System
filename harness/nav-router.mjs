@@ -429,8 +429,24 @@ console.log("\n== the menu: one row per page, each with its own icon ==");
     order.indexOf("navQuick") < order.findIndex((c) => /nav-tabs/.test(c)),
     order.join(" | "));
 
-  /* the CSS: the section tabs are Settings' rail, in both of its shapes */
+  /* the rail is BESIDE the page, like Settings' own layout */
+  await state.open("products.html");
+  const shell = doc.querySelector("#view > .page-with-rail");
+  check("the tabs are a rail beside the page, not a strip over it",
+    !!shell && !!shell.querySelector(":scope > .page-tabs") && !!shell.querySelector(":scope > .page-rail-main"),
+    shell ? shell.className : "no wrapper");
+  check("…and the page's own head sits above the pair, spanning the page",
+    !!doc.querySelector("#view > .page-with-rail") &&
+    !!doc.querySelector("#view > .page-head") &&
+    doc.querySelector("#view > .page-head").nextElementSibling === shell &&
+    !!doc.querySelector("#view > .page-head h1"));
+  check("…so the page keeps its own first card in the right column",
+    !!shell.querySelector(".page-rail-main .card"));
   const css = read("assets/app.css").replace(/\n/g, " ");
+  const layout = (css.match(/\.page-with-rail\s*\{[^}]*\}/) || [""])[0];
+  check("the two columns are Settings' own geometry",
+    /grid-template-columns:\s*216px minmax\(0, 1fr\)/.test(layout) && /gap:\s*16px/.test(layout),
+    layout.slice(0, 120));
   const rail = (css.match(/\.page-tabs\s*\{[^}]*\}/) || [""])[0];
   check("the tabs sit in a white card, like the Settings rail",
     /background:\s*var\(--surface\)/.test(rail) && /border:\s*1px solid var\(--line\)/.test(rail) &&
@@ -444,9 +460,12 @@ console.log("\n== the menu: one row per page, each with its own icon ==");
     /\.page-tab\.on\s*\{[^}]*border-inline-start-color:/.test(css) &&
     /\.page-tab\.on\s*\{[^}]*var\(--brand-soft/.test(css),
     row.slice(0, 160));
-  check("…and below 900px it turns into the swipeable bar Settings uses",
-    /@media \(max-width: 900px\)\s*\{[\s\S]{0,500}\.page-tabs\s*\{[^}]*flex-direction:\s*row[^}]*overflow-x:\s*auto/.test(css) &&
+  check("…and below 900px the pair becomes one column and the rail a swipe bar",
+    /@media \(max-width: 900px\)\s*\{[\s\S]{0,900}\.page-with-rail\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/.test(css) &&
+    /@media \(max-width: 900px\)\s*\{[\s\S]{0,900}\.page-tabs\s*\{[^}]*flex-direction:\s*row[^}]*overflow-x:\s*auto/.test(css) &&
     /\.page-tab\.on\s*\{[^}]*border-bottom-color:/.test(css));
+  check("the rail sticks under the top bar while the page scrolls",
+    /position:\s*sticky/.test(rail) && /inset-block-start:\s*66px/.test(rail), rail.slice(0, 120));
 }
 
 console.log("\n== a click answers before the page has loaded ==");

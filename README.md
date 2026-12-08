@@ -88,16 +88,19 @@ marks (`layers`, `usersMany`, `scale`, `boxes`) live in `SVG` in `core.js`, in t
 same family as the rest. *Customers* keeps the plain two-head users icon, so People
 and Customers are told apart at a glance.
 
-**A section's other pages are tabs on the page itself — drawn as Settings' rail.**
-Inventory owns Products, Categories and Stock: the page shows them with the exact look
-of the Settings section list (`.set-nav`): a white card, a small uppercase head, one
-full-width row per page, and the open row tinted with the brand and barred on its
-inline start. Below 900px the same list becomes the swipeable bar Settings uses, with
-an underline on the open row. It is `Shell.pageTabs()` → `.page-tabs`, put on every page
-of a multi-page section by `Shell.set()`, and the menu keeps marking the section's
-single row while any of them is open. Each tab is a link, so it opens without a reload,
-and its icon is the page's own. The top bar reads *section / page*
-(*Inventory / Categories*) and says the word once when it would otherwise repeat.
+**A section's other pages are a rail beside the page — Settings' own layout.**
+Inventory owns Products, Categories and Stock: the page draws them exactly the way
+Settings draws its topics — a 216px white card on the left (`.page-tabs`, same type,
+head and active row as `.set-nav`), and the page in the right column, so the rail's
+card and the page's first card start and end on the same lines. The page's head is
+lifted above the pair (`.page-with-rail`), so its title still spans the page. Below
+900px the two columns become one and the rail turns into Settings' swipeable bar, with
+an underline on the open row. It is `Shell.pageTabs()` put on every page of a
+multi-page section by `Shell.set()`; a redraw of one page updates its head and leaves
+the rail where it is. Each tab is a link, so it opens without a reload, and its icon is
+the page's own. The menu keeps marking the section's single row while any of the pages
+is open, and the top bar reads *section / page* (*Inventory / Categories*), saying the
+word once when it would otherwise repeat.
 
 The icon set (`SVG` in `core.js`) is one family: 24px grid, `stroke-width: 1.7`,
 `currentColor`, `aria-hidden`, so an icon follows the theme and never announces
