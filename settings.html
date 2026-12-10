@@ -99,7 +99,9 @@
             // are NOT probed here - opening this page must never write anything
             stock_mismatch_report: {},
             stock_history: { p_product_id: 0, p_limit: 1 },
-            stock_changes: { p_limit: 1 }
+            stock_changes: { p_limit: 1 },
+            stock_triggers: {},
+            stock_ledger_report: { p_sale_id: null }
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -219,7 +221,31 @@
             } catch (e) {
                 /* sql/13-fix-sale-stock.sql not run yet: the card still offers the repair */
             }
-            return { missing, missingColumns, missingFns, stockCheck, stockMoves };
+            /* who else can write a quantity? A trigger from an older install
+               on sale_items/purchases is the usual reason a sale takes stock
+               twice, so it is listed by name (read-only: nothing is dropped). */
+            let writers = { known: false, rows: [] };
+            try {
+                const { data, error } = await db.rpc("stock_triggers");
+                if (!error) {
+                    writers.known = true;
+                    writers.rows = (Array.isArray(data) ? data : data ? [data] : []).filter(Boolean);
+                }
+            } catch (e) {
+                /* sql/15 not run yet */
+            }
+            /* and what the ledger itself says: every invoice line, sold vs moved */
+            let ledger = { known: false, bad: [] };
+            try {
+                const { data, error } = await db.rpc("stock_ledger_report", { p_sale_id: null });
+                if (!error) {
+                    ledger.known = true;
+                    ledger.bad = (Array.isArray(data) ? data : data ? [data] : []).filter((r) => r && r.ok === false);
+                }
+            } catch (e) {
+                /* sql/15 not run yet */
+            }
+            return { missing, missingColumns, missingFns, stockCheck, stockMoves, writers, ledger };
         }
 
         /** One click: rewrite the strict CHECK, then re-check the database. */
@@ -912,7 +938,7 @@
                 else dbCheckCached();
             }
 
-            function renderDbCheck({ missing, missingColumns, missingFns, stockCheck, stockMoves }) {
+            function renderDbCheck({ missing, missingColumns, missingFns, stockCheck, stockMoves, writers, ledger }) {
                 const host = $("dbCheck");
                 if (!host) return;
                 const badStock = !!(stockCheck && (stockCheck.fixed.length || stockCheck.negative.length));
@@ -984,6 +1010,28 @@
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="repostBtn">' +
                     (SVG.receipt || "") + esc(tr("set.repostDo")) + "</button>" +
                     '<span class="note" id="repostOut"></span></div></div>' +
+                    /* "one sale, two stock outs": who else writes the stock, and
+                       whether the ledger agrees with the invoices. A trigger from
+                       an older install is the usual culprit - it is named here
+                       instead of guessed at. */
+                    '<div class="set-sub mt-2"><h3>' + esc(tr("set.writersTitle")) + "</h3>" +
+                    (writers && writers.known
+                        ? (writers.rows.filter((w) => !w.from_our_sql).length
+                            ? '<div class="hint mt-1">' + esc(tr("set.writersExtra", { n: writers.rows.filter((w) => !w.from_our_sql).length })) +
+                              " " + esc(writers.rows.filter((w) => !w.from_our_sql)
+                                  .map((w) => (w.trigger_name || "?") + " → " + (w.function_name || "?"))
+                                  .join("  |  ")) + "</div>"
+                            : '<div class="hint mt-1">' + esc(tr("set.writersOk")) + "</div>")
+                        : "") +
+                    (ledger && ledger.known && ledger.bad.length
+                        ? '<div class="hint mt-1">' + esc(tr("set.ledgerBad", { n: Cur.format(ledger.bad.length) })) + " " +
+                          esc(ledger.bad.slice(0, 3).map((r) => (r.invoice_no || "#" + r.sale_id) + " · " +
+                              tr("set.movesSold", { s: Cur.format(r.sold), m: Cur.format(r.moved) })).join("  |  ")) + "</div>"
+                        : ledger && ledger.known
+                            ? '<div class="hint mt-1">' + esc(tr("set.ledgerOk")) + "</div>"
+                            : "") +
+                    "</div>" +
+
                     /* "P003 was 26, it is 24, and no sale says why": every change
                        of every quantity is on the record now (sql/14), so the
                        answer to that question is a list, not a guess */

@@ -89,6 +89,16 @@ lines). The Stock page shows how many lines disagree with a link to the one clic
 **Settings → Database → Stock from the invoices**, which also reports the before/after
 stock of every line it touched.
 
+**One sale line, one stock out.** `sql/15-one-movement-per-line.sql` puts the rule in
+the ledger itself: a sale's OUT movement takes its quantity from the invoice line (a
+writer that sends 2 for a line that sold 1 is corrected to 1), and a **second**
+movement for the same invoice line is cancelled — so an extra trigger from an older
+install, a retried request or a hand-written insert cannot take the stock twice, and
+the next sale cannot double again. `stock_ledger_report()` shows sold vs moved per
+invoice line, and `stock_triggers()` lists **every trigger that can write a quantity**
+with the function behind it, marking the ones this repo installs — so an extra writer
+is a name in Settings → Database, not a guess.
+
 **A quantity has a history.** `products.quantity` belongs to the movement log: the
 trigger keeps it in sync with `stock_movements`, and `products_quantity_guard`
 (`sql/02-stock-trigger.sql`) now **refuses** any other write of that column — an app
@@ -199,6 +209,7 @@ scroll — so a card's last column stays inside the card at every width.
    sql/12-realtime.sql      live pages: those tables in supabase_realtime
    sql/13-fix-sale-stock.sql "sold 1, moved 2": find + repair the sales that disagree
    sql/14-stock-audit.sql  who changed a quantity: the guard + the history
+   sql/15-one-movement-per-line.sql one sale line = one stock out (and who else writes)
    ```
 
    The settings page shows a live check of what is missing.
