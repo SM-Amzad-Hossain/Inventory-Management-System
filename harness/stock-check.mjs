@@ -85,7 +85,10 @@ async function scenario(label, constraintDef) {
   check("a restock works", restock.ok, restock.error);
 
   // 02 alone repairs a database that is still strict (its DO block at the end)
-  await db.exec(`update public.products set quantity = 1 where quantity < 1;
+  /* a deliberate correction (the repair path in sql/02 sets this flag) */
+  await db.exec(`select set_config('ims.stock_ok', '1', true);
+                 update public.products set quantity = 1 where quantity < 1;
+                 select set_config('ims.stock_ok', '0', true);
                  alter table public.products drop constraint products_quantity_check;
                  alter table public.products add constraint products_quantity_check ${constraintDef};`);
   const rerun = await attempt(() => db.exec(read("02-stock-trigger.sql")));

@@ -45,6 +45,8 @@ begin
   if tg_op = 'INSERT' then
     v_qty := coalesce(new.qty, 0);
     v_delta := case when new.type = 'IN' then v_qty else -v_qty end;
+    perform set_config('ims.stock_ok', '1', true);
+    perform set_config('ims.stock_from', 'movement', true);
     update public.products
        set quantity = quantity + v_delta,
            updated_at = now()
@@ -54,6 +56,8 @@ begin
   elsif tg_op = 'DELETE' then
     v_qty := coalesce(old.qty, 0);
     v_delta := case when old.type = 'IN' then v_qty else -v_qty end;
+    perform set_config('ims.stock_ok', '1', true);
+    perform set_config('ims.stock_from', 'movement', true);
     update public.products
        set quantity = quantity - v_delta,
            updated_at = now()
@@ -65,12 +69,16 @@ begin
     -- the product it was written for, then apply the new one where it went
     v_qty := coalesce(old.qty, 0);
     v_delta := case when old.type = 'IN' then v_qty else -v_qty end;
+    perform set_config('ims.stock_ok', '1', true);
+    perform set_config('ims.stock_from', 'movement', true);
     update public.products
        set quantity = quantity - v_delta,
            updated_at = now()
      where id = old.product_id;
     v_qty := coalesce(new.qty, 0);
     v_delta := case when new.type = 'IN' then v_qty else -v_qty end;
+    perform set_config('ims.stock_ok', '1', true);
+    perform set_config('ims.stock_from', 'movement', true);
     update public.products
        set quantity = quantity + v_delta,
            updated_at = now()
@@ -85,6 +93,47 @@ drop trigger if exists stock_movements_apply on public.stock_movements;
 create trigger stock_movements_apply
   after insert or update or delete on public.stock_movements
   for each row execute function public.apply_stock_movement();
+
+-- --------------------------------------------------------------------------
+-- The stock belongs to the movement log, and nobody else may write it.
+--
+-- The trigger above keeps products.quantity in sync with stock_movements, so a
+-- page (or a person in the Supabase table editor) that sets products.quantity
+-- itself writes a number the next movement will contradict - and it leaves no
+-- trace of how the number got there. That is how 26 became 24 with no sale
+-- behind it: a write that skipped the log.
+--
+-- From now on products.quantity may only change when the movement trigger is
+-- the one changing it. Anything else - an app update, the table editor, a
+-- hand-written SQL statement that does not say `set_config('ims.stock_ok')` -
+-- is refused with a readable message, and the product keeps the quantity it
+-- had. `recalc_all_stock()` and the repairs in this file set the flag, because
+-- they rebuild the number from the movements.
+--
+--   update public.products set price = 30 where sku = 'P003';   -- fine
+--   update public.products set quantity = 24 where sku = 'P003';-- refused
+--
+-- A deliberate correction goes through Stock In/Out (or add_stock_movement()),
+-- which writes a movement: one number, one history, one explanation.
+-- --------------------------------------------------------------------------
+create or replace function public.products_quantity_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.quantity is distinct from old.quantity
+     and coalesce(current_setting('ims.stock_ok', true), '') <> '1' then
+    raise exception 'Stock changes through a movement, not by writing products.quantity (%: % -> %). Use Stock In / Stock Out (or public.add_stock_movement()), or run public.recalc_all_stock() to rebuild it from the movements.', new.name, old.quantity, new.quantity
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists products_quantity_guard on public.products;
+create trigger products_quantity_guard before update on public.products
+  for each row execute function public.products_quantity_guard();
 
 -- --------------------------------------------------------------------------
 -- When the numbers were wrong: put one sale's stock right, from the sale itself
@@ -207,6 +256,8 @@ security definer
 set search_path = public
 as $$
 begin
+  perform set_config('ims.stock_ok', '1', true);
+  perform set_config('ims.stock_from', 'correct', true);
   update public.products p
      set quantity = coalesce((
            select sum(case when m.type = 'IN' then m.qty else -m.qty end)

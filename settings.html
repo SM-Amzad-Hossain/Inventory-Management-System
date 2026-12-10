@@ -94,7 +94,12 @@
             // rewrites one sale's movements at the quantity it sold - the repair
             // for a database that took 10 units for a sale of 1
             repost_sale_stock: {},
-            sale_stock_report: {}
+            sale_stock_report: {},
+            // read-only: what sql/13 and sql/14 add. The repair and the backfill
+            // are NOT probed here - opening this page must never write anything
+            stock_mismatch_report: {},
+            stock_history: { p_product_id: 0, p_limit: 1 },
+            stock_changes: { p_limit: 1 }
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -268,6 +273,60 @@
                 }
                 toast(out ? out.textContent : tr("set.repostDone", { n: changed.length }), changed.length ? "ok" : "info", 6000);
                 clearCache();
+            } catch (err) {
+                if (out) out.textContent = "";
+                reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        /**
+         * The history of the numbers: read-only, one row per change with what
+         * it was, what it became and what caused it. Rows with no movement
+         * behind them are the ones the report is about ("26 became 24 and no
+         * sale says why"), so they are marked, not hidden.
+         */
+        async function showStockHistory() {
+            const btn = $("auditBtn");
+            const out = $("auditOut");
+            const host = $("auditList");
+            if (btn) btn.disabled = true;
+            if (out) out.textContent = tr("common.loading");
+            try {
+                let rows;
+                try {
+                    rows = must(await db.rpc("stock_changes", { p_limit: 40 })) || [];
+                } catch (e) {
+                    /* sql/14 not run yet: build the first rows from the movements */
+                    if (!/does not exist|Could not find the function/i.test(errorMessage(e))) throw e;
+                    await db.rpc("stock_audit_backfill").catch(() => {});
+                    rows = must(await db.rpc("stock_changes", { p_limit: 40 })) || [];
+                }
+                const list = Array.isArray(rows) ? rows : [rows];
+                if (out) {
+                    const direct = list.filter((r) => r.kind === "direct").length;
+                    out.textContent = list.length
+                        ? tr(direct ? "set.auditFound" : "set.auditClean", { n: Cur.format(list.length), m: Cur.format(direct) })
+                        : tr("set.auditEmpty");
+                }
+                if (host) {
+                    host.innerHTML = list.length
+                        ? '<div class="table-wrap mt-1"><table class="table"><thead><tr>' +
+                          ["set.auditWhen", "common.product", "set.auditChange", "set.auditKind"]
+                              .map((k) => "<th>" + esc(tr(k)) + "</th>").join("") +
+                          "</tr></thead><tbody>" +
+                          list.map((r) =>
+                              "<tr" + (r.kind === "direct" ? ' class="row-warn"' : "") + ">" +
+                              '<td class="text-muted">' + esc(day(r.at)) + " " + esc((r.at || "").slice(11, 16)) + "</td>" +
+                              "<td>" + esc(r.name || "#" + r.product_id) + "</td>" +
+                              '<td class="num">' + esc(Cur.format(r.qty_before)) + " → " + esc(Cur.format(r.qty_after)) +
+                              ' <span class="note">(' + (num(r.delta) > 0 ? "+" : "") + esc(Cur.format(r.delta)) + ")</span></td>" +
+                              "<td>" + esc(tr("set.audit_" + (r.kind || "direct"))) + "</td></tr>"
+                          ).join("") +
+                          "</tbody></table></div>"
+                        : "";
+                }
             } catch (err) {
                 if (out) out.textContent = "";
                 reportError(err);
@@ -925,6 +984,15 @@
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="repostBtn">' +
                     (SVG.receipt || "") + esc(tr("set.repostDo")) + "</button>" +
                     '<span class="note" id="repostOut"></span></div></div>' +
+                    /* "P003 was 26, it is 24, and no sale says why": every change
+                       of every quantity is on the record now (sql/14), so the
+                       answer to that question is a list, not a guess */
+                    '<div class="set-sub mt-2"><h3>' + esc(tr("set.auditTitle")) + "</h3>" +
+                    '<p class="note">' + esc(tr("set.auditHint")) + "</p>" +
+                    '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="auditBtn">' +
+                    (SVG.layers || SVG.box || "") + esc(tr("set.auditDo")) + "</button>" +
+                    '<span class="note" id="auditOut"></span></div>' +
+                    '<div id="auditList"></div></div>' +
                     '<p class="note mt-1">' + esc(tr("set.sqlHint")) + "</p>" +
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="recheckBtn">' +
                     esc(tr("set.recheck")) + "</button></div>";
@@ -935,6 +1003,8 @@
                 if (again2) again2.onclick = () => { clearCache(); startDbCheck(); };
                 const repost = $("repostBtn");
                 if (repost) repost.onclick = repostSaleStock;
+                const audit = $("auditBtn");
+                if (audit) audit.onclick = showStockHistory;
             }
         }
 

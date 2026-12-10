@@ -102,7 +102,10 @@
                 "<span>" + esc(tr("shop.featured")) + "</span></label>" +
 
                 '<div class="field" style="grid-column:1/-1"><div class="hint hidden" id="editHint">' +
-                esc(tr("products.qtyLocked")) + "</div></div>" +
+                esc(tr("products.qtyLocked")) + "</div>" +
+                /* "it was 26, now it is 24": when the number looks wrong, the
+                   history says which change did it (sql/14) */
+                '<div id="qtyTrail" class="qty-trail hidden"></div></div>' +
 
                 '<div class="btn-row" style="grid-column:1/-1">' +
                 '<button class="btn btn-primary" id="saveBtn" type="submit">' + (SVG.plus || "") +
@@ -270,6 +273,7 @@
             $("saveBtn").innerHTML = SVG.edit + esc(tr("products.updateProduct"));
             $("cancelBtn").classList.remove("hidden");
             $("editHint").classList.remove("hidden");
+            loadQtyTrail(id);
             $("name").focus();
             renderRows();
             if (window.innerWidth < 900) $("formCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -294,7 +298,38 @@
             $("saveBtn").innerHTML = SVG.plus + esc(tr("products.saveProduct"));
             $("cancelBtn").classList.add("hidden");
             $("editHint").classList.add("hidden");
+            $("qtyTrail").classList.add("hidden");
+            $("qtyTrail").innerHTML = "";
             renderRows();
+        }
+
+        /**
+         * Where the number came from: the last few changes of this product's
+         * quantity, each with what caused it (a movement, a repair, or nothing).
+         * A database without sql/14 says nothing - the page still edits.
+         */
+        async function loadQtyTrail(id) {
+            const host = $("qtyTrail");
+            if (!host) return;
+            host.classList.add("hidden");
+            host.innerHTML = "";
+            try {
+                const { data, error } = await db.rpc("stock_history", { p_product_id: num(id), p_limit: 5 });
+                if (error) return;
+                const rows = (Array.isArray(data) ? data : data ? [data] : []).filter(Boolean);
+                if (!rows.length) return;
+                host.innerHTML =
+                    '<div class="qty-trail-head">' + esc(tr("products.qtyTrail")) + "</div>" +
+                    rows.map((r) =>
+                        '<div class="qty-trail-row' + (r.kind === "direct" ? " warn" : "") + '">' +
+                        '<span class="text-muted">' + esc(day(r.at)) + "</span> " +
+                        esc(Cur.format(r.qty_before)) + " → " + esc(Cur.format(r.qty_after)) +
+                        ' <span class="note">' + esc(r.context || tr("set.audit_" + (r.kind || "direct"))) + "</span></div>"
+                    ).join("");
+                host.classList.remove("hidden");
+            } catch (e) {
+                /* sql/14 not run: no trail to show */
+            }
         }
 
         async function saveProduct(e) {
