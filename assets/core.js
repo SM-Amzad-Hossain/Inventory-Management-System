@@ -682,16 +682,18 @@ const ShopStatus = {
   next(status) {
     return { new: "confirmed", confirmed: "packed", packed: "delivered" }[status] || null;
   },
-  /** An invoiced order must not be cancelled or sent back: forward only. */
+  /** The previous status when moving an order back a step. */
+  prev(status) {
+    return { confirmed: "new", packed: "confirmed", delivered: "packed" }[status] || null;
+  },
+  /** Whether an order already has a linked invoice. */
   locked(order) {
     return !!(order && order.sale_id);
   },
-  /** Can this order go to that status? The same rule as can_set_order_status()
-      in sql/08-rpc.sql, so the button and the database agree. */
+  /** Can this order go to that status? Matches can_set_order_status() in sql/08-rpc.sql. */
   can(order, status) {
     if (!order || !status || status === order.status) return false;
-    if (ShopStatus.locked(order)) return ["packed", "delivered"].includes(status) && order.status !== "delivered";
-    return true;
+    return ["new", "confirmed", "packed", "delivered", "cancelled"].includes(status);
   },
   pay(method) {
     const map = { cod: "shop.cod", bkash: "shop.bkash", nagad: "shop.nagad", bank: "shop.bank" };

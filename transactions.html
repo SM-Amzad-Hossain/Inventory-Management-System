@@ -254,11 +254,15 @@
             /* the page comes back from the deck (Shell.revive): it is on screen
                again, so a refresh it was told to ignore now counts */
             window.__pageResume = () => { leaving = false; };
-            window.__pageRefresh = async () => {
+            async function refreshData() {
                 if (leaving) return;
+                await load();
+                renderSummary();
+                renderRows();
+            }
+            window.__pageRefresh = async () => {
                 try {
-                    await load();
-                    renderShell();
+                    await refreshData();
                 } catch (err) {
                     reportError(err);
                 }
@@ -270,6 +274,7 @@
             try {
                 await load();
                 renderShell();
+                Shell.live(["account_transactions", "accounts", "account_transfers"], refreshData, { immediate: false });
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +

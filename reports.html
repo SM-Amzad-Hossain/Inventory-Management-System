@@ -167,9 +167,10 @@
                 '<input id="to" type="date" value="' + esc(state.to) + '" style="width:auto">' +
                 '<button class="btn btn-sm" id="applyBtn">' + esc(tr("rep.apply")) + "</button>" +
                 '<span class="count" id="rangeLabel"></span></div>' +
-                '<div class="toolbar">' +
+                '<div class="sub-tabs" role="tablist">' +
                 Object.entries(TAB_KEYS)
-                    .map(([k, key]) => '<button class="btn btn-sm' + (state.tab === k ? " btn-primary" : "") +
+                    .map(([k, key]) => '<button type="button" role="tab" class="sub-tab' + (state.tab === k ? " on" : "") +
+                        '" aria-selected="' + (state.tab === k ? "true" : "false") +
                         '" data-tab="' + k + '">' + esc(tr(key)) + "</button>")
                     .join("") +
                 "</div></div>" +
@@ -196,7 +197,12 @@
             $$("[data-tab]").forEach((b) => {
                 b.onclick = () => {
                     state.tab = b.getAttribute("data-tab");
-                    $$("[data-tab]").forEach((x) => x.classList.toggle("btn-primary", x.getAttribute("data-tab") === state.tab));
+                    $$("[data-tab]").forEach((x) => {
+                        const on = x.getAttribute("data-tab") === state.tab;
+                        x.classList.toggle("on", on);
+                        x.setAttribute("aria-selected", on ? "true" : "false");
+                    });
+                    if (Shell && typeof Shell.revealActiveTab === "function") Shell.revealActiveTab(Shell.view());
                     renderReport();
                 };
             });
@@ -233,14 +239,16 @@
         }
 
         async function refresh() {
-            const host = $("report");
-            if (host) host.innerHTML = Shell.loadingHTML();
+            Shell.busy(true);
             try {
                 await load();
                 renderReport();
             } catch (err) {
                 reportError(err);
-                if (host) host.innerHTML = '<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>";
+                const host = $("report");
+                if (host && !host.innerHTML) host.innerHTML = '<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>";
+            } finally {
+                Shell.busy(false);
             }
         }
 
@@ -441,11 +449,14 @@
             /* the page comes back from the deck (Shell.revive): it is on screen
                again, so a refresh it was told to ignore now counts */
             window.__pageResume = () => { leaving = false; };
-            window.__pageRefresh = async () => {
+            async function refreshData() {
                 if (leaving) return;
+                await load();
+                renderReport();
+            }
+            window.__pageRefresh = async () => {
                 try {
-                    await load();
-                    renderShell();
+                    await refreshData();
                 } catch (err) {
                     reportError(err);
                 }
@@ -463,6 +474,7 @@
                 return;
             }
             renderShell();
+            Shell.live(["sales", "sale_items", "purchases", "purchase_items", "expenses", "products"], refreshData, { immediate: false });
             Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
                 // no reload any more: the shell and this page are drawn again

@@ -191,16 +191,20 @@ p { margin: 0 0 10px; }
 .nav-tab .nav-tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* the section's icon sits on the same 17px grid as Dashboard's, so every row in
    the menu starts its text on the same line */
-.nav-tab .nav-tab-ico {
+.nav-tab .nav-tab-ico,
+.nav-tab-row .nav-tab-ico {
   display: flex;
   flex: 0 0 17px;
   width: 17px;
   height: 17px;
   opacity: .85;
 }
-.nav-tab .nav-tab-ico svg { width: 17px; height: 17px; }
+.nav-tab .nav-tab-ico svg,
+.nav-tab-row .nav-tab-ico svg { width: 17px; height: 17px; }
 .nav-tab:hover .nav-tab-ico,
-.nav-tab.active .nav-tab-ico { opacity: 1; }
+.nav-tab.active .nav-tab-ico,
+.nav-tab-row:hover .nav-tab-ico,
+.nav-tab-row.active .nav-tab-ico { opacity: 1; }
 .nav-tab:hover, .nav-tab-row:hover { background: rgba(148, 163, 184, .12); color: #fff; text-decoration: none; }
 /* the row you are on: the filled brand block, exactly like Dashboard's */
 .nav-tab.active, .nav-tab-row.active { background: var(--brand-600); color: #fff; }
@@ -223,7 +227,7 @@ p { margin: 0 0 10px; }
 .page-rail-main { min-width: 0; }
 .page-tabs {
   position: sticky;
-  inset-block-start: 66px;
+  inset-block-start: calc(var(--top-h) + 12px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -233,6 +237,7 @@ p { margin: 0 0 10px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   min-width: 0;
+  max-width: 100%;
 }
 .page-tabs-head {
   font-size: 11px;
@@ -249,34 +254,51 @@ p { margin: 0 0 10px; }
   gap: 9px;
   padding: 9px 10px;
   border-radius: 8px;
-  color: #334155;
+  color: var(--text);
   font-size: 13px;
   font-weight: 500;
   border-inline-start: 2px solid transparent;
   text-decoration: none;
+  touch-action: manipulation;
   transition: background .12s ease, color .12s ease;
 }
+.page-tab:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.page-tab:visited { color: var(--text); }
 .page-tab svg { width: 16px; height: 16px; flex: 0 0 16px; opacity: .7; }
 .page-tab:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.page-tab:hover svg { opacity: 1; }
+.page-tab:active {
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  text-decoration: none;
+}
 .page-tab.on {
   background: var(--brand-soft, var(--brand-50, #eef2ff));
   color: var(--brand-ink, var(--brand-600, #4f46e5));
   border-inline-start-color: var(--brand-ink, var(--brand, #4338ca));
   font-weight: 600;
+  text-decoration: none;
+}
+.page-tab.on:hover,
+.page-tab.on:visited {
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  text-decoration: none;
 }
 .page-tab.on svg { opacity: 1; }
 /* below 900px: the rail goes above the page and turns into the bar Settings
    uses - rows across the top, a swipe away, the open one underlined */
 @media (max-width: 900px) {
-  .page-with-rail { grid-template-columns: minmax(0, 1fr); }
+  .page-with-rail { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .page-tabs {
     position: sticky;
-    inset-block-start: 0;
+    inset-block-start: calc(var(--top-h) + 6px);
     z-index: 6;
     flex-direction: row;
     gap: 6px;
     overflow-x: auto;
     padding: 8px;
+    box-shadow: 0 2px 10px -4px rgba(15, 23, 42, .12);
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
@@ -294,6 +316,49 @@ p { margin: 0 0 10px; }
 }
 @media (hover: none) {
   .page-tab { min-height: 40px; }
+}
+
+/* ---- in-page sub-tabs (e.g. Reports): same look as Settings section tabs -- */
+.sub-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.sub-tabs::-webkit-scrollbar { display: none; }
+.sub-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background .12s ease, color .12s ease;
+}
+.sub-tab:hover { background: var(--surface-2); color: var(--text); }
+.sub-tab:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.sub-tab.on {
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  border-bottom-color: var(--brand-ink, var(--brand, #4338ca));
+  font-weight: 600;
+}
+@media (hover: none) {
+  .sub-tab { min-height: 40px; }
 }
 
 /* Dashboard: the home row above the sections, and a page row exactly like the
@@ -568,7 +633,7 @@ body.view-in.kept-swap .content { animation: none; }
 }
 .set-nav {
   position: sticky;
-  inset-block-start: 66px;
+  inset-block-start: calc(var(--top-h) + 12px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -577,6 +642,7 @@ body.view-in.kept-swap .content { animation: none; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   min-width: 0;
+  max-width: 100%;
 }
 .set-nav-head {
   font-size: 11px;
@@ -590,13 +656,21 @@ body.view-in.kept-swap .content { animation: none; }
   display: block;
   padding: 9px 10px;
   border-radius: 8px;
-  color: #334155;
+  color: var(--text);
   font-size: 13px;
   font-weight: 500;
+  border: 0;
   border-inline-start: 2px solid transparent;
+  transition: background .12s ease, color .12s ease;
 }
 .set-nav-link:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
-.set-nav-link.on {
+.set-nav-link:active {
+  background: var(--brand-soft, var(--brand-50, #eef2ff));
+  color: var(--brand-ink, var(--brand-600, #4f46e5));
+  text-decoration: none;
+}
+.set-nav-link.on,
+.set-nav-link.on:hover {
   background: var(--brand-soft, var(--brand-50, #eef2ff));
   color: var(--brand-ink, var(--brand-600, #4f46e5));
   border-inline-start-color: var(--brand-ink, var(--brand, #4338ca));
@@ -611,7 +685,6 @@ body.view-in.kept-swap .content { animation: none; }
   font: inherit;
   font-size: 13px;
   background: none;
-  border: 0;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -627,16 +700,17 @@ body.view-in.kept-swap .content { animation: none; }
 .set-card > .card-head { scroll-margin-top: 14px; }
 
 @media (max-width: 900px) {
-  .set-layout { grid-template-columns: minmax(0, 1fr); }
+  .set-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   /* the rail becomes a bar you swipe sideways - no wrapping to three rows */
   .set-nav {
     position: sticky;
-    inset-block-start: 0;
+    inset-block-start: calc(var(--top-h) + 6px);
     z-index: 6;
     flex-direction: row;
     gap: 6px;
     overflow-x: auto;
     padding: 8px;
+    box-shadow: 0 2px 10px -4px rgba(15, 23, 42, .12);
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
@@ -651,7 +725,7 @@ body.view-in.kept-swap .content { animation: none; }
     padding: 8px 12px;
   }
   .set-nav-link.on { border-bottom-color: var(--brand-ink, var(--brand, #4338ca)); }
-  .set-card { scroll-margin-top: 64px; }
+  .set-card { scroll-margin-top: 124px; }
 }
 @media (hover: none) {
   .set-nav-link { min-height: 40px; display: inline-flex; align-items: center; }
@@ -799,6 +873,8 @@ textarea { min-height: 70px; resize: vertical; }
 .btn-sm svg { width: 14px; height: 14px; }
 .btn-block { width: 100%; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+/* align a single submit button in a form-grid row with its neighbouring inputs */
+.pw-submit .btn { font: inherit; line-height: 1.5; padding: 8px 12px; border-radius: var(--radius-sm); }
 
 .icon-btn {
   border: 1px solid transparent;
@@ -1717,6 +1793,7 @@ td.empty {
      reach with a thumb instead of a small button in a corner */
   .form-grid .btn-row { grid-column: 1 / -1; }
   .form-grid .btn-row .btn { flex: 1 1 100%; padding: 12px 14px; font-size: 14px; }
+  .pw-submit > label { display: none; }
   .seg label { padding: 11px 10px; font-size: 14px; }
   .qty-big input { font-size: 22px; padding: 13px; }
 
@@ -1759,6 +1836,9 @@ td.empty {
 @media (max-width: 420px) {
   .content { padding: 10px; }
   .topbar-in { padding-inline: 10px; }
+  .page-with-rail, .set-layout { gap: 10px; }
+  .page-tabs, .set-nav { padding: 6px; }
+  .page-tab, .set-nav-link, .sub-tab { padding: 7px 10px; font-size: 12.5px; }
   .card { border-radius: 10px; }
   .page-head h1 { font-size: 17px; }
   .btn-row .btn, .btn-row .btn-primary { flex: 1 1 100%; }

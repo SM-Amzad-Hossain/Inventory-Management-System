@@ -259,6 +259,7 @@
                     const items = state.items[o.id] || [];
                     const count = items.reduce((n, i) => n + num(i.qty), 0);
                     const next = ShopStatus.next(o.status);
+                    const prev = ShopStatus.prev(o.status);
                     const mayEdit = Perm.can("sales", "edit");
                     const maySell = Perm.can("sales", "create");
                     return (
@@ -282,9 +283,13 @@
                             : maySell
                                 ? '<button class="icon-btn" data-step="' + o.id + '" data-to="confirmed" title="' + esc(tr("shopord.confirm")) + '">' + (SVG.check || "") + "</button>"
                                 : "") +
+                        (mayEdit && prev
+                            ? '<button class="icon-btn" data-step="' + o.id + '" data-to="' + prev + '" title="' +
+                              esc(tr("shopord.backTo", { status: tr(ShopStatus.key(prev)) })) + '">' + (SVG.arrowLeft || "") + "</button>"
+                            : "") +
                         (mayEdit && next && next !== "confirmed"
                             ? '<button class="icon-btn" data-step="' + o.id + '" data-to="' + next + '" title="' +
-                              esc(tr("shopord.nextTo", { status: tr(ShopStatus.key(next)) })) + '">' + (SVG.arrowLeft || "") + "</button>"
+                              esc(tr("shopord.nextTo", { status: tr(ShopStatus.key(next)) })) + '">' + (SVG.arrowRight || "") + "</button>"
                             : "") +
                         (mayEdit
                             ? '<button class="icon-btn" data-status="' + o.id + '" title="' + esc(tr("shopord.manual")) + '">' + (SVG.edit || "") + "</button>"
@@ -364,7 +369,19 @@
             }
         }
 
-        /* --------------------------------------------------- the next step */
+        /* --------------------------------------------------- the next/prev step */
+        function statusConfirmPrompt(o, to) {
+            const label = tr(ShopStatus.key(to));
+            if (o.sale_id && (to === "new" || to === "cancelled")) {
+                return { text: tr("shopord.rollbackQ", { order: o.order_no || "", status: label }), danger: true };
+            }
+            if (to === "cancelled") return { text: tr("shopord.cancelQ"), danger: true };
+            if (ShopStatus.prev(o.status) === to) {
+                return { text: tr("shopord.backTo", { status: label }) + " — " + (o.order_no || ""), danger: false };
+            }
+            return { text: tr("shopord.nextTo", { status: label }) + " — " + (o.order_no || ""), danger: false };
+        }
+
         async function stepOrder(id, to) {
             const o = state.orders.find((x) => x.id === id);
             if (!o || state.busy) return;
@@ -372,8 +389,9 @@
                 toast(tr("shopord.locked"), "warn", 5000);
                 return;
             }
-            if (!Perm.can("sales", to === "confirmed" ? "create" : "edit")) return toast(tr("err.noPermission"), "bad");
-            if (!(await confirmDialog(tr("shopord.nextTo", { status: tr(ShopStatus.key(to)) }) + " — " + (o.order_no || ""), { danger: false }))) return;
+            if (!Perm.can("sales", to === "confirmed" && !o.sale_id ? "create" : "edit")) return toast(tr("err.noPermission"), "bad");
+            const ask = statusConfirmPrompt(o, to);
+            if (!(await confirmDialog(ask.text, { danger: ask.danger }))) return;
             state.busy = true;
             try {
                 const res = must(await db.rpc("set_order_status", { p_order_id: id, p_status: to }));
@@ -452,10 +470,13 @@
             if (!o) return;
             if (!ShopStatus.can(o, status)) return toast(tr("shopord.locked"), "warn", 5000);
             const label = tr(ShopStatus.key(status));
-            const q = status === "cancelled"
-                ? tr("shopord.cancelQ")
-                : tr("shopord.manualQ", { order: o.order_no || "", status: label });
-            if (!(await confirmDialog(q, { danger: status === "cancelled" }))) return;
+            const isRollback = !!(o.sale_id && (status === "new" || status === "cancelled"));
+            const q = isRollback
+                ? tr("shopord.rollbackQ", { order: o.order_no || "", status: label })
+                : status === "cancelled"
+                    ? tr("shopord.cancelQ")
+                    : tr("shopord.manualQ", { order: o.order_no || "", status: label });
+            if (!(await confirmDialog(q, { danger: status === "cancelled" || isRollback }))) return;
             try {
                 must(await db.rpc("set_order_status", { p_order_id: id, p_status: status }));
                 toast(tr("shopord.statusSaved"), "ok");
@@ -496,6 +517,7 @@
             foot.className = "btn-row";
             const canMake = !o.sale_id && o.status !== "cancelled";
             const next = ShopStatus.next(o.status);
+            const prev = ShopStatus.prev(o.status);
             foot.innerHTML =
                 '<label class="field inline-field"><span>' + esc(tr("shopord.account")) + "</span>" +
                 '<select id="accSel"><option value="">' + esc(tr("shopord.noAccount")) + "</option>" +
@@ -504,6 +526,7 @@
                 '<div class="spacer"></div>' +
                 '<button class="btn" data-close>' + esc(tr("common.close")) + "</button>" +
                 '<button class="btn" data-manual id="manualHere">' + esc(tr("shopord.manual")) + "</button>" +
+                (prev ? '<button class="btn" id="prevBtn">' + esc(tr("shopord.backTo", { status: tr(ShopStatus.key(prev)) })) + "</button>" : "") +
                 (canMake ? '<button class="btn btn-primary" id="makeBtn">' + esc(tr("shopord.confirm")) + "</button>" : "") +
                 (!canMake && next ? '<button class="btn btn-primary" id="nextBtn">' +
                     esc(tr("shopord.nextTo", { status: tr(ShopStatus.key(next)) })) + "</button>" : "");
@@ -514,6 +537,13 @@
                 m.close();
                 openStatusMenu(id);
             };
+            const prevBtn = foot.querySelector("#prevBtn");
+            if (prevBtn) {
+                prevBtn.onclick = () => {
+                    m.close();
+                    stepOrder(id, prev);
+                };
+            }
             const makeBtn = foot.querySelector("#makeBtn");
             if (makeBtn) {
                 makeBtn.onclick = async () => {
@@ -584,9 +614,18 @@
         /* the page comes back from the deck (Shell.revive): it is on screen
            again, so a refresh it was told to ignore now counts */
         window.__pageResume = () => { leaving = false; };
-        window.__pageRefresh = async () => {
+        async function refreshData() {
             if (leaving) return;
-            await reload();
+            await loadAll();
+            renderRows();
+            if (typeof renderMessages === "function") renderMessages();
+        }
+        window.__pageRefresh = async () => {
+            try {
+                await refreshData();
+            } catch (err) {
+                reportError(err);
+            }
         };
 
         (async function main() {
@@ -594,6 +633,7 @@
             if (!s) return;
             if (!(await requirePermission("sales", "view"))) return;
             await reload();
+            Shell.live(["shop_orders", "shop_order_items", "shop_messages", "sales"], refreshData, { immediate: false });
             Shell.onLangChange((e) => {
                 if (e.detail && e.detail.changed === false) return; // re-translation only
                 Shell.render(Shell._options || {});

@@ -141,6 +141,7 @@
                 state.search = e.target.value.trim().toLowerCase();
                 if (state.search && location.hash === "#new") {
                     try { history.replaceState(history.state, "", "products.html"); } catch (err) { /* file:// */ }
+                    Shell.markNav("products");
                 }
                 renderRows();
             }, 150);
@@ -149,6 +150,7 @@
             const plainAddress = () => {
                 if (location.hash !== "#new") return;
                 try { history.replaceState(history.state, "", "products.html"); } catch (e) { /* file:// */ }
+                Shell.markNav("products");
             };
             $("filterCategory").onchange = (e) => {
                 state.catFilter = e.target.value;
@@ -168,6 +170,7 @@
                    page again instead of landing on a "same page" refresh */
                 if (location.hash === "#new") {
                     try { history.replaceState(history.state, "", "products.html"); } catch (e) { /* file:// */ }
+                    Shell.markNav("products");
                 }
             };
         }
@@ -402,6 +405,11 @@
                 reportError(err);
             }
         }
+        async function refreshData() {
+            if (leaving) return;
+            await Promise.all([loadCategories(), loadProducts()]);
+            renderRows();
+        }
         window.__pageLeave = () => { leaving = true; };
         /* the page comes back from the deck (Shell.revive): it is on screen
            again, so a refresh it was told to ignore now counts */
@@ -435,6 +443,7 @@
                 await Promise.all([loadCategories(), loadProducts()]);
                 renderShell();
                 renderRows();
+                Shell.live(["products", "categories", "stock_movements"], refreshData, { immediate: false });
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) +

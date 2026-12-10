@@ -553,6 +553,14 @@
                 reportError(err);
             }
         }
+        async function refreshData() {
+            if (leaving) return;
+            await Promise.all([loadProducts(), loadMovements(), loadMismatch()]);
+            state.loading = false;
+            paintStats();
+            paintPicker();
+            renderRows();
+        }
         window.__pageLeave = () => { leaving = true; };
         /* the page comes back from the deck (Shell.revive): it is on screen
            again, so a refresh it was told to ignore now counts */
@@ -574,6 +582,7 @@
                 paintPicker();
                 renderRows();
                 if ($("qtyHistoryBtn")) $("qtyHistoryBtn").onclick = showQtyHistory;
+                Shell.live(["products", "stock_movements", "sales", "sale_items"], refreshData, { immediate: false });
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");

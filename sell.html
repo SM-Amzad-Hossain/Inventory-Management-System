@@ -382,11 +382,20 @@
             /* the page comes back from the deck (Shell.revive): it is on screen
                again, so a refresh it was told to ignore now counts */
             window.__pageResume = () => { leaving = false; };
-            window.__pageRefresh = async () => {
+            async function refreshData() {
                 if (leaving) return;
+                await load();
+                const dl = $("prodList");
+                if (dl) {
+                    dl.innerHTML = state.products
+                        .map((p) => '<option value="' + esc(p.id) + '">' +
+                            esc((p.sku ? p.sku + " · " : "") + p.name + " (" + Cur.format(p.quantity) + ")") + "</option>")
+                        .join("");
+                }
+            }
+            window.__pageRefresh = async () => {
                 try {
-                    await load();
-                    renderShell();
+                    await refreshData();
                 } catch (err) {
                     reportError(err);
                 }
@@ -399,6 +408,7 @@
                 await Settings.load();
                 await load();
                 renderShell();
+                Shell.live(["products", "customers", "accounts"], refreshData, { immediate: false });
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");

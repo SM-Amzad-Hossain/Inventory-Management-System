@@ -968,7 +968,7 @@
                 '<input id="mePw" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></div>' +
                 '<div class="field"><label for="mePw2">' + esc(tr("usr.confirmPw")) + "</label>" +
                 '<input id="mePw2" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></div>' +
-                '<div class="btn-row"><button class="btn btn-primary" type="submit">' +
+                '<div class="field pw-submit"><label aria-hidden="true">&nbsp;</label><button class="btn btn-primary btn-block" type="submit">' +
                 (SVG.shield || "") + esc(tr("usr.changePw")) + "</button></div></form></div></section></div>" +
 
                 '<div class="set-panel" role="tabpanel" id="panel-sec-db" data-panel="sec-db"' +
@@ -1207,6 +1207,9 @@
             if (o.focus) {
                 const tab = $("tab-" + id);
                 if (tab && tab.focus) tab.focus();
+            }
+            if (Shell && typeof Shell.revealActiveTab === "function") {
+                Shell.revealActiveTab(Shell.view ? Shell.view() : document);
             }
             if (o.hash !== false) {
                 try {

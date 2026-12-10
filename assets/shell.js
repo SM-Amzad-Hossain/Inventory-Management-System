@@ -168,6 +168,7 @@ const Shell = {
     this._options = options;
     this.paintView();
     this.mountRouter();
+    this.trackWrites();
     this.rememberEntry();
     this.keepSelf();
     // A login made in the Supabase dashboard has no profiles row, and my_role()
@@ -224,10 +225,11 @@ const Shell = {
        its own icon. A section's other pages (Categories, Stock, POS, …) are
        tabs on the page itself: see pageTabs(). */
     const current = this.groupOf(active);
+    const onNewProduct = active === "products" && typeof location !== "undefined" && location.hash === "#new";
     const navHtml = this.navGroups()
       .map(
         (g) =>
-          '<a class="nav-tab' + (current.page === g.page ? " active" : "") + '"' +
+          '<a class="nav-tab' + (!onNewProduct && current.page === g.page ? " active" : "") + '"' +
           ' href="' + g.href + '" data-nav-active="' + g.page + '">' +
           '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[g.icon] || "") + "</span>" +
           '<span class="nav-tab-name">' + esc(tr(g.key)) + "</span></a>"
@@ -374,6 +376,7 @@ const Shell = {
       leave: window.__pageLeave || null,
       resume: window.__pageResume || null,
       live: this._live.page || null,
+      changeSeq: this._changeSeq || 0,
       scroll: window.scrollY || 0
     };
   },
@@ -439,21 +442,29 @@ const Shell = {
       try { window.__pageResume(); } catch (e) { /* a page that does not listen */ }
     }
     /* a page that was live is live again: the channel is reopened for its
-       tables, and it redraws itself from the database - quietly (no skeleton,
-       no scroll, no flash), the same way a change from another device would */
+       tables, and if anything changed while it was parked it updates its real
+       data quietly in the background (no skeleton, no scroll, no flash). When
+       nothing changed, zero queries run so tab swaps stay instant. */
     const livePage = this._live.page;
+    const dirty = (snap.changeSeq || 0) !== (this._changeSeq || 0);
     if (livePage) {
       const tok = ++this._live.token;
       this._live.key = livePage.key;
       this.subscribe(livePage.key, tok).then(() => {
-        if (tok !== this._live.token) return;
+        if (tok !== this._live.token || !dirty) return;
         clearTimeout(this._live.timer);
         this._live.timer = setTimeout(() => {
           if (tok !== this._live.token) return;
           this._live.timer = null;
           Promise.resolve().then(() => livePage.draw()).catch((e) => reportError(e));
-        }, 250);
+        }, 80);
       });
+    } else if (dirty && typeof window.__pageRefresh === "function") {
+      setTimeout(() => {
+        if (typeof window.__pageRefresh === "function") {
+          Promise.resolve().then(() => window.__pageRefresh()).catch((e) => reportError(e));
+        }
+      }, 80);
     }
 
     if (snap.title) this.setTitle(snap.title);
@@ -471,6 +482,13 @@ const Shell = {
     applyLang();
     this.paintCrumb(this.active);
     this.markNav(this.active);
+    v.querySelectorAll(".page-tab[data-page-tab]").forEach((t) => {
+      const on = t.getAttribute("data-page-tab") === this.active;
+      t.classList.toggle("on", on);
+      if (on) t.setAttribute("aria-current", "page");
+      else t.removeAttribute("aria-current");
+    });
+    this.revealActiveTab(v);
     this._reviveScroll = snap.scroll || 0;
     this._keptSwap = true;
     return true;
@@ -616,6 +634,10 @@ const Shell = {
        under the top bar until the page is on screen - a page that loads after
        the click is not a page that ignored the click */
     this.markNav(this.pendingNav = this.navKeyFor(there));
+    this.pendingQuick = (file === "products.html" && url.hash === "#new")
+      ? "products.html#new"
+      : (file === "sell.html" ? "sell.html" : "");
+    this.markNav(this.pendingNav);
     this.busy(true);
     Drawer.close();
     window.scrollTo(0, 0);                     // a tab switch starts at the top
@@ -669,6 +691,7 @@ const Shell = {
       clearTimeout(this._slowTimer);
       this._slowTimer = 0;
       this.pendingNav = "";
+      this.pendingQuick = "";
       this.markNav(this.active);
       this.busy(false);
       this.appear();
@@ -695,6 +718,7 @@ const Shell = {
     clearTimeout(this._slowTimer);
     this._slowTimer = 0;
     this.pendingNav = "";                      // the row shows as the open one only
+    this.pendingQuick = "";
     this.markNav(this.active);                 // …and its group tab opens with it
     this.busy(false);                          // the page is on screen: bar off
     this.appear();                             // …and it arrives instead of snapping in
@@ -856,6 +880,7 @@ const Shell = {
   /** A navigation that failed: put the old page back and let the browser do it. */
   failNavigation(key, err) {
     this.pendingNav = "";
+    this.pendingQuick = "";
     this._navDone = true;
     clearTimeout(this._slowTimer);
     this._slowTimer = 0;
@@ -1005,13 +1030,27 @@ const Shell = {
   /** Mark the sidebar entry of `active` (no re-render, so nothing else changes). */
   markNav(active) {
     if (!active) return;
+    const onNewProduct = this.pendingQuick === "products.html#new" ||
+      (!this.pendingNav && active === "products" && typeof location !== "undefined" && location.hash === "#new");
+    const onNewSell = this.pendingQuick === "sell.html" ||
+      (!this.pendingNav && active === "sell");
     const home = $("navHome");
     if (home) {
       const dash = home.querySelector("a");
-      if (dash) dash.classList.toggle("active", active === "dashboard");
+      if (dash) dash.classList.toggle("active", active === "dashboard" && !onNewProduct && !onNewSell);
     }
-    document.querySelectorAll(".sidebar .nav a, .side-foot a").forEach((a) => {
-      const on = a.getAttribute("data-nav-active") === active;
+    const quick = $("navQuick");
+    if (quick) {
+      quick.querySelectorAll("a").forEach((a) => {
+        const href = a.getAttribute("href") || "";
+        const on = (href === "products.html#new" && onNewProduct) || (href === "sell.html" && onNewSell);
+        a.classList.toggle("active", on);
+        a.classList.toggle("pending", on && !!this.pendingQuick);
+        if (on) this.revealNav(a);
+      });
+    }
+    document.querySelectorAll(".sidebar .nav-tabs a, .side-foot a").forEach((a) => {
+      const on = !onNewProduct && !onNewSell && a.getAttribute("data-nav-active") === active;
       a.classList.toggle("active", on);
       // a row clicked while its page is still coming: the chosen row is the one
       // that reads as chosen, with a dot pulsing at its end (see app.css)
@@ -1106,14 +1145,88 @@ const Shell = {
      without Realtime - or a database with it switched off - simply keeps the
      one draw it made: the page still works, it just is not live. */
   _live: { token: 0, channel: null, key: "", timer: null, page: null },
+  _changeSeq: 0,
 
-  async live(key, draw) {
+  noteWrite() {
+    this._changeSeq = (this._changeSeq || 0) + 1;
+  },
+
+  /** Track DB mutations once per tab so parked pages silently refresh real data
+      when revisited after a sale/purchase/edit, with zero queries when idle. */
+  trackWrites() {
+    if (this._writesTracked) return;
+    const client = this.liveClient();
+    if (!client) return;
+    this._writesTracked = true;
+    const self = this;
+    const READ_RPCS = new Set([
+      "my_role", "can", "ensure_my_profile", "is_admin", "can_manage_users",
+      "orphan_logins", "pgcrypto_schemas", "backup_json", "order_counts",
+      "stock_columns", "stock_check_report", "negative_stock", "sale_stock_report",
+      "stock_mismatch_report", "stock_mismatch_count", "stock_history",
+      "stock_changes", "stock_unexplained", "stock_triggers", "stock_ledger_report",
+      "stock_writers", "stock_last_sale", "track_order", "json_number"
+    ]);
+    const wrapMutator = (q) => {
+      if (!q || typeof q !== "object") return q;
+      const proxy = new Proxy(q, {
+        get(t, k) {
+          if (k === "then") {
+            return (ok, bad) => t.then.call(t, (r) => {
+              if (!r || !r.error) self.noteWrite();
+              return ok ? ok(r) : r;
+            }, bad);
+          }
+          const v = Reflect.get(t, k, t);
+          if (typeof v !== "function") return v;
+          return (...args) => {
+            const next = v.apply(t, args);
+            if (next === t) return proxy;
+            return next && typeof next.then === "function" ? wrapMutator(next) : next;
+          };
+        }
+      });
+      return proxy;
+    };
+    if (typeof client.from === "function") {
+      const origFrom = client.from.bind(client);
+      client.from = function (...args) {
+        const q = origFrom(...args);
+        if (!q || typeof q !== "object") return q;
+        return new Proxy(q, {
+          get(t, k) {
+            const v = Reflect.get(t, k, t);
+            if (typeof v !== "function") return v;
+            if (k === "insert" || k === "update" || k === "upsert" || k === "delete") {
+              return (...mArgs) => wrapMutator(v.apply(t, mArgs));
+            }
+            return v.bind(t);
+          }
+        });
+      };
+    }
+    if (typeof client.rpc === "function") {
+      const origRpc = client.rpc.bind(client);
+      client.rpc = function (fn, ...rest) {
+        const res = origRpc(fn, ...rest);
+        if (READ_RPCS.has(String(fn || "")) || !res || typeof res.then !== "function") return res;
+        return res.then((r) => {
+          if (!r || !r.error) self.noteWrite();
+          return r;
+        });
+      };
+    }
+  },
+
+  async live(key, draw, opts = {}) {
     const tok = ++this._live.token;
     const run = async () => {
       try { await draw(); } catch (e) { reportError(e); }
     };
-    await run();
-    if (tok !== this._live.token) return;          // the page left while drawing
+    if (opts.immediate !== false) {
+      await run();
+      if (tok !== this._live.token) return;          // the page left while drawing
+    }
     /* what a return to this page needs: its tables and its one draw. A tab
        switch puts the page aside and takes it back (revive), so the channel is
        reopened for it without a line of its script running again. */
@@ -1151,6 +1264,7 @@ const Shell = {
           "postgres_changes",
           { event: "*", schema: "public", table: t },
           () => {
+            this.noteWrite();
             if (tok !== this._live.token) return;
             clearTimeout(this._live.timer);
             this._live.timer = setTimeout(() => {
@@ -1287,18 +1401,22 @@ const Shell = {
    * the same permission as the page itself - a cashier never sees "Add
    * product" if products are not theirs to touch.
    */
-  navQuickHTML() {
+  navQuickHTML(active) {
     const items = QUICK.filter((q) => !q.module || Perm.can(q.module, "view"));
     if (!items.length) return "";
+    const onNewProduct = active === "products" && typeof location !== "undefined" && location.hash === "#new";
+    const onNewSell = active === "sell";
     return (
       '<div class="nav-quick" id="navQuick" role="group" aria-label="' + esc(tr("nav.shortcuts")) + '">' +
       items
-        .map(
-          (q) =>
-            '<a href="' + q.href + '" data-quick="' + q.href.split("#")[0] + '" class="nav-tab-row">' +
+        .map((q) => {
+          const on = (q.href === "products.html#new" && onNewProduct) || (q.href === "sell.html" && onNewSell);
+          return (
+            '<a href="' + q.href + '" data-quick="' + q.href.split("#")[0] + '" class="nav-tab-row' + (on ? " active" : "") + '">' +
             '<span class="nav-tab-ico" aria-hidden="true">' + (SVG[q.icon] || "") + "</span>" +
             "<span>" + esc(tr(q.key)) + "</span></a>"
-        )
+          );
+        })
         .join("") +
       "</div>"
     );
@@ -1353,7 +1471,24 @@ const Shell = {
       '<div class="page-rail-main">' + wrap.innerHTML + "</div></div>";
     this.wirePageTabs(v);
     this.wireRailHead(v, headHtml);
+    this.revealActiveTab(v);
     return v;
+  },
+
+  /** Scroll the horizontal mobile tab strip so the active tab is in view
+      without moving the page vertically. */
+  revealActiveTab(root) {
+    const scope = root || this.view();
+    if (!scope) return;
+    const nav = scope.querySelector(".page-tabs, .set-nav, .sub-tabs");
+    if (!nav) return;
+    const active = nav.querySelector(".page-tab.on, .set-nav-link.on, .sub-tab.on");
+    if (!active) return;
+    try {
+      if (nav.scrollWidth <= nav.clientWidth + 2) return;
+      const targetLeft = active.offsetLeft - Math.max(0, (nav.clientWidth - active.offsetWidth) / 2);
+      nav.scrollLeft = Math.max(0, targetLeft);
+    } catch (e) { /* no layout */ }
   },
 
   /**
@@ -1385,6 +1520,12 @@ const Shell = {
       if (!a || !root.contains(a)) return;
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
+      root.querySelectorAll(".page-tab").forEach((t) => {
+        const on = t === a;
+        t.classList.toggle("on", on);
+        if (on) t.setAttribute("aria-current", "page");
+        else t.removeAttribute("aria-current");
+      });
       this.navigate(a.getAttribute("href"));
     });
   }

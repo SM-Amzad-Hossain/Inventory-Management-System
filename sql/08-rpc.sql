@@ -51,9 +51,6 @@ as $$
            when p_to is null then false
            when p_to not in ('new','confirmed','packed','delivered','cancelled') then false
            when p_to = p_from then false
-           -- an invoiced order only moves forward: no cancel, no re-open
-           when p_has_invoice then p_from in ('new','confirmed','packed')
-                                  and p_to in ('packed','delivered')
            else true
          end;
 $$;
@@ -66,9 +63,10 @@ security definer
 set search_path = public
 as $$
 declare
-  v_order public.shop_orders;
-  v_res   jsonb;
-  v_acc   bigint;
+  v_order   public.shop_orders;
+  v_res     jsonb;
+  v_acc     bigint;
+  v_sale_id bigint;
 begin
   select * into v_order from public.shop_orders where id = p_order_id for update;
   if not found then
@@ -76,8 +74,7 @@ begin
   end if;
 
   if not public.can_set_order_status(v_order.status, p_status, v_order.sale_id is not null) then
-    raise exception 'An order that is % cannot become %', v_order.status, p_status
-      using hint = 'Only a new order can be cancelled; invoiced orders move forward only.';
+    raise exception 'An order that is % cannot become %', v_order.status, p_status;
   end if;
 
   -- Confirming by hand is still a sale: create the invoice first, let
@@ -103,7 +100,20 @@ begin
     );
   end if;
 
-  update public.shop_orders set status = p_status where id = p_order_id;
+  v_sale_id := v_order.sale_id;
+  -- Moving an invoiced order back to 'new' or 'cancelled' rolls back its
+  -- invoice and stock movements cleanly so re-confirming later cannot double-deduct.
+  if v_order.sale_id is not null and p_status in ('new', 'cancelled') then
+    update public.shop_orders
+       set status = p_status,
+           sale_id = null,
+           stock_taken = false
+     where id = p_order_id;
+    perform public.delete_sale(v_order.sale_id);
+    v_sale_id := null;
+  else
+    update public.shop_orders set status = p_status where id = p_order_id;
+  end if;
 
   -- write it to the activity log (never fails the update)
   begin
@@ -120,7 +130,7 @@ begin
     'order_no', v_order.order_no,
     'from', v_order.status,
     'to', p_status,
-    'sale_id', v_order.sale_id,
+    'sale_id', v_sale_id,
     'automatic', false
   );
 end $$;
