@@ -378,6 +378,7 @@ p { margin: 0 0 10px; }
      the top of the content all end on the same line (see --app-max/.content) */
   width: 100%;
   max-width: var(--app-max);
+  display: flex;
 }
 /* The row inside the bar. It takes the bar's width; padding-inline mirrors the
    content padding at every breakpoint, so the title's left edge sits exactly

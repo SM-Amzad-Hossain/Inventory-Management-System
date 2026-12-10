@@ -44,9 +44,15 @@ as $$
            case when (t.tgtype & 4) = 4 then 'INSERT' end,
            case when (t.tgtype & 8) = 8 then 'DELETE' end,
            case when (t.tgtype & 16) = 16 then 'UPDATE' end),
-         p.proname in ('apply_stock_movement', 'products_quantity_guard',
-                       'record_stock_audit', 'stock_movement_one_per_line',
-                       'touch_updated_at', 'products_stock_audit'),
+         (c.relname::text, t.tgname::text, p.proname::text) in (
+           ('products', 'products_touch', 'touch_updated_at'),
+           ('products', 'products_quantity_guard', 'products_quantity_guard'),
+           ('products', 'products_stock_audit', 'record_stock_audit'),
+           ('stock_movements', 'stock_movements_one_per_line', 'stock_movement_one_per_line'),
+           ('stock_movements', 'stock_movements_apply', 'apply_stock_movement'),
+           ('sales', 'tx_sale', 'tx_on_sale'),
+           ('purchases', 'tx_purchase', 'tx_on_purchase')
+         ),
          left(pg_get_functiondef(p.oid), 4000)
     from pg_trigger t
     join pg_class c on c.oid = t.tgrelid
@@ -162,9 +168,15 @@ begin
        and not t.tgisinternal
        and c.relname in ('products', 'stock_movements', 'sale_items', 'sales',
                          'purchase_items', 'purchases')
-       and p.proname not in ('apply_stock_movement', 'products_quantity_guard',
-                             'record_stock_audit', 'stock_movement_one_per_line',
-                             'touch_updated_at', 'products_stock_audit')
+       and (c.relname::text, t.tgname::text, p.proname::text) not in (
+             ('products', 'products_touch', 'touch_updated_at'),
+             ('products', 'products_quantity_guard', 'products_quantity_guard'),
+             ('products', 'products_stock_audit', 'record_stock_audit'),
+             ('stock_movements', 'stock_movements_one_per_line', 'stock_movement_one_per_line'),
+             ('stock_movements', 'stock_movements_apply', 'apply_stock_movement'),
+             ('sales', 'tx_sale', 'tx_on_sale'),
+             ('purchases', 'tx_purchase', 'tx_on_purchase')
+           )
   loop
     execute format('drop trigger if exists %I on public.%I', r.trg, r.tbl);
     action := 'dropped trigger';
@@ -264,7 +276,9 @@ begin
     delete from public.stock_movements where product_id = v_pid;
     delete from public.sale_items where sale_id = v_sid;
     delete from public.sales where id = v_sid;
-    delete from public.stock_audit where product_id = v_pid;
+    if to_regclass('public.stock_audit') is not null then
+      delete from public.stock_audit where product_id = v_pid;
+    end if;
     delete from public.products where id = v_pid;
   exception when others then
     step := 'the test could not run'; expected := '—'; actual := sqlerrm; ok := false;
@@ -273,7 +287,9 @@ begin
       delete from public.stock_movements where product_id = v_pid;
       delete from public.sale_items where sale_id = v_sid;
       delete from public.sales where id = v_sid;
-      delete from public.stock_audit where product_id = v_pid;
+      if to_regclass('public.stock_audit') is not null then
+        delete from public.stock_audit where product_id = v_pid;
+      end if;
       delete from public.products where id = v_pid;
     exception when others then null;
     end;
@@ -281,3 +297,14 @@ begin
 end $$;
 
 grant execute on function public.stock_self_test() to authenticated;
+
+-- Actually drop any unknown or duplicate triggers when this file is run
+-- directly in the Supabase SQL Editor (so running the file fixes it right away).
+do $$
+declare
+  r record;
+begin
+  for r in select * from public.lock_stock_writers() where action = 'dropped trigger' loop
+    raise notice 'lock_stock_writers: % - %', r.action, r.detail;
+  end loop;
+end $$;

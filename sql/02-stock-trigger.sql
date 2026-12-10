@@ -51,6 +51,8 @@ begin
        set quantity = quantity + v_delta,
            updated_at = now()
      where id = new.product_id;
+    perform set_config('ims.stock_ok', '', true);
+    perform set_config('ims.stock_from', '', true);
     return new;
 
   elsif tg_op = 'DELETE' then
@@ -62,6 +64,8 @@ begin
        set quantity = quantity - v_delta,
            updated_at = now()
      where id = old.product_id;
+    perform set_config('ims.stock_ok', '', true);
+    perform set_config('ims.stock_from', '', true);
     return old;
 
   elsif tg_op = 'UPDATE' then
@@ -83,6 +87,8 @@ begin
        set quantity = quantity + v_delta,
            updated_at = now()
      where id = new.product_id;
+    perform set_config('ims.stock_ok', '', true);
+    perform set_config('ims.stock_from', '', true);
     return new;
   end if;
 
@@ -264,6 +270,8 @@ begin
              from public.stock_movements m
             where m.product_id = p.id), 0),
          updated_at = now();
+  perform set_config('ims.stock_ok', '', true);
+  perform set_config('ims.stock_from', '', true);
 end $$;
 
 grant execute on function public.recalc_all_stock() to authenticated;

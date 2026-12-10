@@ -165,9 +165,15 @@ as $$
            case when (t.tgtype & 8) = 8 then 'DELETE' end,
            case when (t.tgtype & 16) = 16 then 'UPDATE' end),
          p.proname::text,
-         p.proname in ('apply_stock_movement', 'products_quantity_guard',
-                       'record_stock_audit', 'stock_movement_one_per_line',
-                       'touch_updated_at', 'products_stock_audit')
+         (c.relname::text, t.tgname::text, p.proname::text) in (
+           ('products', 'products_touch', 'touch_updated_at'),
+           ('products', 'products_quantity_guard', 'products_quantity_guard'),
+           ('products', 'products_stock_audit', 'record_stock_audit'),
+           ('stock_movements', 'stock_movements_one_per_line', 'stock_movement_one_per_line'),
+           ('stock_movements', 'stock_movements_apply', 'apply_stock_movement'),
+           ('sales', 'tx_sale', 'tx_on_sale'),
+           ('purchases', 'tx_purchase', 'tx_on_purchase')
+         )
     from pg_trigger t
     join pg_class c on c.oid = t.tgrelid
     join pg_namespace n on n.oid = c.relnamespace
