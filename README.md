@@ -89,6 +89,17 @@ lines). The Stock page shows how many lines disagree with a link to the one clic
 **Settings → Database → Stock from the invoices**, which also reports the before/after
 stock of every line it touched.
 
+**When it still doubles, name the writer.** `sql/16-diagnose-and-lock.sql` is the
+end of "run it again and hope". `stock_writers()` lists **every trigger and function**
+that can move a quantity, with the source of its function, marking the ones this repo
+installs; `stock_last_sale()` shows the last invoice line next to **every** movement
+that moved that product in the same seconds — a row with no reference is the extra one;
+`lock_stock_writers()` drops the triggers this app does not install (and says exactly
+what it dropped) and re-installs the app's own; `stock_self_test()` sells one unit of a
+throw-away product through the real `save_sale()` and reports 5 → 4, one movement, then
+deletes everything it made. All four are the **Settings → Database → "One sell of 1
+takes 2"** card, in that order, so nobody has to paste SQL to diagnose it.
+
 **One sale line, one stock out.** `sql/15-one-movement-per-line.sql` puts the rule in
 the ledger itself: a sale's OUT movement takes its quantity from the invoice line (a
 writer that sends 2 for a line that sold 1 is corrected to 1), and a **second**
@@ -210,6 +221,7 @@ scroll — so a card's last column stays inside the card at every width.
    sql/13-fix-sale-stock.sql "sold 1, moved 2": find + repair the sales that disagree
    sql/14-stock-audit.sql  who changed a quantity: the guard + the history
    sql/15-one-movement-per-line.sql one sale line = one stock out (and who else writes)
+   sql/16-diagnose-and-lock.sql name every stock writer, lock the foreign ones, self-test
    ```
 
    The settings page shows a live check of what is missing.
