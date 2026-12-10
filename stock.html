@@ -164,6 +164,16 @@
                       esc(tr("stock.mismatchDo")) + "</a></div></div></div>"
                     : "") +
 
+                /* "it was 26, now it is 24": the last changes of every quantity,
+                   with what caused each. A row with no movement behind it is
+                   exactly the number nobody can explain, so it is marked. */
+                '<div class="card mb-2" id="qtyHistory"><div class="card-head">' +
+                "<h2>" + esc(tr("stock.historyTitle")) + "</h2>" +
+                '<div class="spacer"></div><button class="btn btn-sm" type="button" id="qtyHistoryBtn">' +
+                (SVG.layers || SVG.box || "") + esc(tr("stock.historyDo")) + "</button></div>" +
+                '<div id="qtyHistoryOut" class="note" style="padding:0 14px"></div>' +
+                '<div id="qtyHistoryList"></div></div>' +
+
                 '<div class="grid stock-layout">' +
 
                 /* ------------------------------------------------ the form */
@@ -480,6 +490,52 @@
             }
         }
 
+        /**
+         * The stock history (sql/14): every change of a quantity, newest first,
+         * with what caused it. This is the answer to "where did the 2 pieces
+         * go?" - a sale shows its invoice, and a change with nothing behind it
+         * is marked as such.
+         */
+        async function showQtyHistory() {
+            const btn = $("qtyHistoryBtn");
+            const out = $("qtyHistoryOut");
+            const host = $("qtyHistoryList");
+            if (btn) btn.disabled = true;
+            if (out) out.textContent = tr("common.loading");
+            try {
+                const { data, error } = await db.rpc("stock_changes", { p_limit: 15 });
+                if (error) throw error;
+                const list = (Array.isArray(data) ? data : data ? [data] : []).filter(Boolean);
+                const direct = list.filter((r) => r.kind === "direct").length;
+                if (out) {
+                    out.textContent = list.length
+                        ? tr(direct ? "stock.historyFound" : "stock.historyClean", { n: Cur.format(list.length), m: Cur.format(direct) })
+                        : tr("stock.historyEmpty");
+                }
+                if (host) {
+                    host.innerHTML = list.length
+                        ? '<div class="table-wrap"><table class="table"><thead><tr>' +
+                          ["common.date", "common.product", "common.quantity", "set.auditKind"]
+                              .map((k) => "<th>" + esc(tr(k)) + "</th>").join("") + "</tr></thead><tbody>" +
+                          list.map((r) =>
+                              "<tr" + (r.kind === "direct" ? ' class="row-warn"' : "") + ">" +
+                              '<td class="text-muted">' + esc(day(r.at)) + "</td>" +
+                              "<td>" + esc(r.name || "#" + r.product_id) + "</td>" +
+                              '<td class="num">' + esc(Cur.format(r.qty_before)) + " → " + esc(Cur.format(r.qty_after)) + "</td>" +
+                              "<td>" + esc(tr("set.audit_" + (r.kind || "direct"))) + "</td></tr>"
+                          ).join("") +
+                          "</tbody></table></div>"
+                        : "";
+                }
+            } catch (err) {
+                if (out) out.textContent = /does not exist|Could not find the function/i.test(errorMessage(err))
+                    ? tr("stock.historyMissing") : "";
+                if (!/does not exist|Could not find the function/i.test(errorMessage(err))) reportError(err);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         // Re-open this page from the sidebar: the same load + paint, no reload
         let leaving = false;
         async function refreshPage() {
@@ -492,6 +548,7 @@
                 paintStats();
                 paintPicker();
                 renderRows();
+                if ($("qtyHistoryBtn")) $("qtyHistoryBtn").onclick = showQtyHistory;
             } catch (err) {
                 reportError(err);
             }
@@ -516,6 +573,7 @@
                 paintStats();
                 paintPicker();
                 renderRows();
+                if ($("qtyHistoryBtn")) $("qtyHistoryBtn").onclick = showQtyHistory;
             } catch (err) {
                 reportError(err);
                 Shell.set('<div class="card"><div class="card-body">' + esc(errorMessage(err)) + "</div></div>");

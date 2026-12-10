@@ -89,6 +89,25 @@ lines). The Stock page shows how many lines disagree with a link to the one clic
 **Settings → Database → Stock from the invoices**, which also reports the before/after
 stock of every line it touched.
 
+**A quantity has a history.** `products.quantity` belongs to the movement log: the
+trigger keeps it in sync with `stock_movements`, and `products_quantity_guard`
+(`sql/02-stock-trigger.sql`) now **refuses** any other write of that column — an app
+update, the Supabase table editor, a hand-written statement — with a message that
+points at Stock In/Out. A deliberate correction is a repair (`recalc_all_stock()`,
+`repost_sale_stock()`, `fix_double_sale_stock()`), and those set the flag that allows
+it.
+
+Every change is recorded in `stock_audit` by `sql/14-stock-audit.sql`: what the number
+was, what it became, and whether a movement caused it (`movement`), a repair did
+(`correct`), or **nothing did** (`direct` — a number that appeared without a sale).
+So *"P003 was 26, it is 24, who did that?"* is a row, not a guess:
+`stock_history(product)` (one product), `stock_changes(n)` (the shop, newest first),
+`stock_unexplained()` (only the changes with no movement behind them). The Stock page
+has a **Stock history** card, **Settings → Database** has the same list with a
+one-time `stock_audit_backfill()`, and a product's edit panel shows the last few
+changes of its own quantity (`products.qtyTrail`). The table is read-only for the
+app: a client cannot rewrite the history it is shown.
+
 **Live, not reloading.** The dashboard draws once and then stays live: it asks
 Supabase Realtime for the tables it reads (`Shell.live()` in `shell.js`) and redraws
 itself when one of them changes — a sale, a purchase, a payment, a stock move — with
@@ -179,6 +198,7 @@ scroll — so a card's last column stays inside the card at every width.
    sql/11-theme.sql         app_settings.theme (one palette for app + shop)
    sql/12-realtime.sql      live pages: those tables in supabase_realtime
    sql/13-fix-sale-stock.sql "sold 1, moved 2": find + repair the sales that disagree
+   sql/14-stock-audit.sql  who changed a quantity: the guard + the history
    ```
 
    The settings page shows a live check of what is missing.
