@@ -101,7 +101,9 @@
             stock_history: { p_product_id: 0, p_limit: 1 },
             stock_changes: { p_limit: 1 },
             stock_triggers: {},
-            stock_ledger_report: { p_sale_id: null }
+            stock_ledger_report: { p_sale_id: null },
+            stock_writers: {},
+            stock_last_sale: {}
         };
 
         // columns the app selects; a missing one breaks the page that uses it
@@ -304,6 +306,102 @@
                 reportError(err);
             } finally {
                 if (btn) btn.disabled = false;
+            }
+        }
+
+        /* ------------------------------------------------ the stock fix card
+           Four buttons, in the order a person asks: who writes the stock, what
+           did the last sale do, take the unknown ones out, and prove it with a
+           real sale. The heavy lifting is in sql/16-diagnose-and-lock.sql. */
+        function fixOut(html) {
+            const out = $("stockFixOut");
+            if (out) out.innerHTML = html || "";
+        }
+        function fixTable(head, rows) {
+            const host = $("stockFixList");
+            if (!host) return;
+            host.innerHTML = rows.length
+                ? '<div class="table-wrap mt-1"><table class="table"><thead><tr>' +
+                  head.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
+                  rows.join("") + "</tbody></table></div>"
+                : "";
+        }
+        async function fixWriters() {
+            fixOut(esc(tr("common.loading")));
+            try {
+                const rows = (await db.rpc("stock_writers")).data || [];
+                const bad = rows.filter((r) => r.kind === "trigger" && !r.ours);
+                fixOut(bad.length
+                    ? '<span class="text-bad">' + esc(tr("set.fixWritersBad", { n: Cur.format(bad.length) })) + "</span>"
+                    : '<span class="text-ok">' + esc(tr("set.fixWritersOk")) + "</span>");
+                fixTable([tr("set.fixKind"), tr("set.fixName"), tr("set.fixWhere"), tr("set.fixOurs")],
+                    rows
+                        .filter((r) => r.kind === "trigger")
+                        .map((r) => "<tr" + (r.ours ? "" : ' class="row-warn"') + ">" +
+                            "<td>" + esc(r.kind) + "</td>" +
+                            "<td><code>" + esc(r.name) + "</code></td>" +
+                            "<td>" + esc(r.table_name || "—") + (r.event ? " · " + esc(r.event) : "") + "</td>" +
+                            "<td>" + (r.ours ? esc(tr("common.yes")) : esc(tr("common.no"))) + "</td></tr>"));
+            } catch (err) {
+                fixOut('<span class="text-bad">' + esc(errorMessage(err)) + "</span>");
+                if (!/does not exist|Could not find the function/i.test(errorMessage(err))) reportError(err);
+            }
+        }
+        async function fixLastSale() {
+            fixOut(esc(tr("common.loading")));
+            try {
+                const rows = (await db.rpc("stock_last_sale")).data || [];
+                const inv = rows.find((r) => r.part === "invoice line");
+                const moved = rows.filter((r) => r.part !== "invoice line" && num(r.qty) === num(inv && inv.qty));
+                fixOut(moved.length > 1
+                    ? '<span class="text-bad">' + esc(tr("set.fixLastBad", { n: Cur.format(moved.length), q: Cur.format(inv ? inv.qty : 1) })) + "</span>"
+                    : '<span class="text-ok">' + esc(tr("set.fixLastOk")) + "</span>");
+                fixTable([tr("set.fixPart"), tr("common.product"), tr("common.qty"), tr("common.note"), tr("common.date")],
+                    rows.map((r) => "<tr" + (r.part === "invoice line" ? "" : /no reference/.test(r.part) ? ' class="row-warn"' : "") + ">" +
+                        "<td>" + esc(r.part) + "</td>" +
+                        "<td>" + esc(r.product || "—") + "</td>" +
+                        '<td class="num">' + esc(Cur.format(r.qty)) + "</td>" +
+                        "<td>" + esc(r.note || "—") + "</td>" +
+                        '<td class="text-muted">' + esc(r.at ? day(r.at) + " " + String(r.at).slice(11, 19) : "—") + "</td></tr>"));
+            } catch (err) {
+                fixOut('<span class="text-bad">' + esc(errorMessage(err)) + "</span>");
+                if (!/does not exist|Could not find the function/i.test(errorMessage(err))) reportError(err);
+            }
+        }
+        async function fixLock() {
+            if (!(await confirmDialog(tr("set.fixLockQ")))) return;
+            fixOut(esc(tr("common.loading")));
+            try {
+                const rows = (await db.rpc("lock_stock_writers")).data || [];
+                const dropped = rows.filter((r) => r.action === "dropped trigger");
+                fixOut(dropped.length
+                    ? '<span class="text-ok">' + esc(tr("set.fixLocked", { n: Cur.format(dropped.length) })) + " " +
+                      esc(dropped.map((r) => r.detail).join("  |  ")) + "</span>"
+                    : '<span class="text-ok">' + esc(tr("set.fixLockedNone")) + "</span>");
+                clearCache();
+                await fixWriters();
+            } catch (err) {
+                fixOut('<span class="text-bad">' + esc(errorMessage(err)) + "</span>");
+                reportError(err);
+            }
+        }
+        async function fixTest() {
+            fixOut(esc(tr("common.loading")));
+            try {
+                const rows = (await db.rpc("stock_self_test")).data || [];
+                const bad = rows.filter((r) => r.ok !== true);
+                fixOut(bad.length
+                    ? '<span class="text-bad">' + esc(tr("set.fixTestBad")) + "</span>"
+                    : '<span class="text-ok">' + esc(tr("set.fixTestOk")) + "</span>");
+                fixTable([tr("set.fixTestStep"), tr("set.fixTestExpect"), tr("set.fixTestGot"), ""],
+                    rows.map((r) => "<tr" + (r.ok ? "" : ' class="row-warn"') + ">" +
+                        "<td>" + esc(r.step) + "</td>" +
+                        '<td class="num">' + esc(r.expected) + "</td>" +
+                        '<td class="num">' + esc(r.actual) + "</td>" +
+                        "<td>" + (r.ok ? "✓" : "✗") + "</td></tr>"));
+            } catch (err) {
+                fixOut('<span class="text-bad">' + esc(errorMessage(err)) + "</span>");
+                reportError(err);
             }
         }
 
@@ -1010,6 +1108,24 @@
                     '<div class="btn-row mt-1"><button class="btn btn-sm" type="button" id="repostBtn">' +
                     (SVG.receipt || "") + esc(tr("set.repostDo")) + "</button>" +
                     '<span class="note" id="repostOut"></span></div></div>' +
+                    /* ------------------------------ the one card that ENDS this
+                       "1 sold, 2 out": name every writer of the stock, show the
+                       last sale movement by movement, drop the writers that are
+                       not ours, and prove the result with a real sale - all
+                       from here, no SQL to paste and no guessing. */
+                    '<div class="set-sub mt-2" id="stockFixCard"><h3>' + esc(tr("set.fixTitle")) + "</h3>" +
+                    '<p class="note">' + esc(tr("set.fixHint")) + "</p>" +
+                    '<div class="btn-row mt-1">' +
+                    '<button class="btn btn-sm" type="button" id="fixWritersBtn">' + (SVG.layers || "") +
+                    esc(tr("set.fixWriters")) + "</button>" +
+                    '<button class="btn btn-sm" type="button" id="fixLastSaleBtn">' + (SVG.receipt || "") +
+                    esc(tr("set.fixLastSale")) + "</button>" +
+                    '<button class="btn btn-sm btn-primary" type="button" id="fixLockBtn">' + (SVG.shield || "") +
+                    esc(tr("set.fixLock")) + "</button>" +
+                    '<button class="btn btn-sm" type="button" id="fixTestBtn">' + (SVG.check || SVG.box || "") +
+                    esc(tr("set.fixTest")) + "</button></div>" +
+                    '<div id="stockFixOut" class="note mt-1"></div><div id="stockFixList"></div></div>' +
+
                     /* "one sale, two stock outs": who else writes the stock, and
                        whether the ledger agrees with the invoices. A trigger from
                        an older install is the usual culprit - it is named here
@@ -1053,6 +1169,10 @@
                 if (repost) repost.onclick = repostSaleStock;
                 const audit = $("auditBtn");
                 if (audit) audit.onclick = showStockHistory;
+                const w = $("fixWritersBtn"); if (w) w.onclick = fixWriters;
+                const l = $("fixLastSaleBtn"); if (l) l.onclick = fixLastSale;
+                const k = $("fixLockBtn"); if (k) k.onclick = fixLock;
+                const t = $("fixTestBtn"); if (t) t.onclick = fixTest;
             }
         }
 
