@@ -170,6 +170,7 @@ as $$
            ('products', 'products_quantity_guard', 'products_quantity_guard'),
            ('products', 'products_stock_audit', 'record_stock_audit'),
            ('stock_movements', 'stock_movements_one_per_line', 'stock_movement_one_per_line'),
+           ('stock_movements', 'stock_movements_zz_legacy_qty', 'sync_legacy_movement_quantity'),
            ('stock_movements', 'stock_movements_apply', 'apply_stock_movement'),
            ('sales', 'tx_sale', 'tx_on_sale'),
            ('purchases', 'tx_purchase', 'tx_on_purchase')

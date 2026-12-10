@@ -269,7 +269,10 @@ function errorMessage(err) {
     // bound to `>= 0` and keeps the rest of the CHECK. 01-schema.sql does not
     // touch an existing CHECK - only 02 does.
     const con = (raw.match(/check constraint \"([^\"]+)\"/i) || [])[1] || "";
-    if (/quantity|stock/i.test(raw)) return tr("err.stockCheck", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+    if (!/relation \"stock_movements\"/i.test(raw) && !/^stock_movements_/i.test(con) &&
+        (/relation \"products\"/i.test(raw) || /quantity|stock/i.test(raw))) {
+      return tr("err.stockCheck", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
+    }
     return tr("err.check", { name: con ? "(" + con + ")" : "" }) + "\n(" + raw + ")";
   }
   if (code === "42501" || /row-level security|permission denied/i.test(raw)) {
@@ -317,9 +320,10 @@ function isStockCheckError(err) {
   const code = (err && err.code) || "";
   if (code !== "23514" && !/violates check constraint/i.test(raw)) return false;
   const con = constraintName(err);
-  // a CHECK that mentions quantity is the stock rule; so is one on products
-  return /quantity|stock/i.test(raw) || /quantity|stock/i.test(con) ||
-         /relation \"products\"/i.test(raw);
+  if (/relation \"stock_movements\"/i.test(raw) || /^stock_movements_/i.test(con)) return false;
+  // a CHECK that mentions quantity on products is the stock rule; so is any CHECK on products
+  return /relation \"products\"/i.test(raw) || /^products_/i.test(con) ||
+         /quantity|stock/i.test(raw) || /quantity|stock/i.test(con);
 }
 
 /** One click: relax the rule, then run the caller's retry, if it gave one. */

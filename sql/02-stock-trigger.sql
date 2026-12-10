@@ -505,4 +505,30 @@ begin
   if array_length(v_changed, 1) is not null then
     raise notice 'stock CHECK relaxed so 0 (out of stock) is allowed: %', array_to_string(v_changed, ', ');
   end if;
+
+  -- Legacy databases still carry a `quantity` column on stock_movements with
+  -- NOT NULL / CHECK (quantity > 0) and DEFAULT 0. Fill it BEFORE the CHECK
+  -- runs (an AFTER trigger is too late once DEFAULT 0 hits the CHECK).
+  if exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'stock_movements'
+       and column_name = 'quantity'
+  ) then
+    execute $fn$
+      create or replace function public.sync_legacy_movement_quantity()
+      returns trigger
+      language plpgsql
+      security definer
+      set search_path = public
+      as $trig$
+      begin
+        if new.qty is not null then
+          new.quantity := new.qty;
+        end if;
+        return new;
+      end $trig$
+    $fn$;
+    execute 'drop trigger if exists stock_movements_zz_legacy_qty on public.stock_movements';
+    execute 'create trigger stock_movements_zz_legacy_qty before insert or update on public.stock_movements for each row execute function public.sync_legacy_movement_quantity()';
+  end if;
 end $$;
